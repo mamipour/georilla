@@ -7,6 +7,7 @@ type World = {
   id: string;
   project_id: string;
   name: string;
+  is_default?: boolean;
   archived_at: string | null;
   created_at: string;
 };
@@ -15,6 +16,7 @@ export function WorldsPage() {
   const { projectId = "" } = useParams();
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
+  const [newName, setNewName] = useState("");
 
   const worlds = useQuery({
     queryKey: ["worlds", projectId],
@@ -25,10 +27,11 @@ export function WorldsPage() {
     mutationFn: () =>
       api<World>(`/api/v1/projects/${projectId}/worlds`, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify({ name: newName.trim() }),
       }),
     onSuccess: () => {
       setError("");
+      setNewName("");
       void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
     },
     onError: (err) =>
@@ -42,10 +45,7 @@ export function WorldsPage() {
       setError("");
       void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
     },
-    onError: (err) => {
-      const msg = err instanceof ApiError ? err.message : "Could not archive world";
-      setError(msg === "last_world" ? "Cannot remove the only world." : msg);
-    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Could not archive world"),
   });
 
   const rows = worlds.data?.worlds ?? [];
@@ -58,14 +58,25 @@ export function WorldsPage() {
       <div className="page-wide">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="page-title">Worlds</h1>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={createWorld.isPending}
-            onClick={() => createWorld.mutate()}
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              createWorld.mutate();
+            }}
           >
-            New world
-          </button>
+            <label className="sr-only" htmlFor="new-world-name">New world name</label>
+            <input
+              id="new-world-name"
+              className="h-9 rounded-lg border bg-[var(--surface)] px-3 text-sm"
+              placeholder="Name, e.g. With comparison page"
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+            />
+            <button type="submit" className="btn btn-primary" disabled={createWorld.isPending}>
+              New world
+            </button>
+          </form>
         </div>
         <p className="muted text-sm">
           A world holds the rules that shape what a research run sees — search injections,
@@ -94,14 +105,18 @@ export function WorldsPage() {
                     timeStyle: "short",
                   })}
                 </span>
-                <button
-                  type="button"
-                  className="btn shrink-0"
-                  disabled={archiveWorld.isPending}
-                  onClick={() => archiveWorld.mutate(world.id)}
-                >
-                  Archive
-                </button>
+                {world.is_default ? (
+                  <span className="muted text-sm">Default</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn shrink-0"
+                    disabled={archiveWorld.isPending}
+                    onClick={() => archiveWorld.mutate(world.id)}
+                  >
+                    Archive
+                  </button>
+                )}
               </div>
             </li>
           ))}

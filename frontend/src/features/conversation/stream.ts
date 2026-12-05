@@ -86,9 +86,12 @@ export type TraceView = {
   steps: TraceStep[];
 };
 
+export type RunSource = { id: number; url: string; title?: string };
+
 export type RunView = {
   text: string;
   status: string;
+  sources: RunSource[];
   steps: TraceStep[];
   reasoning: string[];
   terminal: boolean;
@@ -104,6 +107,7 @@ export function reduceRun(events: SseEvent[]): RunView {
   let terminal = false;
   let requestId = "";
   let errorCategory = "";
+  let sources: RunSource[] = [];
   const steps: TraceStep[] = [];
   const reasoning: string[] = [];
   for (const event of events) {
@@ -143,7 +147,10 @@ export function reduceRun(events: SseEvent[]): RunView {
     }
     if (event.type === "page.completed") {
       const kind = data.kind === "read" ? "read" : "open";
-      const target = kind === "open" ? lastKind(steps, "open") : null;
+      const callId = typeof data.call_id === "string" ? data.call_id : "";
+      const target = kind === "open"
+        ? (steps.find((item) => item.kind === "open" && callId && item.call_id === callId) ?? lastKind(steps, "open"))
+        : null;
       const step = target ?? steps[steps.push(blankStep(steps.length + 1, kind, data, {})) - 1];
       step.kind = kind;
       step.url = String(data.url ?? step.url ?? "");
@@ -159,7 +166,8 @@ export function reduceRun(events: SseEvent[]): RunView {
       target.matches = Array.isArray(data.matches) ? data.matches as TraceStep["matches"] : [];
     }
     if (event.type === "tool.failed") {
-      const last = steps[steps.length - 1];
+      const callId = typeof data.call_id === "string" ? data.call_id : "";
+      const last = steps.find((step) => callId && step.call_id === callId) ?? steps[steps.length - 1];
       if (last) last.status = data.error && typeof data.error === "object" && (data.error as { error?: string }).error === "fixture_miss" ? "fixture_miss" : "failed";
     }
     if (event.type === "reasoning_summary.available" && data.text) reasoning.push(String(data.text));
@@ -170,10 +178,11 @@ export function reduceRun(events: SseEvent[]): RunView {
       if (typeof data.text === "string" && data.text) terminalText = data.text;
       if (typeof data.request_id === "string") requestId = data.request_id;
       if (typeof data.error_type === "string") errorCategory = data.error_type;
+      if (Array.isArray(data.sources)) sources = data.sources as RunSource[];
     }
   }
   markLater(steps);
-  return { text: terminalText ?? deltas, status, steps, reasoning, terminal, request_id: requestId, error_category: errorCategory };
+  return { text: terminalText ?? deltas, status, sources, steps, reasoning, terminal, request_id: requestId, error_category: errorCategory };
 }
 
 function blankStep(seq: number, kind: TraceStep["kind"], data: Record<string, unknown>, extra: Partial<TraceStep>): TraceStep {

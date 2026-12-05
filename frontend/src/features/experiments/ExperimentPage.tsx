@@ -1,0 +1,301 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { api, ApiError } from "@/api/client";
+import {
+  percent,
+  signedPoints,
+  STATUS_WORD,
+  verdictLabel,
+  verdictTone,
+  type Experiment,
+  type ExperimentResult,
+  type MetricResult,
+  type QuestionResult,
+  type World,
+} from "@/features/experiments/types";
+
+const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
+  { key: "visibility_share", label: "Visibility share", primary: true },
+  { key: "citation_rate", label: "Citation rate" },
+  { key: "mention_rate", label: "Mention rate" },
+];
+
+export function ExperimentPage() {
+  const { projectId = "", experimentId = "" } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+
+  const experiment = useQuery({
+    queryKey: ["experiment", experimentId],
+    queryFn: () => api<Experiment>(`/api/v1/experiments/${experimentId}`),
+    refetchInterval: (query) => (query.state.data?.status === "running" ? 2000 : false),
+  });
+  const worlds = useQuery({
+    queryKey: ["worlds", projectId],
+    queryFn: () => api<{ worlds: World[] }>(`/api/v1/projects/${projectId}/worlds`),
+  });
+
+  const refresh = () => {
+    setError("");
+    void queryClient.invalidateQueries({ queryKey: ["experiment", experimentId] });
+    void queryClient.invalidateQueries({ queryKey: ["experiments", projectId] });
+  };
+  const fail = (fallback: string) => (err: unknown) => setError(err instanceof ApiError ? err.message : fallback);
+
+  const start = useMutation({
+    mutationFn: () => api(`/api/v1/experiments/${experimentId}/start`, { method: "POST" }),
+    onSuccess: refresh,
+    onError: fail("Could not start the experiment"),
+  });
+  const stop = useMutation({
+    mutationFn: () =>
+      api(`/api/v1/experiments/${experimentId}/stop`, { method: "POST", body: JSON.stringify({ reason: "" }) }),
+    onSuccess: refresh,
+    onError: fail("Could not stop the experiment"),
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/api/v1/experiments/${experimentId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["experiments", projectId] });
+      navigate(`/projects/${projectId}/experiments`);
+    },
+    onError: fail("Could not delete the draft"),
+  });
+
+  const row = experiment.data;
+  if (experiment.isPending) return <div className="page"><p className="muted text-sm">Loading…</p></div>;
+  if (!row) return <div className="page"><p role="alert" className="danger text-sm">This experiment could not be loaded.</p></div>;
+
+  const worldName = (id: string) => (worlds.data?.worlds ?? []).find((w) => w.id === id)?.name ?? "World";
+  const result = row.result;
+  const settled = row.progress.total - row.progress.active;
+  const runCount = row.question_ids.length * 2 * row.n;
+
+  return (
+    <div className="page">
+      <div className="page-wide">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm">
+              <Link className="link" to={`/projects/${projectId}/experiments`}>Experiments</Link>
+            </p>
+            <h1 className="page-title mb-1">{row.name}</h1>
+            {row.hypothesis ? <p className="max-w-[70ch] text-sm">{row.hypothesis}</p> : null}
+            <p className="muted mt-1 text-sm">
+              {row.question_ids.length} question{row.question_ids.length === 1 ? "" : "s"} · {row.n} run
+              {row.n === 1 ? "" : "s"} per world · {row.model}
+              {row.effort !== "default" ? ` · ${row.effort}` : ""} ·{" "}
+              <Link className="link" to={`/projects/${projectId}/worlds/${row.baseline_world_id}`}>{worldName(row.baseline_world_id)}</Link>
+              {" against "}
+              <Link className="link" to={`/projects/${projectId}/worlds/${row.treatment_world_id}`}>{worldName(row.treatment_world_id)}</Link>
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="badge-simulated" title="Measured in GeoRilla's simulated engine, not on a live AI engine">Simulated</span>
+            <span className="status-word">{STATUS_WORD[row.status]}</span>
+          </div>
+        </div>
+
+        {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
+
+        {row.status === "draft" ? (
+          <section className="panel grid gap-3 p-5" aria-label="Start">
+            <p className="text-sm">
+              Starting makes <strong>{runCount}</strong> runs. Each one calls the model and may search the web.
+              The rules of both worlds are recorded at that moment.
+            </p>
+            {row.baseline_world_id === row.treatment_world_id ? (
+              <p className="notice text-sm">Both sides use the same world, so this measures run-to-run noise only.</p>
+            ) : null}
+            <div className="flex gap-2">
+              <button type="button" className="btn btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>Start experiment</button>
+              <button type="button" className="btn" disabled={remove.isPending} onClick={() => remove.mutate()}>Delete draft</button>
+            </div>
+          </section>
+        ) : null}
+
+        {row.status === "running" ? (
+          <section className="panel grid gap-3 p-5" aria-label="Progress">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm" role="status">{settled} of {row.progress.total} runs done</p>
+              <button type="button" className="btn" disabled={stop.isPending} onClick={() => stop.mutate()}>Stop</button>
+            </div>
+            <progress className="w-full" max={row.progress.total} value={settled} aria-label="Runs done" />
+            <p className="muted text-sm">
+              You can leave this page. Intervals and the verdict appear once every run has finished.
+            </p>
+          </section>
+        ) : null}
+
+        {row.status === "stopped" ? (
+          <p className="notice text-sm">Stopped{row.stop_reason ? `: ${row.stop_reason}` : ""}. Results below cover the runs that finished.</p>
+        ) : null}
+
+        {result && row.status !== "draft" ? <Result experiment={row} result={result} projectId={projectId} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function Result({ experiment, result, projectId }: { experiment: Experiment; result: ExperimentResult; projectId: string }) {
+  const primary = result.metrics.visibility_share;
+  const finished = experiment.status === "finished";
+  const verdict = finished ? experiment.verdict : null;
+  const checks = result.checks;
+  const allFired = checks.treatment_runs > 0 && checks.treatment_runs_with_rule === checks.treatment_runs;
+  const sameWorld = experiment.baseline_world_id === experiment.treatment_world_id;
+
+  return (
+    <>
+      <dl className="verdicts" aria-label="Result">
+        <div className={`verdict ${verdictTone(verdict)}`}>
+          <dt>Verdict</dt>
+          <dd className="font-medium">{finished ? verdictLabel(verdict, primary.reason) : "Not finished"}</dd>
+          <dd className="muted">On visibility share, the primary metric</dd>
+        </div>
+        <div className="verdict verdict-flat">
+          <dt>Effect</dt>
+          <dd className="font-medium">{signedPoints(primary.difference)}</dd>
+          <dd className="muted">
+            {primary.low !== null && primary.high !== null
+              ? `95% interval ${signedPoints(primary.low)} to ${signedPoints(primary.high)}`
+              : "Interval appears when every run has finished"}
+          </dd>
+        </div>
+        <div className="verdict verdict-flat">
+          <dt>Calibration</dt>
+          <dd className="font-medium">Not measured yet</dd>
+          <dd className="muted">Comparing with live AI engines arrives with Observe</dd>
+        </div>
+      </dl>
+
+      <section aria-label="Checks" className="notice text-sm">
+        <ul className="grid gap-1">
+          <li>
+            {result.runs.completed} of {result.runs.expected} runs completed
+            {result.runs.not_completed ? `; ${result.runs.not_completed} failed, were cancelled or were interrupted` : ""}.
+          </li>
+          <li>Both worlds read the same search results for {checks.pinned_queries} quer{checks.pinned_queries === 1 ? "y" : "ies"}.</li>
+          {!sameWorld ? (
+            <li>
+              A rule fired in {checks.treatment_runs_with_rule} of {checks.treatment_runs} treatment runs
+              {allFired ? "." : ". Where no rule fired, the treatment world looked the same as the baseline."}
+            </li>
+          ) : null}
+          {checks.failed_steps ? <li>{checks.failed_steps} search or page step{checks.failed_steps === 1 ? "" : "s"} failed during the runs.</li> : null}
+        </ul>
+      </section>
+
+      <section aria-label="Metrics" className="panel overflow-x-auto p-4">
+        <table className="result-table">
+          <thead>
+            <tr>
+              <th scope="col">Metric</th>
+              <th scope="col">Baseline</th>
+              <th scope="col">Treatment</th>
+              <th scope="col">Difference</th>
+              <th scope="col">95% interval around zero</th>
+            </tr>
+          </thead>
+          <tbody>
+            {METRIC_ROWS.map((metric) => {
+              const value = result.metrics[metric.key];
+              return (
+                <tr key={metric.key}>
+                  <th scope="row" className={metric.primary ? "font-medium" : "font-normal"}>
+                    {metric.label}{metric.primary ? " (primary)" : ""}
+                  </th>
+                  <td>{percent(value.baseline, 1)}</td>
+                  <td>{percent(value.treatment, 1)}</td>
+                  <td>{signedPoints(value.difference)}</td>
+                  <td><IntervalBar value={value} scale={scaleOf(result)} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="muted mt-2 text-xs">
+          Green lies above zero, red below, grey crosses zero. Each difference is the mean over questions of
+          treatment minus baseline.
+        </p>
+      </section>
+
+      <section aria-label="By question" className="panel overflow-x-auto p-4">
+        <h2 className="mb-2 text-sm font-medium">By question</h2>
+        <table className="result-table">
+          <thead>
+            <tr>
+              <th scope="col">Question</th>
+              <th scope="col">Baseline</th>
+              <th scope="col">Treatment</th>
+              <th scope="col">Difference</th>
+              <th scope="col">Answers</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.questions.map((question) => (
+              <QuestionRow key={question.question_id} question={question} projectId={projectId} />
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <p className="muted text-xs">
+        {result.tokens.prompt.toLocaleString()} prompt and {result.tokens.completion.toLocaleString()} completion tokens
+        {result.cost !== null ? ` · cost ${result.cost.toFixed(4)}` : " · no price is configured for this model"}.
+      </p>
+    </>
+  );
+}
+
+function QuestionRow({ question, projectId }: { question: QuestionResult; projectId: string }) {
+  const links = (ids: string[], label: string) =>
+    ids.map((id, index) => (
+      <Link key={id} className="link" to={`/projects/${projectId}/conversations/${id}`} aria-label={`${label} answer ${index + 1}`}>
+        {index + 1}
+      </Link>
+    ));
+  return (
+    <tr>
+      <th scope="row" className="max-w-[36ch] font-normal">{question.text}</th>
+      <td>{percent(question.baseline.visibility_share, 1)} <span className="muted">({question.baseline.runs})</span></td>
+      <td>{percent(question.treatment.visibility_share, 1)} <span className="muted">({question.treatment.runs})</span></td>
+      <td>{signedPoints(question.difference)}</td>
+      <td>
+        <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs">
+          <span className="muted">Baseline</span>{links(question.baseline.conversation_ids, "Baseline")}
+          <span className="muted">Treatment</span>{links(question.treatment.conversation_ids, "Treatment")}
+        </span>
+      </td>
+    </tr>
+  );
+}
+
+/** The widest value any interval reaches, so every row shares one scale. */
+function scaleOf(result: ExperimentResult): number {
+  const values = Object.values(result.metrics).flatMap((m) => [m.low, m.high, m.difference].map((v) => Math.abs(v ?? 0)));
+  return Math.max(0.05, ...values);
+}
+
+function IntervalBar({ value, scale }: { value: MetricResult; scale: number }) {
+  const width = 220, height = 20, middle = width / 2;
+  const x = (v: number) => middle + (v / scale) * (middle - 8);
+  const tone =
+    value.verdict === "supported" || (value.low !== null && value.low > 0) ? "var(--success)"
+    : value.verdict === "not_supported" || (value.high !== null && value.high < 0) ? "var(--destructive)"
+    : "var(--muted)";
+  const label = value.low !== null && value.high !== null
+    ? `Difference ${signedPoints(value.difference)}, interval ${signedPoints(value.low)} to ${signedPoints(value.high)}`
+    : `Difference ${signedPoints(value.difference)}, no interval yet`;
+  return (
+    <svg width={width} height={height} role="img" aria-label={label}>
+      <line x1={middle} x2={middle} y1="1" y2={height - 1} stroke="var(--border)" strokeDasharray="3 3" />
+      {value.low !== null && value.high !== null ? (
+        <line x1={x(value.low)} x2={x(value.high)} y1={height / 2} y2={height / 2} stroke={tone} strokeWidth="2.5" strokeLinecap="round" />
+      ) : null}
+      <circle cx={x(value.difference)} cy={height / 2} r="4" fill={tone} />
+    </svg>
+  );
+}

@@ -1,19 +1,67 @@
 export class ApiError extends Error {
   status: number;
+  code: string;
   fieldErrors?: Record<string, string>;
-  details?: { shorter_branch?: { conversation_id?: string; message_id?: string | null } };
 
-  constructor(
-    status: number,
-    message: string,
-    fieldErrors?: Record<string, string>,
-    details?: ApiError["details"],
-  ) {
+  constructor(status: number, message: string, code = "", fieldErrors?: Record<string, string>) {
     super(message);
     this.status = status;
+    this.code = code;
     this.fieldErrors = fieldErrors;
-    this.details = details;
   }
+}
+
+/** What to tell a person for each error code the API sends. */
+const MESSAGES: Record<string, string> = {
+  not_authenticated: "Your session has ended. Sign in again.",
+  invalid_credentials: "Wrong username or password.",
+  too_many_attempts: "Too many failed sign-ins. Wait 15 minutes and try again.",
+  csrf_failed: "Your session is out of date. Reload the page and try again.",
+  forbidden: "You do not have access to this.",
+  not_found: "This no longer exists.",
+  conflict: "That already exists.",
+  run_active: "An answer is still being written. Wait for it or stop it first.",
+  already_terminal: "This run has already finished.",
+  last_world: "A project needs at least one world.",
+  default_world: "The default world cannot be archived.",
+  world_not_in_project: "That world belongs to another project.",
+  model_not_allowed: "That model is not available on this server.",
+  effort_not_allowed: "That effort level is not available on this server.",
+  mode_not_allowed: "That run mode is not available on this server.",
+  message_required: "Write a question first.",
+  question_required: "Write a question first.",
+  question_text_required: "Write the question first.",
+  question_text_too_long: "The question is too long (2,000 characters at most).",
+  questions_required: "Choose at least one question.",
+  question_not_in_project: "One of the questions belongs to another project.",
+  experiment_name_required: "Give the experiment a name.",
+  experiment_not_draft: "This experiment has already started and can no longer be changed.",
+  experiment_not_running: "This experiment is not running.",
+  n_out_of_range: "Runs per world must be between 1 and 20.",
+  too_many_runs: "That is too many runs for one experiment. Use fewer questions or fewer runs.",
+  model_provider_not_configured: "Add OPENAI_API_KEY on the server before starting an experiment.",
+  sentence_transformers_not_installed: "The embedding model is not installed on the server.",
+};
+
+type ValidationItem = { loc?: (string | number)[]; msg?: string };
+
+function describe(status: number, data: unknown): { message: string; code: string; fields?: Record<string, string> } {
+  const detail = (data as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") {
+    const code = detail.replace(/ /g, "_");
+    return { code, message: MESSAGES[code] ?? detail };
+  }
+  if (Array.isArray(detail)) {
+    const fields: Record<string, string> = {};
+    for (const item of detail as ValidationItem[]) {
+      const name = String(item.loc?.[item.loc.length - 1] ?? "request");
+      fields[name] = item.msg ?? "Invalid value";
+    }
+    const first = Object.entries(fields)[0];
+    return { code: "validation", message: first ? `${first[0]}: ${first[1]}` : "Some fields are invalid.", fields };
+  }
+  if (status >= 500) return { code: "server_error", message: "The server failed to answer. Try again." };
+  return { code: "request_failed", message: `Request failed (${status}).` };
 }
 
 let csrfToken = "";
@@ -29,15 +77,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (csrfToken && method !== "GET" && method !== "HEAD") headers.set("X-CSRF-Token", csrfToken);
   const response = await fetch(path, { ...init, headers, credentials: "include" });
   const text = await response.text();
-  const data = text
-    ? (JSON.parse(text) as {
-        error?: {
-          message?: string;
-          field_errors?: Record<string, string>;
-          shorter_branch?: { conversation_id?: string; message_id?: string | null };
-        };
-      })
-    : {};
+  let data: unknown = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // A proxy or crash page answered with something that is not JSON.
+      data = {};
+    }
+  }
   if (!response.ok) {
     if (
       response.status === 401 &&
@@ -47,12 +95,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     ) {
       window.location.assign("/login");
     }
-    throw new ApiError(
-      response.status,
-      data.error?.message ?? "Request failed",
-      data.error?.field_errors,
-      data.error,
-    );
+    const { message, code, fields } = describe(response.status, data);
+    throw new ApiError(response.status, message, code, fields);
   }
   return data as T;
 }

@@ -94,8 +94,8 @@ export function ConversationsPage() {
     <div className="page">
       <div className="page-narrow">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="page-title">Conversations</h1>
-          <Link className="btn btn-primary" to={`/projects/${projectId}`}>New conversation</Link>
+          <h1 className="page-title">Explore</h1>
+          <Link className="btn btn-primary" to={`/projects/${projectId}/explore`}>New conversation</Link>
         </div>
         {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
         {conversations.isPending ? null : tree.length ? (

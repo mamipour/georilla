@@ -315,6 +315,8 @@ def compute_result(db: Session, row: Experiment) -> dict:
             entry[condition] = {
                 "runs": len(group),
                 "run_ids": [str(r.id) for r in group],
+                "conversation_ids": [str(r.conversation_id) for r in group],
+                "values": [_value("visibility_share", r.metrics) for r in group],
                 **{metric: _mean([_value(metric, r.metrics) for r in group]) for metric in METRICS},
             }
         b, t = entry["baseline"]["visibility_share"], entry["treatment"]["visibility_share"]

@@ -122,7 +122,7 @@ export function NewConversation() {
     mutationFn: () =>
       api<WorldSummary>(`/api/v1/projects/${projectId}/worlds`, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify({ name: "" }),
       }),
     onSuccess: (world) => {
       void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
@@ -158,7 +158,7 @@ export function NewConversation() {
         `/api/v1/projects/${projectId}/conversations`,
         {
           method: "POST",
-          body: JSON.stringify({ world_id: worldId, title, model: model || "gpt-4o", effort }),
+          body: JSON.stringify({ world_id: worldId, title, model, effort }),
         },
       );
       // 2. Submit first message with Idempotency-Key
@@ -247,7 +247,7 @@ export function NewConversation() {
           value={value}
           onChange={remember}
           onSubmit={() => send.mutate()}
-          disabled={!canAsk(capabilities) || send.isPending || worlds.isPending || !selectedWorldId}
+          disabled={!canAsk(capabilities) || send.isPending || worlds.isPending || !selectedWorldId || !model}
         />
       </div>
     </ConversationFrame>
@@ -274,7 +274,7 @@ export function ConversationPage() {
 
   const messages = useQuery({
     queryKey: ["messages", conversationId],
-    queryFn: () => api<{ messages: Message[] }>(`/api/v1/conversations/${conversationId}/messages`),
+    queryFn: () => allMessages(conversationId),
     // Poll while a run is active so text content stays fresh even without SSE.
     refetchInterval: (query) => {
       const msgs = query.state.data?.messages ?? [];
@@ -297,7 +297,6 @@ export function ConversationPage() {
   });
 
   const [branchFrom, setBranchFrom] = useState<string | null>(null);
-  const [shorter, setShorter] = useState<string | null>(null);
   const draftScope = useRef(conversationId);
 
   const runId =
@@ -399,11 +398,7 @@ export function ConversationPage() {
       void queryClient.invalidateQueries({ queryKey: ["conversations", projectId] });
     },
     onError: (err) => {
-      if (err instanceof ApiError && err.details?.shorter_branch?.conversation_id) {
-        setShorter(err.details.shorter_branch.conversation_id);
-      } else {
-        setError(err instanceof ApiError ? err.message : "Could not send");
-      }
+      setError(err instanceof ApiError ? err.message : "Could not send");
     },
   });
 
@@ -471,23 +466,6 @@ export function ConversationPage() {
       capabilities={capabilities}
       error={error}
     >
-      {shorter ? (
-        <div className="notice flex items-center gap-3 border-b px-4 py-2">
-          <p className="min-w-0 flex-1 text-sm">
-            A shorter version of this conversation already has a result.
-          </p>
-          <Link
-            className="btn shrink-0"
-            to={`/projects/${projectId}/conversations/${shorter}`}
-          >
-            Go there
-          </Link>
-          <button type="button" className="btn shrink-0" onClick={() => setShorter(null)}>
-            Dismiss
-          </button>
-        </div>
-      ) : null}
-
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="sr-only" aria-live="polite">{announcement}</div>
@@ -643,7 +621,7 @@ function AssistantMessage({
   // For the latest in-flight run, use live SSE state; otherwise use a settled empty state.
   const live = isLatest
     ? liveView
-    : { text: "", status: "", steps: [], reasoning: [], terminal: true, request_id: "", error_category: "" };
+    : { text: "", status: "", sources: [], steps: [], reasoning: [], terminal: true, request_id: "", error_category: "" };
 
   const isRunning = isLatest && running;
   const settledStatus = message.status !== "pending" ? message.status : "";
@@ -661,6 +639,7 @@ function AssistantMessage({
   const status = settledStatus || trace?.status || (isLatest ? live.status : message.status);
   const requestId = trace?.request_id || (isLatest ? live.request_id : "");
   const errorCategory = trace?.error_category || (isLatest ? live.error_category : "");
+  const sources = trace?.sources?.length ? trace.sources : isLatest ? live.sources : [];
 
   // Derive the displayed text: live delta while streaming, stored content once settled.
   const text = (isLatest ? live.text : "") || message.content;
@@ -702,7 +681,7 @@ function AssistantMessage({
       ) : isLatest && live.terminal ? (
         <p className="muted text-sm">Public reasoning summary: Not provided</p>
       ) : null}
-      {text ? <AnswerText text={text} streaming={isRunning} /> : null}
+      {text ? <AnswerText text={text} streaming={isRunning} sources={sources} /> : null}
       {isRunning ? (
         <p className="activity" role="status">
           <span className="activity-mark" aria-hidden="true">
@@ -945,6 +924,20 @@ function Field({
       />
     </label>
   );
+}
+
+/** Every message of a conversation: the API pages them, 100 at a time. */
+async function allMessages(conversationId: string) {
+  const messages: Message[] = [];
+  let cursor: number | null = 0;
+  while (cursor !== null) {
+    const page: { messages: Message[]; next_cursor: number | null } = await api(
+      `/api/v1/conversations/${conversationId}/messages?after=${cursor}&limit=100`,
+    );
+    messages.push(...page.messages);
+    cursor = page.next_cursor;
+  }
+  return { messages };
 }
 
 function canAsk(capabilities?: Capabilities) {

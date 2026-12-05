@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "@/api/client";
 
 type Project = { id: string; name: string; website_url: string; description: string; archived_at?: string | null };
-type Patch = { id: string; name?: string; description?: string; archive?: boolean };
+type Patch = { id: string; name?: string; description?: string; archived?: boolean };
 
 export function ProjectList() {
   const navigate = useNavigate();
@@ -72,7 +72,7 @@ export function ProjectList() {
             onEdit={() => { setEditing(project.id); setError(""); }}
             onCancel={() => { setEditing(null); setError(""); }}
             onSave={(body) => patch.mutate({ id: project.id, ...body })}
-            onArchive={() => patch.mutate({ id: project.id, archive: true })}
+            onArchive={() => patch.mutate({ id: project.id, archived: true })}
           />
         ))}
       </ul>
@@ -89,7 +89,7 @@ export function ProjectList() {
                     <p className="truncate">{project.name}</p>
                     <p className="muted truncate text-sm">{project.website_url}</p>
                   </div>
-                  <button type="button" className="btn" disabled={patch.isPending} onClick={() => patch.mutate({ id: project.id, archive: false })}>Restore</button>
+                  <button type="button" className="btn" disabled={patch.isPending} onClick={() => patch.mutate({ id: project.id, archived: false })}>Restore</button>
                 </li>
               ))}
             </ul>

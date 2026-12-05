@@ -5,6 +5,11 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { ConversationPage, NewConversation } from "@/features/conversation/ConversationPage";
 import { ConversationsPage } from "@/features/conversation/ConversationsPage";
+import { ExperimentPage } from "@/features/experiments/ExperimentPage";
+import { ExperimentSetup } from "@/features/experiments/ExperimentSetup";
+import { ExperimentsPage } from "@/features/experiments/ExperimentsPage";
+import { QuestionsPage } from "@/features/experiments/QuestionsPage";
+import { ProjectSettings } from "@/features/projects/ProjectSettings";
 import { WorldPage } from "@/features/worlds/WorldPage";
 import { WorldsPage } from "@/features/worlds/WorldsPage";
 import { ProjectList } from "@/features/projects/ProjectHome";
@@ -21,7 +26,13 @@ const router = createBrowserRouter([
     element: <Shell />,
     children: [
       { index: true, element: <ProjectList /> },
-      { path: "projects/:projectId", element: <NewConversation /> },
+      { path: "projects/:projectId", element: <Navigate to="experiments" replace /> },
+      { path: "projects/:projectId/questions", element: <QuestionsPage /> },
+      { path: "projects/:projectId/experiments", element: <ExperimentsPage /> },
+      { path: "projects/:projectId/experiments/new", element: <ExperimentSetup /> },
+      { path: "projects/:projectId/experiments/:experimentId", element: <ExperimentPage /> },
+      { path: "projects/:projectId/explore", element: <NewConversation /> },
+      { path: "projects/:projectId/settings", element: <ProjectSettings /> },
       { path: "projects/:projectId/conversations", element: <ConversationsPage /> },
       { path: "projects/:projectId/conversations/:conversationId", element: <ConversationPage /> },
       { path: "projects/:projectId/worlds", element: <WorldsPage /> },
