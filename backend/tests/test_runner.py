@@ -15,7 +15,15 @@ from backend.app.models import (
     WorldEffect,
     WorldSearchCache,
 )
-from backend.tests.helpers import FakeSearch, ScriptedEngine, Workspace, call, drain, install, tool_results
+from backend.tests.helpers import (
+    FakeSearch,
+    ScriptedEngine,
+    Workspace,
+    call,
+    drain,
+    install,
+    tool_results,
+)
 
 QUERY = "best crm for startups"
 

@@ -37,7 +37,8 @@ def effect(
     """`questions` holds, per Question, the baseline values and the treatment values."""
     usable = [(b, t) for b, t in questions if b and t]
     if not usable:
-        return Effect(0.0, 0.0, 0.0, None, None, "no_verdict", "no_runs")
+        reason = "missing_runs" if any(b or t for b, t in questions) else "no_runs"
+        return Effect(0.0, 0.0, 0.0, None, None, "no_verdict", reason)
     baseline = _mean([_mean(b) for b, _ in usable])
     treatment = _mean([_mean(t) for _, t in usable])
     difference = _mean([_mean(t) - _mean(b) for b, t in usable])
