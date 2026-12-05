@@ -41,7 +41,20 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--password-stdin", action="store_true", help="read the password from standard input")
     check = commands.add_parser("same-world-check", help="Test the interval method on a same-world experiment")
     check.add_argument("experiment_id", type=uuid.UUID)
+    stats = commands.add_parser("run-stats", help="count recent runs by status and failed runs by cause")
+    stats.add_argument("--hours", type=int, default=24)
     args = parser.parse_args(argv)
+
+    if args.command == "run-stats":
+        from backend.app.services.overview import run_counts
+
+        with session_scope() as db:
+            counts = run_counts(db, hours=args.hours)
+        print(f"{counts['total']} runs in the last {counts['hours']} hours")
+        for title, key in (("by status", "by_status"), ("by kind", "by_kind"), ("failed, by cause", "failures")):
+            if counts[key]:
+                print(f"  {title}: " + ", ".join(f"{name} {count}" for name, count in counts[key].items()))
+        return 0
 
     if args.command == "same-world-check":
         try:

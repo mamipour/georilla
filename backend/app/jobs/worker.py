@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 
+from backend.app import logs
 from backend.app.adapters.runner import execute
 from backend.app.config import settings
 from backend.app.db import session_scope
@@ -34,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 RECLAIM_EVERY_SECONDS = 30.0
 SCHEDULE_EVERY_SECONDS = 60.0
+COUNT_EVERY_SECONDS = 300.0      # how often run counts are written to the log
 HEARTBEAT_SECONDS = 15.0
 
 
@@ -132,20 +134,16 @@ def process_one() -> str | None:
     run_id = _claim_one()
     if run_id is None:
         return None
-    logger.info("processing run %s", run_id)
+    logger.info("processing run %s", run_id, extra={"run_id": str(run_id)})
     with Heartbeat(run_id):
         status = execute(run_id, should_cancel=lambda: _should_cancel(run_id))
-    logger.info("run %s → %s", run_id, status)
+    logger.info("run %s → %s", run_id, status, extra={"run_id": str(run_id), "status": status})
     return status
 
 
 def serve() -> None:
     """Poll for queued runs for ever. Handles SIGTERM/SIGINT by finishing the current run."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s  %(levelname)-7s  %(name)s  %(message)s",
-        datefmt="%H:%M:%S",
-    )
+    logs.configure("worker")
     settings.check()
     logger.info("worker started — polling for runs")
 
@@ -161,6 +159,7 @@ def serve() -> None:
 
     reclaimed_at = 0.0
     scheduled_at = 0.0
+    counted_at = time.monotonic()
     while not stop:
         try:
             if time.monotonic() - scheduled_at >= SCHEDULE_EVERY_SECONDS:
@@ -170,6 +169,17 @@ def serve() -> None:
                 queued = observe.run_due_schedules()
                 if queued:
                     logger.info("queued %d scheduled observation run(s)", queued)
+            if time.monotonic() - counted_at >= COUNT_EVERY_SECONDS:
+                counted_at = time.monotonic()
+                from backend.app.services.overview import run_counts
+
+                with session_scope() as db:
+                    counts = run_counts(db, hours=1)
+                if counts["total"]:
+                    logger.info(
+                        "runs in the last hour: %s", counts["by_status"],
+                        extra={"event": "run_counts", **counts},
+                    )
             if time.monotonic() - reclaimed_at >= RECLAIM_EVERY_SECONDS:
                 reclaimed_at = time.monotonic()
                 lost = reclaim_stale()

@@ -72,9 +72,17 @@ def _clean_text(text: str) -> str:
     return text
 
 
-def create_question(db: Session, user, project_id: uuid.UUID, text: str, tags: list[str]) -> Question:
+def create_question(
+    db: Session, user, project_id: uuid.UUID, text: str, tags: list[str], origin: str = "manual",
+) -> Question:
     owned_project(db, project_id, user)
-    row = Question(project_id=project_id, text=_clean_text(text), origin="manual", status="accepted", tags=tags)
+    text = _clean_text(text)
+    duplicate = db.scalar(select(Question.id).where(
+        Question.project_id == project_id, Question.archived_at.is_(None), func.lower(Question.text) == text.lower(),
+    ))
+    if duplicate is not None and origin == "mined":
+        raise HTTPException(409, "question_exists")
+    row = Question(project_id=project_id, text=text, origin=origin, status="accepted", tags=tags)
     db.add(row)
     db.flush()
     return row

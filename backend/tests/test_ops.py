@@ -1,0 +1,84 @@
+import json
+import logging
+import uuid
+
+from backend.app import logs
+from backend.app.config import settings
+from backend.app.services.overview import run_counts
+from backend.tests.helpers import Workspace, drain
+
+
+def test_json_log_lines_carry_the_fields_passed_as_extra():
+    record = logging.LogRecord("georilla.request", logging.INFO, __file__, 1, "%s %s", ("GET", "/x"), None)
+    record.request_id, record.status = "abc", 200
+    row = json.loads(logs.JsonFormatter("api").format(record))
+    assert row["message"] == "GET /x" and row["level"] == "info" and row["service"] == "api"
+    assert row["request_id"] == "abc" and row["status"] == 200 and row["time"].endswith("+00:00")
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        import sys
+        failed = logging.LogRecord("x", logging.ERROR, __file__, 1, "failed", (), sys.exc_info())
+    assert "ValueError: boom" in json.loads(logs.JsonFormatter("worker").format(failed))["exception"]
+
+
+def test_configure_installs_one_handler_in_the_chosen_format(monkeypatch):
+    root = logging.getLogger()
+    before, level = list(root.handlers), root.level
+    try:
+        monkeypatch.setattr(settings, "log_format", "json")
+        logs.configure("api")
+        logs.configure("api")
+        ours = [h for h in root.handlers if getattr(h, "georilla", False)]
+        assert len(ours) == 1 and isinstance(ours[0].formatter, logs.JsonFormatter)
+        others = [h for h in before if not getattr(h, "georilla", False)]
+        assert all(h in root.handlers for h in others)          # handlers installed by others are kept
+        monkeypatch.setattr(settings, "log_format", "plain")
+        logs.configure("api")
+        ours = [h for h in root.handlers if getattr(h, "georilla", False)]
+        assert len(ours) == 1 and not isinstance(ours[0].formatter, logs.JsonFormatter)
+    finally:
+        root.handlers[:] = before
+        root.setLevel(level)
+
+
+def test_every_response_carries_a_request_id_and_requests_are_logged(client, caplog):
+    with caplog.at_level(logging.INFO, logger="georilla.request"):
+        generated = client.get("/api/v1/projects")
+        echoed = client.get("/api/v1/projects", headers={"X-Request-ID": "from-the-proxy"})
+        client.get("/api/v1/health/live")
+    assert len(generated.headers["X-Request-ID"]) == 32 and echoed.headers["X-Request-ID"] == "from-the-proxy"
+    logged = [r for r in caplog.records if r.name == "georilla.request"]
+    assert [(r.method, r.path, r.status) for r in logged] == [("GET", "/api/v1/projects", 200)] * 2
+    assert logged[1].request_id == "from-the-proxy" and logged[0].duration_ms >= 0
+
+
+def test_run_counts_group_recent_runs_by_status_kind_and_cause(client, db, monkeypatch):
+    from backend.app.adapters.engine import EngineError
+    from backend.app.observe import targets
+
+    class Failing:
+        def ask(self, question, *, force_search=False):
+            raise EngineError("provider_auth", "bad key")
+
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    ws = Workspace(client)
+    qid = ws.post(f"/projects/{ws.project_id}/questions", {"text": "best crm for startups"}).json()["id"]
+    ws.post(f"/questions/{qid}/observe", {"targets": ["chatgpt:openai-api"], "k": 2})
+    drain()
+    monkeypatch.setattr(targets, "override", lambda key: Failing())
+    ws.post(f"/questions/{qid}/observe", {"targets": ["chatgpt:openai-api"], "k": 1})
+    drain()
+    ws.ask(ws.conversation(), "q")
+    drain()
+    counts = run_counts(db, hours=1)
+    assert counts["total"] == 4 and counts["by_status"] == {"completed": 3, "failed": 1}
+    assert counts["by_kind"] == {"observation": 3, "simulated": 1} and counts["failures"] == {"provider_auth": 1}
+
+    from backend.app import cli
+
+    assert cli.main(["run-stats", "--hours", "1"]) == 0
+
+
+def test_unknown_run_observation_is_not_found(client):
+    assert client.get(f"/api/v1/runs/{uuid.uuid4()}/observation").status_code == 404

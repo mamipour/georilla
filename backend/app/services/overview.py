@@ -5,14 +5,27 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.measure.identity import host_of
-from backend.app.models import Competitor, Experiment, Project, Question, Run, SourceObservation
+from backend.app.models import (
+    Competitor,
+    Conversation,
+    Experiment,
+    Project,
+    Question,
+    Run,
+    RunMention,
+    RunQuery,
+    RunRawOutput,
+    SourceObservation,
+)
 from backend.app.observe import targets as registry
+from backend.app.observe.runner import project_brands
 from backend.app.services import observe
-from backend.app.services.ownership import owned_experiment, owned_project
+from backend.app.services.ownership import owned_experiment, owned_project, owned_run
 
 MAX_DOMAINS = 100
 MAX_PAGES = 200
@@ -208,6 +221,9 @@ def experiment_calibration(db: Session, user, experiment_id: uuid.UUID) -> dict:
             "baseline_runs": len(baseline), "live_runs": len(live_ids),
             "overlap": len(simulated_hosts & live_hosts) / len(union) if measurable else None,
             "shared": sorted(simulated_hosts & live_hosts) if measurable else [],
+            # The two one-sided views: how many of each side's cited domains the other side also cited.
+            "live_domains": len(live_hosts), "simulated_domains": len(simulated_hosts),
+            "live_also_simulated": len(simulated_hosts & live_hosts) / len(live_hosts) if measurable else None,
             "missing": (
                 None if measurable
                 else "no_baseline_runs" if not baseline
@@ -217,9 +233,75 @@ def experiment_calibration(db: Session, user, experiment_id: uuid.UUID) -> dict:
             ),
         })
     measured = [r["overlap"] for r in rows if r["overlap"] is not None]
+    covered = [r["live_also_simulated"] for r in rows if r["live_also_simulated"] is not None]
     return {
         "experiment_id": str(experiment.id),
         "questions": rows,
         "measured_questions": len(measured),
         "overlap": sum(measured) / len(measured) if measured else None,
+        # Mean share of the real engines' cited domains that the simulated baseline cited too.
+        "live_also_simulated": sum(covered) / len(covered) if covered else None,
     }
+
+
+def run_counts(db: Session, hours: int = 24) -> dict:
+    """Runs created in the last `hours`, by status, and the failed ones by cause. For operators."""
+    since = datetime.now(UTC) - timedelta(hours=hours)
+    by_status: dict[str, int] = {}
+    failures: dict[str, int] = {}
+    by_mode: dict[str, int] = {}
+    for status, mode, category, count in db.execute(
+        select(Run.status, Run.mode, Run.error_category, func.count(Run.id))
+        .where(Run.created_at >= since).group_by(Run.status, Run.mode, Run.error_category)
+    ):
+        by_status[status] = by_status.get(status, 0) + count
+        kind = "observation" if mode == "native" else "simulated"
+        by_mode[kind] = by_mode.get(kind, 0) + count
+        if status == "failed":
+            key = category or "unknown"
+            failures[key] = failures.get(key, 0) + count
+    return {
+        "hours": hours, "total": sum(by_status.values()),
+        "by_status": dict(sorted(by_status.items())), "by_kind": dict(sorted(by_mode.items())),
+        "failures": dict(sorted(failures.items())),
+    }
+
+
+def run_observation(db: Session, user, run_id: uuid.UUID, *, with_raw: bool = False) -> dict:
+    """What one observation run holds beyond its answer: the engine's searches, who was
+    named, every source with its owner, and on request the provider's response as stored."""
+    run = owned_run(db, run_id, user)
+    if run.mode != "native":
+        raise HTTPException(404, "not_an_observation")
+    conversation = db.get(Conversation, run.conversation_id)
+    project = db.get(Project, conversation.project_id)
+    target = registry.get(run.engine_target or "")
+    names = {f"{b.kind}:{b.name}": b.names for b in project_brands(db, project)}
+    stored = db.scalar(select(RunRawOutput).where(RunRawOutput.run_id == run.id))
+    metrics = run.metrics or {}
+    out = {
+        "run_id": str(run.id), "status": run.status,
+        "target": run.engine_target, "label": target.label if target else run.engine_target,
+        "model": (run.config or {}).get("model"), "forced_search": bool(metrics.get("forced_search")),
+        "extractor_version": stored.extractor_version if stored else None,
+        "received_at": stored.created_at if stored else None,
+        "queries": list(db.scalars(select(RunQuery.query).where(RunQuery.run_id == run.id).order_by(RunQuery.position))),
+        "mentions": [
+            {"kind": m.kind, "name": m.name, "position": m.position,
+             "names": [n for n in names.get(f"{m.kind}:{m.name}", [m.name]) if n and n.strip()]}
+            for m in db.scalars(select(RunMention).where(RunMention.run_id == run.id).order_by(RunMention.position))
+        ],
+        "mention_checks": metrics.get("mention_checks") or [],
+        "sources": [
+            {"number": s.citation_number, "url": s.url, "title": s.title, "domain_class": s.domain_class,
+             "cited": s.cited, "retrieved_by": s.retrieved_by}
+            for s in db.scalars(
+                select(SourceObservation).where(SourceObservation.run_id == run.id)
+                .order_by(SourceObservation.cited.desc(), SourceObservation.citation_number)
+            )
+        ],
+        "has_raw": stored is not None,
+    }
+    if with_raw:
+        out["raw"] = stored.raw if stored else None
+    return out

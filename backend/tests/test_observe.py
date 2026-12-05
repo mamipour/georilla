@@ -381,6 +381,8 @@ def test_sources_home_and_experiment_calibration_add_up_the_observations(client,
     calibration = client.get(f"/api/v1/experiments/{experiment}/calibration").json()
     rows = {q["question_id"]: q for q in calibration["questions"]}
     assert rows[first]["overlap"] == 1.0 and rows[first]["live_runs"] == 6 and rows[first]["shared"]
+    assert rows[first]["live_also_simulated"] == 1.0 and rows[first]["live_domains"] == rows[first]["simulated_domains"]
+    assert calibration["live_also_simulated"] == 1.0
     assert rows[second]["overlap"] is None and rows[second]["missing"] == "not_observed"
     assert calibration["measured_questions"] == 1 and calibration["overlap"] == 1.0
     done = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
@@ -536,3 +538,48 @@ def test_an_observation_asks_the_model_about_an_ambiguous_brand_name(client, db,
     db.expire_all()
     assert len(engine.complete_calls) == 1
     assert db.scalar(select(Run).where(Run.mode == "native")).metrics["mention_checks"][0]["confirmed"] is False
+
+
+def test_one_observation_can_be_read_in_full_with_its_raw_response(client, db, monkeypatch):
+    ws = Workspace(client, name="King Arthur Baking", website="kingarthurbaking.com")
+    ws.post(f"/projects/{ws.project_id}/competitors", {"name": "Starter Co", "aliases": ["sourdough starter"], "domains": []})
+    body = recorded("openai_searched.json")
+    monkeypatch.setattr(targets, "override", lambda key: Canned(body) if key == CHATGPT else None)
+    qid = question(ws)
+    ws.post(f"/questions/{qid}/observe", {"targets": [CHATGPT], "k": 1})
+    assert drain() == ["completed"]
+    run = db.scalar(select(Run).where(Run.mode == "native"))
+
+    seen = client.get(f"/api/v1/runs/{run.id}/observation").json()
+    assert seen["target"] == CHATGPT and seen["label"].startswith("ChatGPT") and seen["forced_search"] is False
+    assert seen["queries"] == ["King Arthur baking sourdough starter recipe day 1 113 grams feeding mold"]
+    assert seen["mentions"] == [{"kind": "competitor", "name": "Starter Co", "position": 1, "names": ["Starter Co", "sourdough starter"]}]
+    cited = [s for s in seen["sources"] if s["cited"]]
+    assert len(cited) == 3 and seen["sources"][0]["cited"] and all(s["domain_class"] == "own" for s in cited)
+    assert seen["has_raw"] is True and "raw" not in seen and seen["extractor_version"] == "1"
+    assert client.get(f"/api/v1/runs/{run.id}/observation?raw=1").json()["raw"] == body
+
+    # The detail page reports rates by day and both one-sided views of the simulator match.
+    row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert [(d["runs"], d["citation_rate"]) for d in row["trend"]] == [(1, 1.0)] and len(row["trend"][0]["date"]) == 10
+    assert row["live_domains"] == 1 and row["live_also_simulated"] is None
+
+    # A simulated run has no observation record; another person cannot read this one.
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    simulated = ws.ask(ws.conversation(), "q")
+    drain()
+    assert client.get(f"/api/v1/runs/{simulated}/observation").status_code == 404
+    create_user(db, "other", "another long password")
+    db.commit()
+    with TestClient(app) as other:
+        other.post("/api/v1/auth/login", json={"username": "other", "password": "another long password"})
+        assert other.get(f"/api/v1/runs/{run.id}/observation").status_code == 403
+
+
+def test_an_engine_query_can_be_kept_as_a_question_once(client):
+    ws = Workspace(client)
+    made = ws.post(f"/projects/{ws.project_id}/questions", {"text": "  sourdough starter   day 1 feeding ", "origin": "mined"})
+    assert made.status_code == 201 and made.json()["origin"] == "mined" and made.json()["text"] == "sourdough starter day 1 feeding"
+    again = ws.post(f"/projects/{ws.project_id}/questions", {"text": "Sourdough starter day 1 feeding", "origin": "mined"})
+    assert again.status_code == 409 and again.json()["detail"] == "question_exists"
+    assert ws.post(f"/projects/{ws.project_id}/questions", {"text": "x", "origin": "generated"}).status_code == 422

@@ -91,3 +91,12 @@ def project_home(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
 def experiment_calibration(experiment_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
     """How far the experiment's simulated baseline cites the same domains as real engines."""
     return overview.experiment_calibration(db, user, experiment_id)
+
+
+@router.get("/runs/{run_id}/observation")
+def run_observation(
+    run_id: uuid.UUID, user: CurrentUser, db: DB,
+    raw: int = Query(0, description="Include the provider's response as stored when non-zero"),
+) -> dict:
+    """One observation's searches, mentions and sources, and on request its raw provider response."""
+    return overview.run_observation(db, user, run_id, with_raw=bool(raw))

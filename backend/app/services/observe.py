@@ -292,6 +292,21 @@ def rates(runs: list[Run], *, rivals: bool = True) -> dict:
     }
 
 
+def _trend(runs: list[Run], rivals: bool) -> list[dict]:
+    """Rates per day (UTC) the runs were made, oldest first."""
+    by_day: dict[str, list[Run]] = {}
+    for run in runs:
+        if run.status == "completed":
+            by_day.setdefault(run.created_at.astimezone(UTC).date().isoformat(), []).append(run)
+    out = []
+    for day in sorted(by_day):
+        row = rates(by_day[day], rivals=rivals)
+        out.append({"date": day, **{k: row[k] for k in (
+            "runs", "searched_rate", "mention_rate", "citation_rate", "visibility_share", "openness",
+        )}})
+    return out
+
+
 def native_runs(db: Session, *, project_id: uuid.UUID | None = None, question_id: uuid.UUID | None = None) -> list[Run]:
     statement = select(Run).where(Run.mode == "native", Run.question_id.is_not(None))
     if question_id is not None:
@@ -387,6 +402,10 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
             # Domains cited by both the simulated baseline and this engine, over domains cited by either.
             # None when the engine cited nothing: that says it did not search, not that the simulator is off.
             "calibration_overlap": len(live_hosts & simulated_hosts) / len(union) if simulated and live_hosts else None,
+            # Of the domains this engine cited, the share the simulated baseline cited too.
+            "live_also_simulated": len(live_hosts & simulated_hosts) / len(live_hosts) if simulated and live_hosts else None,
+            "live_domains": len(live_hosts), "simulated_domains": len(simulated_hosts),
+            "trend": _trend(rows, rivals),
             "calibration_missing": (
                 None if simulated and live_hosts
                 else "no_simulated_runs" if not simulated
