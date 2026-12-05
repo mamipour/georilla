@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     perplexity_api_key: str = ""
     observe_openai_model: str = "chat-latest"
     observe_claude_model: str = "claude-opus-5-5"
+    # Settles ambiguous brand-name matches in live answers; empty uses the first of `models`.
+    mention_check_model: str = ""
     observe_perplexity_effort: str = "low"      # a Perplexity Agent API preset
     observe_max_searches: int = 5
     observe_default_k: int = 5                  # runs per question, per engine target, per batch

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from backend.app.adapters.engine import EngineError
+from backend.app.adapters.engine import EngineError, Turn
 from backend.app.config import settings
 from backend.app.main import app
 from backend.app.models import (
@@ -17,11 +17,12 @@ from backend.app.models import (
     RunRawOutput,
     SourceObservation,
 )
+from backend.app.observe import mentions as mention_rules
 from backend.app.observe import targets
-from backend.app.observe.runner import Brand, rank_mentions
+from backend.app.observe.runner import Brand, checked_mentions, rank_mentions
 from backend.app.services import observe as observe_service
 from backend.app.services.accounts import create_user
-from backend.tests.helpers import MODEL, Workspace, drain
+from backend.tests.helpers import MODEL, ScriptedEngine, Workspace, drain, install
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 CHATGPT = "chatgpt:openai-api"
@@ -412,3 +413,90 @@ def test_changing_who_counts_re_measures_the_stored_observations(client, db, mon
     mine = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
     assert mine["citation_rate"] == 1.0 and mine["openness"] is None
     assert {s["domain_class"] for s in mine["sources"] if "reviews.example.org" in s["url"]} == {"own"}
+
+
+def test_only_a_plain_word_with_nothing_else_pointing_at_the_brand_is_ambiguous():
+    notion = Brand("brand", "Notion", ["Notion"], ["notion.so"])
+    text = "The notion that one tool fits every team is wrong."
+    assert mention_rules.ambiguous_name(notion, text, False) == "Notion"
+    assert mention_rules.ambiguous_name(notion, text, True) is None                      # its site is cited
+    assert mention_rules.ambiguous_name(notion, text + " See notion.so.", False) is None  # its domain is written out
+    assert mention_rules.ambiguous_name(notion, "Nothing relevant here.", False) is None  # not found at all
+    several = Brand("brand", "King Arthur Baking", ["King Arthur Baking", "King Arthur"], ["kingarthurbaking.com"])
+    assert mention_rules.ambiguous_name(several, "King Arthur flour works well.", False) is None
+    mixed = Brand("competitor", "Notion Labs", ["Notion Labs", "Notion"], [])
+    assert mention_rules.ambiguous_name(mixed, "Notion Labs ships fast; the notion spread.", False) is None
+
+
+def test_a_rejected_ambiguous_match_is_dropped_and_an_unchecked_one_is_flagged():
+    brands = [Brand("brand", "Notion", ["Notion"], ["notion.so"]), Brand("competitor", "Linear", ["Linear"], ["linear.app"])]
+    text = "Growth was linear, and the notion of a single tool is appealing."
+    asked = []
+
+    def judge(brand, matched, body):
+        asked.append((brand.name, matched))
+        return brand.name == "Notion"
+
+    kept, checks = checked_mentions(text, brands, {}, judge, None)
+    assert asked == [("Linear", "Linear"), ("Notion", "Notion")]
+    assert [(b.name, position) for b, position in kept] == [("Notion", 1)]       # Linear was rejected, so Notion is first
+    assert [c.as_dict() for c in checks] == [
+        {"kind": "competitor", "name": "Linear", "matched": "Linear", "confirmed": False},
+        {"kind": "brand", "name": "Notion", "matched": "Notion", "confirmed": True},
+    ]
+    # With no judge the matches count, but are recorded as unconfirmed.
+    kept, checks = checked_mentions(text, brands, {}, None, None)
+    assert [b.name for b, _ in kept] == ["Linear", "Notion"] and [c.confirmed for c in checks] == [None, None]
+    # Earlier verdicts are reused without asking again.
+    asked.clear()
+    kept, checks = checked_mentions(text, brands, {}, judge, {"competitor:Linear": False, "brand:Notion": True})
+    assert asked == [] and [b.name for b, _ in kept] == ["Notion"]
+
+
+def test_the_model_judge_reads_yes_no_and_survives_a_failure():
+    brand = Brand("brand", "Notion", ["Notion"], ["notion.so"])
+
+    class Model:
+        def __init__(self, reply):
+            self.reply, self.calls = reply, []
+
+        def complete(self, *, model, messages):
+            self.calls.append((model, messages))
+            if isinstance(self.reply, Exception):
+                raise self.reply
+            return Turn(text=self.reply)
+
+    yes = Model("Yes.")
+    assert mention_rules.model_judge(yes, "m")(brand, "Notion", "Notion is a workspace app.") is True
+    model, messages = yes.calls[0]
+    assert model == "m" and messages[0]["content"].startswith(mention_rules.CHECK_MARKER)
+    assert "notion.so" in messages[1]["content"] and "Notion is a workspace app." in messages[1]["content"]
+    assert mention_rules.model_judge(Model("no"), "m")(brand, "Notion", "t") is False
+    assert mention_rules.model_judge(Model("It depends"), "m")(brand, "Notion", "t") is None
+    assert mention_rules.model_judge(Model(EngineError("provider_error")), "m")(brand, "Notion", "t") is None
+
+
+def test_an_observation_asks_the_model_about_an_ambiguous_brand_name(client, db, monkeypatch):
+    ws = Workspace(client, name="Starter", website="starter.example")
+    body = recorded("openai_searched.json")
+    monkeypatch.setattr(targets, "override", lambda key: Canned(body) if key == CHATGPT else None)
+    engine = ScriptedEngine(lambda messages: Turn(text="unused"), patch_text="No")
+    install(monkeypatch, engine, None)
+    qid = question(ws)
+    ws.post(f"/questions/{qid}/observe", {"targets": [CHATGPT], "k": 1})
+    assert drain() == ["completed"]
+
+    # The answer is about sourdough starters, so "starter" is the ordinary word: not a mention.
+    assert len(engine.complete_calls) == 1
+    run = db.scalar(select(Run).where(Run.mode == "native"))
+    assert run.metrics["mentioned"] is False
+    assert run.metrics["mention_checks"] == [{"kind": "brand", "name": "Starter", "matched": "Starter", "confirmed": False}]
+    assert db.scalars(select(RunMention)).all() == []
+    row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert row["mention_rate"] == 0.0 and row["unconfirmed_mentions"] == 0
+
+    # Re-measuring after a settings change reuses the verdict and never calls the model.
+    ws.post(f"/projects/{ws.project_id}/competitors", {"name": "Someone Else", "domains": ["else.example"]})
+    db.expire_all()
+    assert len(engine.complete_calls) == 1
+    assert db.scalar(select(Run).where(Run.mode == "native")).metrics["mention_checks"][0]["confirmed"] is False

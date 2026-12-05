@@ -2,6 +2,7 @@ export type Rates = {
   runs: number;
   active: number;
   not_completed: number;
+  unconfirmed_mentions: number;
   mention_rate: number | null;
   citation_rate: number | null;
   searched_rate: number | null;

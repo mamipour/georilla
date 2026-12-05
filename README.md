@@ -68,7 +68,9 @@ be recomputed when the parsing improves.
 1. **Settings → AI engines**: choose the engines, the runs per question (5 by default, because
    answers vary from run to run) and the project's daily limit of runs. Add competitors below.
 2. **Questions**: "Observe all" asks every question; a question's own page has "Observe now".
-3. The question's page shows, per engine: how often it searched, named you and cited you, your
+3. **Home** counts what has been observed and lists what is waiting for you; **Sources** adds
+   every retrieved and cited domain and page up across questions.
+4. The question's page shows, per engine: how often it searched, named you and cited you, your
    share of the cited text, how often no competitor appeared ("open ground"), the searches it
    ran, the sources it retrieved and cited, and how far its cited domains match the simulator's.
 
@@ -86,6 +88,12 @@ Things to know:
   project per day.
 - **Claude requests allow a server-side fallback**: if the model declines a request, Anthropic
   answers with another model, and the stored response records which model served.
+- **Names that are ordinary words get a second opinion.** If the only name found in an answer is
+  a single plain word ("Notion", "Apple") and the answer neither cites nor writes the brand's
+  domain, one small model call (OpenAI, `MENTION_CHECK_MODEL`) decides whether it meant the
+  brand. A rejected match is not counted; one that could not be checked is counted and flagged.
+- **Changing your names, domains or competitors re-measures what is stored.** Mentions, owner
+  classes and rates are rebuilt from the saved responses; nothing is asked again.
 - An API with web search is not the consumer app. Results describe what the provider's API
   returns, which may differ from what a signed-in person sees.
 

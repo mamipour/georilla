@@ -279,6 +279,10 @@ def rates(runs: list[Run], *, rivals: bool = True) -> dict:
     return {
         "runs": count,
         "active": sum(1 for r in runs if r.status in ("queued", "running")),
+        # Runs where a name matched but no model could confirm it meant the brand.
+        "unconfirmed_mentions": sum(
+            1 for r in done if any(c.get("confirmed") is None for c in r.metrics.get("mention_checks") or [])
+        ),
         "not_completed": sum(1 for r in runs if r.status not in ("queued", "running", "completed")),
         "mention_rate": share("mentioned"),
         "citation_rate": share("cited"),

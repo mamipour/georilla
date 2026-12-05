@@ -123,6 +123,12 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
             <div className="stat">
               <dt>Named you</dt>
               <dd>{rate(target.mention_rate, runs)}</dd>
+              {target.unconfirmed_mentions ? (
+                <dd className="stat-note">
+                  In {target.unconfirmed_mentions} run{target.unconfirmed_mentions === 1 ? "" : "s"} a name that is also an ordinary
+                  word matched and could not be checked by a model
+                </dd>
+              ) : null}
             </div>
             <div className="stat">
               <dt>Cited you</dt>

@@ -19,6 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.app.adapters.engine import EngineError, cost_of
+from backend.app.config import settings
 from backend.app.db import session_scope
 from backend.app.measure.citations import cited_numbers, parse_answer, source_shares
 from backend.app.measure.identity import is_project_url
@@ -38,6 +39,7 @@ from backend.app.models import (
 )
 from backend.app.observe import targets
 from backend.app.observe.extract import EXTRACTOR_VERSION, Extracted, ExtractionError, extract
+from backend.app.observe.mentions import Check, Judge, ambiguous_name, model_judge, prior_checks
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +78,37 @@ def rank_mentions(text: str, brands: list[Brand]) -> list[tuple[Brand, int]]:
     return [(brand, position) for position, (_, brand) in enumerate(ordered, start=1)]
 
 
-def measure(extracted: Extracted, brands: list[Brand]) -> tuple[dict, list[tuple[int, int]], list[tuple[Brand, int]]]:
+def checked_mentions(
+    text: str, brands: list[Brand], cited_domains: dict[str, bool],
+    judge: Judge | None, prior: dict[str, bool | None] | None,
+) -> tuple[list[tuple[Brand, int]], list[Check]]:
+    """Mentions in order of first appearance, after ambiguous matches were checked.
+
+    `prior` holds a run's earlier verdicts and is used before the judge. A match the
+    judge rejects is dropped; one nobody could check is kept and recorded as unconfirmed.
+    """
+    kept: list[Brand] = []
+    checks: list[Check] = []
+    for brand, _ in rank_mentions(text, brands):
+        key = f"{brand.kind}:{brand.name}"
+        matched = ambiguous_name(brand, text, cited_domains.get(key, False))
+        if matched is None:
+            kept.append(brand)
+            continue
+        if prior is not None and key in prior:
+            verdict = prior[key]
+        else:
+            verdict = judge(brand, matched, text) if judge else None
+        checks.append(Check(brand.kind, brand.name, matched, verdict))
+        if verdict is not False:
+            kept.append(brand)
+    return [(brand, position) for position, brand in enumerate(kept, start=1)], checks
+
+
+def measure(
+    extracted: Extracted, brands: list[Brand], *,
+    judge: Judge | None = None, prior: dict[str, bool | None] | None = None,
+) -> tuple[dict, list[tuple[int, int]], list[tuple[Brand, int]]]:
     """Metrics of a live answer, its (source number, sentence index) citations and its mentions."""
     registry = extracted.registry()
     sentences = parse_answer(extracted.text)
@@ -87,7 +119,11 @@ def measure(extracted: Extracted, brands: list[Brand]) -> tuple[dict, list[tuple
     own_numbers = {n for n, url in registry.items() if own and is_project_url(url, own.domains)}
     rival_numbers = {n for n, url in registry.items() if any(is_project_url(url, r.domains) for r in rivals)}
     cited = {number for number, _ in citations}
-    mentions = rank_mentions(extracted.text, brands)
+    cited_urls = [url for n, url in registry.items() if n in cited]
+    cited_domains = {
+        f"{b.kind}:{b.name}": any(is_project_url(url, b.domains) for url in cited_urls) for b in brands
+    }
+    mentions, checks = checked_mentions(extracted.text, brands, cited_domains, judge, prior)
     position = next((p for b, p in mentions if b.kind == "brand"), None)
     metrics = {
         "visibility_share": sum(share for n, share in shares.items() if n in own_numbers),
@@ -96,6 +132,8 @@ def measure(extracted: Extracted, brands: list[Brand]) -> tuple[dict, list[tuple
         "mention_position": position,
         "competitor_mentioned": any(b.kind == "competitor" for b, _ in mentions),
         "competitor_cited": bool(cited & rival_numbers),
+        # Ambiguous name matches and what the check said: true, false, or null when it could not run.
+        "mention_checks": [check.as_dict() for check in checks],
         "searched": extracted.searched,
         "searches": extracted.search_calls,
         "opens": 0,
@@ -105,6 +143,15 @@ def measure(extracted: Extracted, brands: list[Brand]) -> tuple[dict, list[tuple
         "extractor": EXTRACTOR_VERSION,
     }
     return metrics, citations, mentions
+
+
+def _judge() -> Judge | None:
+    """The model that settles ambiguous name matches, when one can be reached."""
+    from backend.app.adapters import engine
+
+    if not engine.configured():
+        return None
+    return model_judge(engine.get_engine(), settings.mention_check_model or settings.models[0])
 
 
 def project_brands(db: Session, project: Project) -> list[Brand]:
@@ -154,7 +201,8 @@ def remeasure_project(db: Session, project_id: uuid.UUID) -> int:
         except ExtractionError:
             logger.warning("observation %s: stored body no longer parses; left as it was", run.id)
             continue
-        metrics, _, mentions = measure(extracted, brands)
+        # Earlier verdicts are reused; a name that is newly ambiguous stays unconfirmed, with no model call here.
+        metrics, _, mentions = measure(extracted, brands, prior=prior_checks(run.metrics))
         metrics["engine_target"] = run.engine_target
         metrics["forced_search"] = bool((run.metrics or {}).get("forced_search"))
         run.metrics = metrics
@@ -210,7 +258,7 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
             category = "runner_error"
 
     status = "failed" if category else extracted.status
-    metrics, citations, mentions = measure(extracted, brands)
+    metrics, citations, mentions = measure(extracted, brands, judge=_judge() if status == "completed" else None)
     metrics["engine_target"] = target.key if target else None
     metrics["forced_search"] = forced
     by_query: dict[str, list] = {}

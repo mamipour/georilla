@@ -62,6 +62,10 @@ class FixtureEngine:
         return Turn(text=text, usage={"prompt_tokens": 900, "completion_tokens": 60})
 
     def complete(self, *, model, messages) -> Turn:
+        from backend.app.observe.mentions import CHECK_MARKER
+
+        if str(messages[0].get("content") or "").startswith(CHECK_MARKER):
+            return Turn(text="yes", usage={"prompt_tokens": 200, "completion_tokens": 1})
         page = str(messages[-1].get("content") or "")
         instruction = page.split("Page text:", 1)[0].replace("Instruction:", "").strip()
         body = page.split("Page text:", 1)[-1].strip()
