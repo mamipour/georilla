@@ -37,6 +37,8 @@ class Turn:
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: dict[str, int] = field(default_factory=dict)
+    # True when the model refused the requested effort and the turn ran at its default.
+    effort_ignored: bool = False
 
 
 class Engine(Protocol):
@@ -66,8 +68,17 @@ class OpenAIEngine:
         if effort and effort != "default":
             kwargs["reasoning_effort"] = effort
 
-        stream = self._with_retries(lambda: self._client.chat.completions.create(**kwargs))
         turn = Turn()
+        try:
+            stream = self._with_retries(lambda: self._client.chat.completions.create(**kwargs))
+        except EngineError as exc:
+            # Models accept different effort levels and some accept none. A level this
+            # model refuses is dropped and the run records that, so the run still answers.
+            if exc.category != "provider_rejected" or "reasoning_effort" not in kwargs or "reasoning_effort" not in str(exc):
+                raise
+            del kwargs["reasoning_effort"]
+            turn.effort_ignored = True
+            stream = self._with_retries(lambda: self._client.chat.completions.create(**kwargs))
         pending: dict[int, ToolCall] = {}
         try:
             for chunk in stream:

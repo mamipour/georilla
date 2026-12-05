@@ -562,8 +562,8 @@ export function ConversationPage() {
             <StepDetail
               step={selected.step}
               mode="instrumented"
-              runId={selected.runId}
               projectId={projectId}
+              worldId={conv?.world_id}
               onClose={closeStep}
             />
           </div>

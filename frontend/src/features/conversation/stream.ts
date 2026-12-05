@@ -282,13 +282,6 @@ export type OverrideRow = {
   note: string;
 };
 
-export async function fetchOverrides(runId: string): Promise<OverrideRow[]> {
-  const response = await fetch(`/api/v1/runs/${runId}/overrides`, { credentials: "include", cache: "no-store" });
-  if (!response.ok) throw new Error("Could not load the override audit");
-  const body = await response.json() as { overrides?: OverrideRow[] };
-  return body.overrides ?? [];
-}
-
 /** The audit row for a search step, matched on the exact query the model issued. */
 export function overrideForStep(step: Pick<TraceStep, "kind" | "query">, overrides: OverrideRow[] | undefined): OverrideRow | null {
   if (step.kind !== "search" || !overrides?.length) return null;

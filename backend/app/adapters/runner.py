@@ -189,6 +189,7 @@ class State:
     failed_steps: int = 0
     searches: int = 0
     opens: int = 0
+    effort_ignored: bool = False
 
     def deliver(self, url: str, title: str, snippet: str, sequence: int, *, query: str | None = None) -> Source:
         """Give a URL its citation number on first delivery; later deliveries reuse it."""
@@ -402,6 +403,7 @@ def _loop(ctx: Context, state: State, events: Events, should_cancel: Callable[[]
         )
         state.text += turn.text
         add_usage(state.usage, turn.usage)
+        state.effort_ignored = state.effort_ignored or turn.effort_ignored
         if not turn.tool_calls:
             return "completed"
 
@@ -657,6 +659,8 @@ def measure(ctx: Context, state: State) -> tuple[dict, list[tuple[int, int]]]:
         "searches": state.searches,
         "opens": state.opens,
         "failed_steps": state.failed_steps,
+        # The model refused the requested effort level and ran at its default.
+        "effort_ignored": state.effort_ignored,
     }
     return metrics, citations
 

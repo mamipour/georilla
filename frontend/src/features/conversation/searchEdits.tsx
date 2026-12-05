@@ -2,7 +2,18 @@ import { ChevronDown, ChevronUp, MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { insertRow, moveRow, searchBrief, updateRow, type EditableRow } from "@/features/conversation/searchOperations";
 
-export function SearchResultEditor({ rows, onChange, metaEditable = true }: { rows: EditableRow[]; onChange: (rows: EditableRow[]) => void; metaEditable?: boolean }) {
+export function SearchResultEditor({
+  rows,
+  onChange,
+  metaEditable = true,
+  reorder = true,
+}: {
+  rows: EditableRow[];
+  onChange: (rows: EditableRow[]) => void;
+  metaEditable?: boolean;
+  /** False hides moving and removing rows, for callers that cannot express them. */
+  reorder?: boolean;
+}) {
   const [editing, setEditing] = useState<number | null>(null);
   return (
     <section aria-label="Delivered">
@@ -21,6 +32,7 @@ export function SearchResultEditor({ rows, onChange, metaEditable = true }: { ro
                 index={index}
                 count={rows.length}
                 editing={editing === index}
+                reorder={reorder}
                 onEdit={() => setEditing(editing === index ? null : index)}
                 onRemove={() => onChange(rows.filter((_, item) => item !== index))}
                 onInsert={(at) => onChange(insertRow(rows, at))}
@@ -54,6 +66,7 @@ function RowActions({
   index,
   count,
   editing,
+  reorder,
   onEdit,
   onRemove,
   onInsert,
@@ -62,6 +75,7 @@ function RowActions({
   index: number;
   count: number;
   editing: boolean;
+  reorder: boolean;
   onEdit: () => void;
   onRemove: () => void;
   onInsert: (at: number) => void;
@@ -127,12 +141,16 @@ function RowActions({
 
   return (
     <div ref={root} className="row-actions relative flex shrink-0" onKeyDown={onKey}>
-      <button type="button" className="icon-btn" aria-label="Move up" disabled={index === 0} onClick={() => onMove(-1)}>
-        <ChevronUp aria-hidden size={16} />
-      </button>
-      <button type="button" className="icon-btn" aria-label="Move down" disabled={index === count - 1} onClick={() => onMove(1)}>
-        <ChevronDown aria-hidden size={16} />
-      </button>
+      {reorder ? (
+        <>
+          <button type="button" className="icon-btn" aria-label="Move up" disabled={index === 0} onClick={() => onMove(-1)}>
+            <ChevronUp aria-hidden size={16} />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Move down" disabled={index === count - 1} onClick={() => onMove(1)}>
+            <ChevronDown aria-hidden size={16} />
+          </button>
+        </>
+      ) : null}
       <button ref={more} type="button" className="icon-btn" aria-label="Row actions" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
         <MoreHorizontal aria-hidden size={16} />
       </button>
@@ -141,7 +159,9 @@ function RowActions({
           <button type="button" role="menuitem" onClick={() => choose(onEdit)}>{editing ? "Done" : "Edit"}</button>
           <button type="button" role="menuitem" onClick={() => choose(() => onInsert(index))}>Insert above</button>
           <button type="button" role="menuitem" onClick={() => choose(() => onInsert(index + 1))}>Insert below</button>
-          <button type="button" role="menuitem" className="row-menu-remove" onClick={() => choose(onRemove)}>Remove</button>
+          {reorder ? (
+            <button type="button" role="menuitem" className="row-menu-remove" onClick={() => choose(onRemove)}>Remove</button>
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -1,35 +1,32 @@
 import { markdown } from "@codemirror/lang-markdown";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import CodeMirror from "@uiw/react-codemirror";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/api/client";
+import { Link } from "react-router";
+import { api, ApiError } from "@/api/client";
 import { SearchResultEditor } from "@/features/conversation/searchEdits";
 import { searchBrief, searchOperations } from "@/features/conversation/searchOperations";
-import type { OverrideRow, TraceResult, TraceStep } from "@/features/conversation/stream";
+import type { TraceResult, TraceStep } from "@/features/conversation/stream";
 
-export type SearchRule = { query: string; operations: Record<string, unknown>[] };
-export type PageOverride = { snapshot_id: string };
+type World = { id: string; name: string; is_default?: boolean };
+type UrlRule = { id: string; url: string };
+
+const COPY = "__copy__";
 
 export function StepDetail({
   step,
   mode,
-  runId,
   projectId,
-  override,
+  worldId,
   onClose,
-  onStageSearch,
-  onStagePage,
 }: {
   step: TraceStep;
   mode?: string;
-  runId?: string;
   projectId?: string;
-  override?: OverrideRow | null;
+  worldId?: string | null;
   onClose: () => void;
-  onStageSearch?: (rule: SearchRule) => void;
-  onStagePage?: (page: PageOverride) => void;
 }) {
   const exposure = step.exposure === "disclosed_after" ? "Disclosed after" : "Delivered to model";
-  const editable = Boolean(onStageSearch || onStagePage);
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
@@ -38,12 +35,13 @@ export function StepDetail({
     function onKey(event: globalThis.KeyboardEvent) {
       if (event.key !== "Escape") return;
       const target = event.target;
-      if (target instanceof Element && target.closest(".row-actions")) return;
+      if (target instanceof Element && target.closest(".row-actions, .cm-editor, input, textarea")) return;
       onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+  const canSave = Boolean(projectId && worldId);
   return (
     <aside className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] shadow-[-12px_0_40px_rgba(20,24,31,0.06)] max-md:fixed max-md:inset-0 max-md:z-20" aria-label="Step detail">
       <div className="flex h-14 items-center justify-between border-b border-black/5 px-4">
@@ -52,63 +50,198 @@ export function StepDetail({
       </div>
       <div className="step-scroll min-h-0 min-w-0 flex-1 px-4 py-4 text-sm">
         <p className="muted">{exposure}{mode ? ` · ${mode}` : ""}{step.status !== "delivered" && step.status !== "disclosed" ? ` · ${step.status}` : ""}</p>
-        {mode === "native" && editable ? <p className="mt-2">Edits on a native run become an instrumented branch. The provider did not expose this text to the model.</p> : null}
-        {step.kind === "search" && override ? <OverrideAudit override={override} /> : null}
-        {step.kind === "search" ? <SearchDetail key={step.seq} step={step} onStageSearch={onStageSearch} /> : null}
+        {step.kind === "search" ? (
+          <SearchDetail key={step.seq} step={step} projectId={canSave ? projectId : undefined} worldId={worldId ?? undefined} />
+        ) : null}
         {step.kind === "find" ? <FindDetail step={step} /> : null}
         {step.kind === "open" || step.kind === "read" ? (
-          <PageDetail step={step} runId={runId} projectId={projectId} onStagePage={onStagePage} />
+          <PageDetail key={step.seq} step={step} projectId={canSave ? projectId : undefined} worldId={worldId ?? undefined} />
         ) : null}
       </div>
     </aside>
   );
 }
 
-function OverrideAudit({ override }: { override: OverrideRow }) {
-  if (!override.configured.length) return null;
-  const configuredQueries = override.configured.map((rule) => rule.query ?? "").filter(Boolean);
-  if (!override.matched) {
-    return (
-      <section aria-label="Override audit" className="notice mt-3 grid gap-1">
-        <p className="font-medium">No rule matched this query.</p>
-        <p>The model searched for [{override.query}]. Matching uses the exact query string.</p>
-        <p>Configured for: {configuredQueries.map((query) => `[${query}]`).join(", ")}</p>
-      </section>
-    );
+// ─── Search step ──────────────────────────────────────────────────────────────
+
+type Planned =
+  | { kind: "override"; url: string; title: string; snippet: string }
+  | { kind: "injection"; url: string; title: string; snippet: string; position: number };
+
+/** The rules that reproduce the edits: a changed listing is an override, a new row is an injection. */
+export function plannedRules(original: TraceResult[], edited: TraceResult[]): Planned[] {
+  const planned: Planned[] = [];
+  for (const operation of searchOperations(original, edited)) {
+    if (operation.op === "replace") {
+      planned.push({ kind: "override", url: String(operation.url), title: String(operation.title ?? ""), snippet: String(operation.snippet ?? "") });
+    } else if (operation.op === "insert") {
+      const row = operation.result as { url: string; title: string; snippet: string };
+      planned.push({ kind: "injection", url: row.url, title: row.title, snippet: row.snippet, position: Number(operation.index) + 1 });
+    }
   }
+  return planned;
+}
+
+function SearchDetail({ step, projectId, worldId }: { step: TraceStep; projectId?: string; worldId?: string }) {
+  const queries = step.queries?.filter(Boolean) ?? [];
+  const original = step.results ?? [];
+  const [rows, setRows] = useState<TraceResult[]>(original);
+  const [editing, setEditing] = useState(false);
+  const query = step.query || queries[0] || "";
+  const planned = editing ? plannedRules(original, rows) : [];
+
   return (
-    <section aria-label="Override audit" className="mt-3 grid gap-1 rounded-lg border p-3">
-      <p className="font-medium">Rule applied</p>
-      <ul className="grid gap-1">
-        {override.applied.map((item, index) => (
-          <li key={`${item.rule_id}-${item.operation}-${index}`}>{item.op}{item.label ? ` · ${item.label}` : ""}</li>
-        ))}
-      </ul>
-      {override.dropped.length ? <p className="muted">Dropped by the list cap: {override.dropped.map((row) => row.title || row.url).join(", ")}</p> : null}
-      {override.removed.length ? <p className="muted">Removed: {override.removed.map((row) => row.title || row.url).join(", ")}</p> : null}
-    </section>
+    <div className="mt-3 grid min-w-0 grid-cols-1 gap-4">
+      {queries.length ? <p>Queries: {queries.join(" · ")}</p> : null}
+      {editing ? (
+        <SearchResultEditor rows={rows} reorder={false} onChange={(next) => setRows(next.map(traceRow))} />
+      ) : (
+        <ResultList title="Delivered" rows={original} />
+      )}
+      {projectId && worldId && step.status === "delivered" ? (
+        editing ? (
+          <SaveRules
+            projectId={projectId}
+            worldId={worldId}
+            summary={describe(planned)}
+            empty="Change a title or snippet, or insert a result, to create rules."
+            ready={planned.length > 0 && planned.every((rule) => rule.url.trim())}
+            onCancel={() => {
+              setRows(original);
+              setEditing(false);
+            }}
+            save={async (target) => {
+              for (const rule of planned) {
+                if (rule.kind === "override") {
+                  await upsertByUrl(target, "overrides", "overrides", rule.url, { title: rule.title, snippet: rule.snippet });
+                } else {
+                  await api(`/api/v1/worlds/${target}/injections`, {
+                    method: "POST",
+                    body: JSON.stringify({ topic: query, url: rule.url, title: rule.title, snippet: rule.snippet, position: rule.position }),
+                  });
+                }
+              }
+            }}
+          />
+        ) : (
+          <div className="grid gap-1">
+            <button type="button" className="btn w-fit" onClick={() => setEditing(true)}>Edit what the model saw</button>
+            <p className="muted text-xs">
+              Rewrite a listing or insert a result, then save the change as rules in a world.
+              Removing and reordering results are not available, because no rule does that.
+            </p>
+          </div>
+        )
+      ) : null}
+      {step.original?.length ? <ResultList title="Original, before this world's rules" rows={step.original} /> : null}
+    </div>
   );
 }
 
-function SearchDetail({ step, onStageSearch }: { step: TraceStep; onStageSearch?: (rule: SearchRule) => void }) {
-  const queries = step.queries?.filter(Boolean) ?? [];
-  const [rows, setRows] = useState<TraceResult[]>(step.results ?? []);
-  const stage = useRef(onStageSearch);
-  stage.current = onStageSearch;
-  useEffect(() => {
-    stage.current?.({
-      query: step.query || step.queries?.find(Boolean) || "",
-      operations: searchOperations(step.results ?? [], rows),
-    });
-  }, [rows, step]);
+function describe(planned: Planned[]): string {
+  const overrides = planned.filter((rule) => rule.kind === "override").length;
+  const injections = planned.length - overrides;
+  const parts = [];
+  if (overrides) parts.push(`${overrides} listing rewrite${overrides === 1 ? "" : "s"}`);
+  if (injections) parts.push(`${injections} injected result${injections === 1 ? "" : "s"}`);
+  return parts.join(" and ");
+}
+
+/** Create a URL-keyed rule, or update the live one when the world already has it. */
+async function upsertByUrl(worldId: string, path: string, key: string, url: string, body: Record<string, unknown>) {
+  try {
+    await api(`/api/v1/worlds/${worldId}/${path}`, { method: "POST", body: JSON.stringify({ url, ...body }) });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409) throw error;
+    const listed = await api<Record<string, UrlRule[]>>(`/api/v1/worlds/${worldId}/${path}`);
+    const existing = (listed[key] ?? []).find((rule) => rule.url === url);
+    if (!existing) throw error;
+    await api(`/api/v1/worlds/${worldId}/${path}/${existing.id}`, { method: "PATCH", body: JSON.stringify(body) });
+  }
+}
+
+function SaveRules({
+  projectId,
+  worldId,
+  summary,
+  empty,
+  ready,
+  save,
+  onCancel,
+}: {
+  projectId: string;
+  worldId: string;
+  summary: string;
+  empty: string;
+  ready: boolean;
+  save: (targetWorldId: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const worlds = useQuery({
+    queryKey: ["worlds", projectId],
+    queryFn: () => api<{ worlds: World[] }>(`/api/v1/projects/${projectId}/worlds`),
+  });
+  const list = worlds.data?.worlds ?? [];
+  const current = list.find((world) => world.id === worldId);
+  // Saving into the default world changes every later run, so a copy is the default target.
+  const fallback = current && !current.is_default ? current.id : (list.find((world) => !world.is_default)?.id ?? COPY);
+  const [choice, setChoice] = useState("");
+  const target = choice || fallback;
+  const [saved, setSaved] = useState<string | null>(null);
+
+  const run = useMutation({
+    mutationFn: async () => {
+      let destination = target;
+      if (destination === COPY) {
+        destination = (await api<World>(`/api/v1/worlds/${worldId}/copy`, { method: "POST", body: JSON.stringify({ name: "" }) })).id;
+      }
+      await save(destination);
+      return destination;
+    },
+    onSuccess: (destination) => {
+      setSaved(destination);
+      void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
+      for (const key of ["injections", "overrides", "mock-pages", "rule-activity"]) {
+        void queryClient.invalidateQueries({ queryKey: [key, destination] });
+      }
+    },
+  });
+
+  if (saved) {
+    return (
+      <p className="rounded-lg border p-3" role="status">
+        Saved. <Link className="link" to={`/projects/${projectId}/worlds/${saved}`}>Open the world</Link> to review the
+        rules, or use it as the treatment world of an experiment.
+      </p>
+    );
+  }
   return (
-    <div className="mt-3 grid min-w-0 grid-cols-1 gap-4">
-      {queries.length ? (
-        <p>Queries: {queries.join(" · ")}</p>
+    <section aria-label="Save as rules" className="grid gap-2 rounded-lg border p-3">
+      <p>{ready ? `This will create ${summary}.` : empty}</p>
+      <label className="grid gap-1 text-[13px] font-medium" htmlFor="rule-target-world">
+        Save into
+        <select
+          id="rule-target-world"
+          className="h-9 rounded-lg border bg-[var(--surface)] px-2 text-sm"
+          value={target}
+          onChange={(event) => setChoice(event.target.value)}
+        >
+          <option value={COPY}>A new copy of this answer's world</option>
+          {list.map((world) => (
+            <option key={world.id} value={world.id}>{world.name}{world.is_default ? " (default)" : ""}</option>
+          ))}
+        </select>
+      </label>
+      {list.find((world) => world.id === target)?.is_default ? (
+        <p className="muted text-xs">Rules in the default world apply to every later run that uses it.</p>
       ) : null}
-      {onStageSearch ? <SearchResultEditor rows={rows} onChange={(next) => setRows(next.map(traceRow))} /> : <ResultList title="Delivered" rows={step.results ?? []} />}
-      {step.original?.length ? <ResultList title="Original" rows={step.original} /> : null}
-    </div>
+      {run.error ? <p role="alert" className="danger">{run.error instanceof ApiError ? run.error.message : "Could not save the rules"}</p> : null}
+      <div className="flex gap-2">
+        <button type="button" className="btn btn-primary" disabled={!ready || run.isPending} onClick={() => run.mutate()}>Save as rules</button>
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+      </div>
+    </section>
   );
 }
 
@@ -126,7 +259,7 @@ function traceRow(row: { url: string; title: string; snippet: string; position?:
 
 function OriginPills({ origin }: { origin: TraceResult["origin"] }) {
   const names = origin === "both" ? ["results", "sources"] as const : [origin];
-  return names.map((name) => <span key={name} className={`origin-${name}`}>{name}</span>);
+  return names.map((name) => <span key={name} className={`origin-${name}`}>{name === "sources" ? "injected" : "search"}</span>);
 }
 
 function ResultList({ title, rows }: { title: string; rows: TraceResult[] }) {
@@ -170,86 +303,55 @@ function FindDetail({ step }: { step: TraceStep }) {
   );
 }
 
-function PageDetail({
-  step,
-  runId,
-  projectId,
-  onStagePage,
-}: {
-  step: TraceStep;
-  runId?: string;
-  projectId?: string;
-  onStagePage?: (page: PageOverride) => void;
-}) {
+// ─── Page step ────────────────────────────────────────────────────────────────
+
+function PageDetail({ step, projectId, worldId }: { step: TraceStep; projectId?: string; worldId?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const [originalId, setOriginalId] = useState("");
-  const [error, setError] = useState("");
-  if ((step.exposure === "disclosed_after" || step.text == null) && draft == null) {
+  const url = step.url ?? "";
+  if (step.status === "failed") {
     return (
       <div className="mt-3 grid gap-2">
-        <p>Not exposed by the provider. The open is disclosed, but the page text is not.</p>
-        {onStagePage && runId && step.url ? (
-          <button type="button" className="btn w-fit" onClick={() => void loadPage(runId, step.url ?? "", setDraft, setOriginalId, setError)}>Edit page text</button>
-        ) : null}
-        {error ? <p className="danger">{error}</p> : null}
+        {url ? <p className="break-all">{url}</p> : null}
+        <p>The page could not be opened, so the model read nothing from it.</p>
+      </div>
+    );
+  }
+  if (step.text == null) {
+    return (
+      <div className="mt-3 grid gap-2">
+        {url ? <p className="break-all">{url}</p> : null}
+        <p className="muted">Opening…</p>
       </div>
     );
   }
   return (
     <div className="mt-3 grid min-w-0 grid-cols-1 gap-2">
-      {step.url ? <p className="break-all">{step.url}</p> : null}
-      {step.contains_changed_passage ? <p className="step-chip w-fit">Changed passage in this window</p> : null}
-      {draft == null ? <pre className="w-full min-w-0 whitespace-pre-wrap break-words rounded-lg border bg-[var(--surface)] p-3">{step.text}</pre> : (
-        <CodeMirror value={draft} height="240px" extensions={[markdown()]} onChange={setDraft} aria-label="Page text" />
+      {url ? <p className="break-all">{url}</p> : null}
+      {draft == null ? (
+        <pre className="w-full min-w-0 whitespace-pre-wrap break-words rounded-lg border bg-[var(--surface)] p-3">{step.text}</pre>
+      ) : (
+        <CodeMirror value={draft} height="280px" extensions={[markdown()]} onChange={setDraft} aria-label="Page text" />
       )}
-      {onStagePage && runId && step.url ? (
-        <button type="button" className="btn w-fit" onClick={() => {
-          if (draft == null) void loadPage(runId, step.url ?? "", setDraft, setOriginalId, setError);
-          else void saveTreatment(projectId, step.url ?? "", originalId, draft, onStagePage, setError);
-        }}>{draft == null ? "Edit page text" : "Stage page edit"}</button>
+      {projectId && worldId && url ? (
+        draft == null ? (
+          <div className="grid gap-1">
+            <button type="button" className="btn w-fit" onClick={() => setDraft(step.text ?? "")}>Edit page text</button>
+            <p className="muted text-xs">
+              Save an edited version as a mock page: runs in that world read your text for this URL and do not fetch the page.
+            </p>
+          </div>
+        ) : (
+          <SaveRules
+            projectId={projectId}
+            worldId={worldId}
+            summary="1 mock page for this URL"
+            empty="Change the text to create a mock page."
+            ready={draft.trim().length > 0 && draft !== step.text}
+            onCancel={() => setDraft(null)}
+            save={(target) => upsertByUrl(target, "mock-pages", "mock_pages", url, { content: draft })}
+          />
+        )
       ) : null}
-      {error ? <p className="danger">{error}</p> : null}
     </div>
   );
-}
-
-async function loadPage(
-  runId: string,
-  url: string,
-  setDraft: (value: string) => void,
-  setOriginalId: (value: string) => void,
-  setError: (value: string) => void,
-) {
-  try {
-    const snapshot = await api<{ id: string; text: string }>(`/api/v1/runs/${runId}/page-snapshots`, {
-      method: "POST",
-      body: JSON.stringify({ url }),
-    });
-    setOriginalId(snapshot.id);
-    setDraft(snapshot.text);
-    setError("");
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Could not load the captured page");
-  }
-}
-
-async function saveTreatment(
-  projectId: string | undefined,
-  url: string,
-  originalId: string,
-  text: string,
-  onStagePage: (page: PageOverride) => void,
-  setError: (value: string) => void,
-) {
-  if (!projectId || !originalId) return;
-  try {
-    const treatment = await api<{ id: string }>(`/api/v1/projects/${projectId}/snapshots`, {
-      method: "POST",
-      body: JSON.stringify({ requested_url: url, text, provenance: "treatment", original_snapshot_id: originalId }),
-    });
-    onStagePage({ snapshot_id: treatment.id });
-    setError("");
-  } catch (err) {
-    setError(err instanceof Error ? err.message : "Could not save the page edit");
-  }
 }
