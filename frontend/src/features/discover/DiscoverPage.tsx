@@ -1,0 +1,433 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Link, useParams } from "react-router";
+import { api, ApiError } from "@/api/client";
+import {
+  DIRECTNESS_HINT,
+  DIRECTNESS_LABEL,
+  jobFailure,
+  jobSummary,
+  ORIGIN_HINT,
+  ORIGIN_LABEL,
+  type Candidate,
+  type DiscoverOverview,
+  type JobKind,
+  type Offering,
+} from "@/features/discover/types";
+import type { EngineTarget } from "@/features/observe/types";
+
+const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
+const list = (value: string) => value.split(",").map((part) => part.trim()).filter(Boolean);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Discover: say what you sell, generate candidate questions, and decide which ones to track. */
+export function DiscoverPage() {
+  const { projectId = "" } = useParams();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const fail = (fallback: string) => (err: unknown) => setError(err instanceof ApiError ? err.message : fallback);
+
+  const overview = useQuery({
+    queryKey: ["discover", projectId],
+    queryFn: () => api<DiscoverOverview>(`/api/v1/projects/${projectId}/discover`),
+    refetchInterval: (query) => {
+      const status = query.state.data?.job?.status;
+      return status === "queued" || status === "running" ? 2000 : false;
+    },
+  });
+  const data = overview.data;
+  const job = data?.job ?? null;
+  const working = job?.status === "queued" || job?.status === "running";
+
+  // When a job finishes, what it wrote has to appear without a reload.
+  const lastStatus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (lastStatus.current && lastStatus.current !== job?.status && !working) {
+      void queryClient.invalidateQueries({ queryKey: ["offerings", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["candidates", projectId] });
+    }
+    lastStatus.current = job?.status;
+  }, [job?.status, working, projectId, queryClient]);
+
+  const refresh = () => {
+    setError("");
+    void queryClient.invalidateQueries({ queryKey: ["discover", projectId] });
+    void queryClient.invalidateQueries({ queryKey: ["candidates", projectId] });
+  };
+  const start = useMutation({
+    mutationFn: (kind: JobKind) =>
+      api(`/api/v1/projects/${projectId}/discover/jobs`, { method: "POST", body: JSON.stringify({ kind }) }),
+    onSuccess: refresh,
+    onError: fail("Could not start"),
+  });
+  const mine = useMutation({
+    mutationFn: () => api(`/api/v1/projects/${projectId}/discover/mine`, { method: "POST" }),
+    onSuccess: refresh,
+    onError: fail("Could not read the engine searches"),
+  });
+
+  const calls = (kind: JobKind) => data?.model_calls[kind] ?? 1;
+  const blocked = !data?.model_configured
+    ? "No model API key is set on the server, so nothing can be generated."
+    : !data.has_site_or_description
+      ? "The project needs a website or a description to read."
+      : "";
+
+  return (
+    <div className="page">
+      <div className="page-wide">
+        <div>
+          <h1 className="page-title mb-1">Discover</h1>
+          <p className="muted text-sm">
+            Find the questions worth tracking, including ones that never name you or what you sell.
+            Nothing here is tracked until you accept it.
+          </p>
+        </div>
+        {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
+
+        <Offerings
+          projectId={projectId}
+          canSuggest={!blocked && !working}
+          suggestHint={blocked || `Reads your home page. ${plural(calls("discover_offerings"), "model call")} on ${data?.model ?? "the model"}.`}
+          onSuggest={() => start.mutate("discover_offerings")}
+          onChanged={refresh}
+        />
+
+        <section className="panel grid gap-3 p-5" aria-label="Find questions">
+          <h2 className="text-base font-medium">Find questions</h2>
+          <p className="muted text-sm">
+            Writes candidate questions from your home page and description, then works out the customer needs behind
+            each offering and writes questions around them.
+            {data && data.offerings === 0 ? " Add an offering first to get the need-based ones." : ""}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={Boolean(blocked) || working || start.isPending}
+              onClick={() => start.mutate("discover_questions")}
+            >
+              Find questions
+            </button>
+            <span className="muted text-sm">
+              {blocked || `${plural(calls("discover_questions"), "model call")} on ${data?.model ?? "the model"}: one for your site${data?.offerings ? `, one per offering` : ""}.`}
+            </span>
+          </div>
+          {data?.unmined_searches ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className="btn" disabled={mine.isPending} onClick={() => mine.mutate()}>
+                Read engine searches
+              </button>
+              <span className="muted text-sm">
+                {plural(data.unmined_searches, "search", "searches")} that real engines ran {data.unmined_searches === 1 ? "has" : "have"} not been looked at yet. No model call.
+              </span>
+            </div>
+          ) : null}
+          {job ? (
+            <p className="text-sm" role="status">
+              {working
+                ? `${job.kind === "discover_offerings" ? "Reading your site" : "Finding questions"}… This takes a minute or two. You can leave this page.`
+                : job.status === "failed"
+                  ? <span className="danger">The last run did not finish: {jobFailure(job)}.</span>
+                  : `Last run: ${jobSummary(job)}`}
+            </p>
+          ) : null}
+        </section>
+
+        <Candidates projectId={projectId} overview={data} onReviewed={refresh} />
+      </div>
+    </div>
+  );
+}
+
+function Offerings({
+  projectId, canSuggest, suggestHint, onSuggest, onChanged,
+}: {
+  projectId: string;
+  canSuggest: boolean;
+  suggestHint: string;
+  onSuggest: () => void;
+  onChanged: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const key = ["offerings", projectId];
+  const offerings = useQuery({
+    queryKey: key,
+    queryFn: () => api<{ offerings: Offering[] }>(`/api/v1/projects/${projectId}/offerings`),
+  });
+  const blank = { id: "", name: "", summary: "", terms: "" };
+  const [form, setForm] = useState<typeof blank | null>(null);
+  const [error, setError] = useState("");
+  const done = () => {
+    setError("");
+    setForm(null);
+    void queryClient.invalidateQueries({ queryKey: key });
+    // Directness of every question depends on the terms.
+    void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
+    onChanged();
+  };
+  const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : "Could not save the offering");
+  const save = useMutation({
+    mutationFn: (row: typeof blank) =>
+      api(row.id ? `/api/v1/offerings/${row.id}` : `/api/v1/projects/${projectId}/offerings`, {
+        method: row.id ? "PATCH" : "POST",
+        body: JSON.stringify({ name: row.name, summary: row.summary, terms: list(row.terms) }),
+      }),
+    onSuccess: done,
+    onError: fail,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/api/v1/offerings/${id}`, { method: "DELETE" }),
+    onSuccess: done,
+    onError: fail,
+  });
+  const rows = offerings.data?.offerings ?? [];
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (form?.name.trim()) save.mutate(form);
+  }
+
+  return (
+    <section className="panel grid gap-3 p-5" aria-label="What you sell">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-medium">What you sell</h2>
+        <div className="flex gap-2">
+          <button type="button" className="btn" disabled={!canSuggest} title={suggestHint} onClick={onSuggest}>
+            Suggest from my site
+          </button>
+          <button type="button" className="btn" onClick={() => setForm(blank)}>Add offering</button>
+        </div>
+      </div>
+      <p className="muted text-sm">
+        Each offering has the everyday words customers use for it. A question that uses one of those words is
+        “adjacent”; one that names neither you nor any of them is “indirect”. {suggestHint}
+      </p>
+      {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
+      {offerings.isSuccess && rows.length === 0 && !form ? (
+        <p className="muted text-sm">No offerings yet. Without them, need-based questions cannot be written and adjacent cannot be told from indirect.</p>
+      ) : null}
+      {rows.length ? (
+        <ul className="grid gap-2">
+          {rows.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-2 last:border-b-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">
+                  {row.name}
+                  {row.origin === "suggested" ? <span className="class-pill ml-2" title="Suggested from your home page. Edit or remove it if it is wrong.">Suggested</span> : null}
+                </p>
+                {row.summary ? <p className="muted text-sm">{row.summary}</p> : null}
+                <p className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                  <span className="muted">Customers call it:</span>
+                  {row.terms.length
+                    ? row.terms.map((term) => <span key={term} className="class-pill">{term}</span>)
+                    : <span className="muted">no words yet</span>}
+                </p>
+              </div>
+              <div className="whitespace-nowrap">
+                <button type="button" className="btn-quiet" aria-label={`Edit offering: ${row.name}`}
+                  onClick={() => setForm({ id: row.id, name: row.name, summary: row.summary, terms: row.terms.join(", ") })}>Edit</button>
+                <button type="button" className="btn-quiet" aria-label={`Remove offering: ${row.name}`} disabled={remove.isPending}
+                  onClick={() => remove.mutate(row.id)}>Remove</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {form ? (
+        <form onSubmit={onSubmit} className="grid gap-3 border-t border-[var(--line)] pt-3" aria-label={form.id ? "Edit offering" : "Add offering"}>
+          <label className="text-[13px] font-medium">
+            Name
+            <input className={INPUT} autoFocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Bread flour" />
+          </label>
+          <label className="text-[13px] font-medium">
+            What it is, in a sentence
+            <input className={INPUT} value={form.summary} onChange={(event) => setForm({ ...form, summary: event.target.value })} placeholder="Unbleached flour for home bakers" />
+          </label>
+          <label className="text-[13px] font-medium">
+            What customers call this kind of thing, separated by commas
+            <input className={INPUT} value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} placeholder="bread flour, flour" />
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" className="btn btn-primary" disabled={!form.name.trim() || save.isPending}>{form.id ? "Save offering" : "Add offering"}</button>
+            <button type="button" className="btn" onClick={() => setForm(null)}>Cancel</button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}
+
+type Filter = "all" | "seeded" | "generated" | "mined";
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "seeded", label: "From your site" },
+  { key: "generated", label: "From a need" },
+  { key: "mined", label: "From engine searches" },
+];
+
+function Candidates({
+  projectId, overview, onReviewed,
+}: {
+  projectId: string;
+  overview: DiscoverOverview | undefined;
+  onReviewed: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [active, setActive] = useState(0);
+  const [error, setError] = useState("");
+  const [announce, setAnnounce] = useState("");
+  const items = useRef<(HTMLLIElement | null)[]>([]);
+
+  const candidates = useQuery({
+    queryKey: ["candidates", projectId, "candidate"],
+    queryFn: () => api<{ candidates: Candidate[] }>(`/api/v1/projects/${projectId}/candidates`),
+  });
+  const rejected = useQuery({
+    queryKey: ["candidates", projectId, "rejected"],
+    enabled: Boolean(overview?.rejected),
+    queryFn: () => api<{ candidates: Candidate[] }>(`/api/v1/projects/${projectId}/candidates?status=rejected`),
+  });
+  const engines = useQuery({
+    queryKey: ["engine-targets"],
+    queryFn: () => api<{ targets: EngineTarget[] }>("/api/v1/engine-targets"),
+  });
+  const engineName = (key: string) => engines.data?.targets.find((target) => target.key === key)?.engine ?? key;
+
+  const review = useMutation({
+    mutationFn: (input: { ids: string[]; decision: "accept" | "reject" | "reopen"; text: string }) =>
+      api(`/api/v1/projects/${projectId}/candidates/review`, {
+        method: "POST", body: JSON.stringify({ question_ids: input.ids, decision: input.decision }),
+      }),
+    onSuccess: (_, input) => {
+      setError("");
+      setAnnounce(`${input.decision === "accept" ? "Accepted" : input.decision === "reject" ? "Rejected" : "Put back"}: ${input.text}`);
+      void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["home", projectId] });
+      onReviewed();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Could not save the decision"),
+  });
+
+  const all = candidates.data?.candidates ?? [];
+  const rows = filter === "all" ? all : all.filter((row) => row.origin === filter);
+  const current = Math.min(active, Math.max(rows.length - 1, 0));
+  const decide = (row: Candidate, decision: "accept" | "reject") => review.mutate({ ids: [row.id], decision, text: row.text });
+
+  function move(to: number) {
+    const next = Math.max(0, Math.min(rows.length - 1, to));
+    setActive(next);
+    items.current[next]?.scrollIntoView({ block: "nearest" });
+  }
+
+  // Single-key shortcuts work only while the list itself has focus, never while typing elsewhere.
+  function onKeyDown(event: KeyboardEvent<HTMLUListElement>) {
+    if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey || !rows.length) return;
+    const key = event.key.toLowerCase();
+    if (key === "j" || event.key === "ArrowDown") move(current + 1);
+    else if (key === "k" || event.key === "ArrowUp") move(current - 1);
+    else if (key === "a" && !review.isPending) decide(rows[current], "accept");
+    else if (key === "r" && !review.isPending) decide(rows[current], "reject");
+    else return;
+    event.preventDefault();
+  }
+
+  return (
+    <section className="panel grid gap-3 p-5" aria-label="Candidates">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-medium">
+          Candidates{overview ? ` (${overview.candidates})` : ""}
+        </h2>
+        <div className="segmented" role="group" aria-label="Where candidates came from">
+          {FILTERS.map((option) => (
+            <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => { setFilter(option.key); setActive(0); }}>
+              {option.label}{option.key !== "all" && overview?.candidates_by_origin[option.key] ? ` ${overview.candidates_by_origin[option.key]}` : ""}
+            </button>
+          ))}
+        </div>
+      </div>
+      {overview && !overview.has_offering_terms && all.length ? (
+        <p className="notice rounded-lg text-sm">
+          Direct, adjacent and indirect cannot be told apart yet: no offering has the words customers use for it.
+        </p>
+      ) : null}
+      {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
+      <p className="sr-only" role="status" aria-live="polite">{announce}</p>
+      {candidates.isPending ? <p className="muted text-sm">Loading…</p> : null}
+      {candidates.isSuccess && rows.length === 0 ? (
+        <p className="muted text-sm">
+          {all.length ? "No candidates from this source." : "No candidates. Use “Find questions” above, or observe a question: every search an engine runs becomes a candidate."}
+        </p>
+      ) : null}
+      {rows.length ? (
+        <>
+          <p className="muted text-xs" id="candidate-keys">
+            Click the list, then: J and K move, A accepts, R rejects.
+          </p>
+          <ul
+            className="candidate-list"
+            tabIndex={0}
+            aria-label="Candidate questions"
+            aria-describedby="candidate-keys"
+            onKeyDown={onKeyDown}
+          >
+            {rows.map((row, index) => (
+              <li
+                key={row.id}
+                ref={(node) => { items.current[index] = node; }}
+                className="candidate"
+                aria-current={index === current ? "true" : undefined}
+                onClick={() => setActive(index)}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm">{row.text}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                    <span className="class-pill" title={ORIGIN_HINT[row.origin]}>{ORIGIN_LABEL[row.origin] ?? row.origin}</span>
+                    {row.directness ? (
+                      <span className={`class-pill directness-${row.directness}`} title={DIRECTNESS_HINT[row.directness]}>{DIRECTNESS_LABEL[row.directness]}</span>
+                    ) : null}
+                    {row.need ? <span className="muted">Need: {row.need.text}</span> : null}
+                    {row.parent ? (
+                      <span className="muted">
+                        Searched while answering{" "}
+                        <Link className="link" to={`/projects/${projectId}/questions/${row.parent.id}`}>{row.parent.text}</Link>
+                      </span>
+                    ) : null}
+                    {row.searched_in_runs ? (
+                      <span className="muted">
+                        · in {plural(row.searched_in_runs, "run")} by {row.searched_by.map(engineName).join(", ")}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" className="btn btn-primary" disabled={review.isPending} aria-label={`Accept: ${row.text}`} onClick={() => decide(row, "accept")}>Accept</button>
+                  <button type="button" className="btn" disabled={review.isPending} aria-label={`Reject: ${row.text}`} onClick={() => decide(row, "reject")}>Reject</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="muted text-xs">
+            Accepted questions move to <Link className="link" to={`/projects/${projectId}/questions`}>Questions</Link> and are observed from then on.
+            A rejected one is not proposed again, in these words or in others.
+          </p>
+        </>
+      ) : null}
+      {overview?.rejected ? (
+        <details className="text-sm">
+          <summary className="muted cursor-pointer">Rejected ({overview.rejected})</summary>
+          <ul className="mt-2 grid gap-1">
+            {(rejected.data?.candidates ?? []).map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3">
+                <span className="min-w-0 flex-1">{row.text}</span>
+                <button type="button" className="btn-quiet" disabled={review.isPending} aria-label={`Put back: ${row.text}`}
+                  onClick={() => review.mutate({ ids: [row.id], decision: "reopen", text: row.text })}>Put back</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}

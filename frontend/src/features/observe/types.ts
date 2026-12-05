@@ -117,7 +117,7 @@ export type ProjectSources = {
 
 export type Waiting =
   | { kind: "add_questions" | "no_engine_key" | "add_competitors" }
-  | { kind: "observe_questions" | "observe_again"; count: number }
+  | { kind: "observe_questions" | "observe_again" | "review_candidates"; count: number }
   | { kind: "observation_failures"; count: number; category: string }
   | { kind: "start_experiment"; experiment_id: string; name: string }
   | { kind: "read_result"; experiment_id: string; name: string; verdict: string | null };
@@ -127,6 +127,7 @@ export type ProjectHome = {
   name: string;
   questions: {
     tracked: number;
+    candidates: number;
     observed: number;
     observed_other_setting_only: number;
     open_ground: number | null;

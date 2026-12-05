@@ -1,9 +1,14 @@
 export type Question = {
   id: string;
   text: string;
-  origin: string;
-  status: string;
+  origin: string;                      // manual | seeded | generated | mined
+  status: string;                      // candidate | accepted | rejected
   tags: string[];
+  directness: "direct" | "adjacent" | "indirect" | null;
+  need: { id: string; text: string; offering_id: string | null } | null;
+  parent: { id: string; text: string } | null;
+  searched_in_runs: number;
+  searched_by: string[];
   created_at: string;
 };
 

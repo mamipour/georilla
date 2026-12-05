@@ -137,7 +137,19 @@ function Count({ label, value, note, to }: { label: string; value: number | stri
 function WaitingItem({ item, base }: { item: Waiting; base: string }) {
   switch (item.kind) {
     case "add_questions":
-      return <><Link className="link" to={`${base}/questions`}>Add questions</Link>: the customer questions you want to be the answer to.</>;
+      return (
+        <>
+          <Link className="link" to={`${base}/questions`}>Add questions</Link>: the customer questions you want to be the answer to.
+          Or let <Link className="link" to={`${base}/discover`}>Discover</Link> propose some.
+        </>
+      );
+    case "review_candidates":
+      return (
+        <>
+          <Link className="link" to={`${base}/discover`}>Review {item.count} candidate question{item.count === 1 ? "" : "s"}</Link>{" "}
+          that Discover proposed. None is tracked until you accept it.
+        </>
+      );
     case "no_engine_key":
       return <>No AI engine has an API key on the server, so nothing can be observed. Add a key to <code>.env</code> and restart.</>;
     case "observe_questions":

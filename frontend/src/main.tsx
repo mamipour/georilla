@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { ConversationPage, NewConversation } from "@/features/conversation/ConversationPage";
 import { ConversationsPage } from "@/features/conversation/ConversationsPage";
+import { DiscoverPage } from "@/features/discover/DiscoverPage";
 import { ExperimentPage } from "@/features/experiments/ExperimentPage";
 import { ExperimentSetup } from "@/features/experiments/ExperimentSetup";
 import { ExperimentsPage } from "@/features/experiments/ExperimentsPage";
@@ -30,6 +31,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <ProjectList /> },
       { path: "projects/:projectId", element: <HomePage /> },
+      { path: "projects/:projectId/discover", element: <DiscoverPage /> },
       { path: "projects/:projectId/sources", element: <SourcesPage /> },
       { path: "projects/:projectId/questions", element: <QuestionsPage /> },
       { path: "projects/:projectId/questions/:questionId", element: <QuestionPage /> },

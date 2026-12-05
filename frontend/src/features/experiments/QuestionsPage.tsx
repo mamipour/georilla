@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
+import { DIRECTNESS_HINT, DIRECTNESS_LABEL, ORIGIN_HINT, ORIGIN_LABEL, type DiscoverOverview } from "@/features/discover/types";
 import type { Question } from "@/features/experiments/types";
 import { rate, type EngineTarget, type QuestionStats } from "@/features/observe/types";
 
@@ -88,6 +89,12 @@ export function QuestionsPage() {
     onError: fail("Could not queue the observations"),
   });
 
+  const discover = useQuery({
+    queryKey: ["discover", projectId],
+    queryFn: () => api<DiscoverOverview>(`/api/v1/projects/${projectId}/discover`),
+  });
+  const waiting = discover.data?.candidates ?? 0;
+
   const engines = useQuery({
     queryKey: ["engine-targets"],
     queryFn: () => api<{ targets: EngineTarget[] }>("/api/v1/engine-targets"),
@@ -139,6 +146,12 @@ export function QuestionsPage() {
           The customer questions you want to be the answer to. An experiment runs a set of them in two worlds.
           A verdict needs at least five.
         </p>
+        {waiting ? (
+          <p className="text-sm" role="status">
+            <Link className="link" to={`/projects/${projectId}/discover`}>{waiting} candidate question{waiting === 1 ? "" : "s"} to review</Link>{" "}
+            in Discover.
+          </p>
+        ) : null}
         <form onSubmit={onSubmit} className="panel grid gap-3 p-4" aria-label="Add questions">
           <label className="text-[13px] font-medium" htmlFor="new-questions">
             Add questions, one per line
@@ -205,7 +218,13 @@ export function QuestionsPage() {
                         ) : (
                           <>
                             <Link className="hover:underline" to={`/projects/${projectId}/questions/${row.id}`}>{row.text}</Link>
-                            {row.origin === "mined" ? <span className="class-pill ml-2" title="Taken from a search an AI engine ran">From an engine's search</span> : null}
+                            <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                              {row.origin !== "manual" ? <span className="class-pill" title={ORIGIN_HINT[row.origin]}>{ORIGIN_LABEL[row.origin] ?? row.origin}</span> : null}
+                              {row.directness ? (
+                                <span className={`class-pill directness-${row.directness}`} title={DIRECTNESS_HINT[row.directness]}>{DIRECTNESS_LABEL[row.directness]}</span>
+                              ) : null}
+                              {row.need ? <span className="muted">Need: {row.need.text}</span> : null}
+                            </span>
                           </>
                         )}
                       </th>

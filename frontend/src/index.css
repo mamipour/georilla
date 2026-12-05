@@ -1703,3 +1703,46 @@ mark.mention-competitor {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Discover: the candidate review list */
+
+.candidate-list {
+  display: grid;
+  border-radius: 10px;
+}
+
+.candidate-list:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+
+.candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  padding: 10px 0 10px 10px;
+}
+
+.candidate:last-child {
+  border-bottom: 0;
+}
+
+/* The row the keyboard acts on, shown only while the list has focus. */
+.candidate-list:focus .candidate[aria-current="true"] {
+  border-left-color: var(--primary);
+  background: var(--hover);
+}
+
+.directness-direct {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.directness-indirect {
+  border-color: var(--primary);
+  color: var(--primary);
+}

@@ -15,6 +15,11 @@ export class ApiError extends Error {
 const MESSAGES: Record<string, string> = {
   not_authenticated: "Your session has ended. Sign in again.",
   server_error: "The server failed to answer. Try again.",
+  question_not_accepted: "This question is still a candidate. Accept it in Discover first.",
+  discover_job_running: "Discover is already working on this project. Wait for it to finish.",
+  model_not_configured: "No model API key is set on the server.",
+  nothing_to_read: "The project needs a website or a description to read.",
+  offering_name_required: "Give the offering a name.",
   invalid_credentials: "Wrong username or password.",
   too_many_attempts: "Too many failed sign-ins. Wait 15 minutes and try again.",
   csrf_failed: "Your session is out of date. Reload the page and try again.",
