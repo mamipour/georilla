@@ -46,8 +46,9 @@ class Settings(BaseSettings):
     # different questions on one topic 0.71 and below.
     discover_duplicate_similarity: float = 0.9
     # A search at least this like the Question it was issued for is that Question in other words,
-    # not a new one. Claude's searches for a question it was asked scored 0.89 and 0.93 against it;
-    # searches on a different point of the same topic scored 0.79 and below.
+    # not a new one. Two live Claude searches scored 0.89 and 0.93 against the question asked.
+    # The other side is thinner: twenty searches written by hand to be on a different point of the
+    # same topic scored 0.79 and below. No engine has yet issued such a search to measure.
     discover_rewording_similarity: float = 0.85
     discover_seed_questions: int = 12
     discover_max_offerings: int = 8             # Offerings whose needs one generation works out
