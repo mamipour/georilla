@@ -145,13 +145,17 @@ def measure(
     return metrics, citations, mentions
 
 
-def _judge() -> Judge | None:
+def _check_model() -> str:
+    return settings.mention_check_model or settings.models[0]
+
+
+def _judge(usage: dict[str, int]) -> Judge | None:
     """The model that settles ambiguous name matches, when one can be reached."""
     from backend.app.adapters import engine
 
     if not engine.configured():
         return None
-    return model_judge(engine.get_engine(), settings.mention_check_model or settings.models[0])
+    return model_judge(engine.get_engine(), _check_model(), usage)
 
 
 def project_brands(db: Session, project: Project) -> list[Brand]:
@@ -205,6 +209,7 @@ def remeasure_project(db: Session, project_id: uuid.UUID) -> int:
         metrics, _, mentions = measure(extracted, brands, prior=prior_checks(run.metrics))
         metrics["engine_target"] = run.engine_target
         metrics["forced_search"] = bool((run.metrics or {}).get("forced_search"))
+        metrics["mention_check_usage"] = (run.metrics or {}).get("mention_check_usage")
         run.metrics = metrics
         db.execute(delete(RunMention).where(RunMention.run_id == run.id))
         for brand, position in mentions:
@@ -258,7 +263,12 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
             category = "runner_error"
 
     status = "failed" if category else extracted.status
-    metrics, citations, mentions = measure(extracted, brands, judge=_judge() if status == "completed" else None)
+    check_usage: dict[str, int] = {}
+    metrics, citations, mentions = measure(
+        extracted, brands, judge=_judge(check_usage) if status == "completed" else None,
+    )
+    # The name check is a separate, small model call: its tokens are kept apart from the engine's own.
+    metrics["mention_check_usage"] = check_usage or None
     metrics["engine_target"] = target.key if target else None
     metrics["forced_search"] = forced
     by_query: dict[str, list] = {}
@@ -293,6 +303,9 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
     cost = extracted.provider_cost
     if cost is None and extracted.usage:
         cost = cost_of(model, extracted.usage)
+    check_cost = cost_of(_check_model(), check_usage) if check_usage else None
+    if check_cost is not None:
+        cost = (cost or 0) + check_cost
 
     with session_scope() as db:
         run = db.get(Run, run_id, with_for_update=True)

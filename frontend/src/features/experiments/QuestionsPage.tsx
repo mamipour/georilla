@@ -11,7 +11,11 @@ function ObservedLine({ stats }: { stats: QuestionStats | undefined }) {
   if (stats.runs === 0) {
     return (
       <p className="muted mt-0.5 text-xs">
-        {stats.active ? `Observing: ${stats.active} run${stats.active === 1 ? "" : "s"} in progress.` : "No observation has completed."}
+        {stats.active
+          ? `Observing: ${stats.active} run${stats.active === 1 ? "" : "s"} in progress.`
+          : stats.other_mode_runs
+            ? `No runs under the current search setting; ${stats.other_mode_runs} under the other.`
+            : "No observation has completed."}
       </p>
     );
   }

@@ -88,10 +88,12 @@ Things to know:
   project per day.
 - **Claude requests allow a server-side fallback**: if the model declines a request, Anthropic
   answers with another model, and the stored response records which model served.
-- **Names that are ordinary words get a second opinion.** If the only name found in an answer is
-  a single plain word ("Notion", "Apple") and the answer neither cites nor writes the brand's
-  domain, one small model call (OpenAI, `MENTION_CHECK_MODEL`) decides whether it meant the
-  brand. A rejected match is not counted; one that could not be checked is counted and flagged.
+- **Names that could be ordinary words get a second opinion.** A match is checked when the only
+  name found is a single plain word ("Notion", "Linear"), the answer never uses it as a proper
+  noun in mid-sentence, and it neither cites nor writes the brand's domain. One small OpenAI
+  call (`MENTION_CHECK_MODEL`) then decides whether it meant the brand; its tokens and cost are
+  recorded on the run, and it does not count towards the daily limit. A rejected match is not
+  counted; one that could not be checked is counted and flagged.
 - **Changing your names, domains or competitors re-measures what is stored.** Mentions, owner
   classes and rates are rebuilt from the saved responses; nothing is asked again.
 - An API with web search is not the consumer app. Results describe what the provider's API

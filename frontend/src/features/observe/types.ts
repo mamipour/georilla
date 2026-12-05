@@ -10,7 +10,7 @@ export type Rates = {
   openness: number | null;
 };
 
-export type QuestionStats = Rates & { targets: Record<string, Rates> };
+export type QuestionStats = Rates & { other_mode_runs: number; targets: Record<string, Rates> };
 
 export type Exposes = Record<"queries" | "retrieved_sources" | "query_to_source" | "citation_positions", boolean | string>;
 
@@ -105,7 +105,7 @@ export type ProjectSources = {
 
 export type Waiting =
   | { kind: "add_questions" | "no_engine_key" | "add_competitors" }
-  | { kind: "observe_questions"; count: number }
+  | { kind: "observe_questions" | "observe_again"; count: number }
   | { kind: "observation_failures"; count: number; category: string }
   | { kind: "start_experiment"; experiment_id: string; name: string }
   | { kind: "read_result"; experiment_id: string; name: string; verdict: string | null };
@@ -113,7 +113,13 @@ export type Waiting =
 export type ProjectHome = {
   project_id: string;
   name: string;
-  questions: { tracked: number; observed: number; open_ground: number | null; competitors: number };
+  questions: {
+    tracked: number;
+    observed: number;
+    observed_other_setting_only: number;
+    open_ground: number | null;
+    competitors: number;
+  };
   experiments: { draft: number; running: number; finished: number };
   observation: {
     engines: string[];

@@ -308,15 +308,18 @@ def question_stats(db: Session, user, project_id: uuid.UUID) -> dict:
     project = owned_project(db, project_id, user)
     rivals = has_competitors(db, project.id)
     grouped: dict[str, list[Run]] = {}
-    for run in in_mode(native_runs(db, project_id=project_id), project)[0]:
+    for run in native_runs(db, project_id=project_id):
         grouped.setdefault(str(run.question_id), []).append(run)
     out = {}
-    for question_id, runs in grouped.items():
+    for question_id, every in grouped.items():
+        # A Question asked only under the other search setting still gets a row, with no rates.
+        runs, other_mode = in_mode(every, project)
         by_target: dict[str, list[Run]] = {}
         for run in runs:
             by_target.setdefault(run.engine_target or "", []).append(run)
         out[question_id] = {
             **rates(runs, rivals=rivals),
+            "other_mode_runs": other_mode,
             "targets": {key: rates(rows, rivals=rivals) for key, rows in by_target.items()},
         }
     return out

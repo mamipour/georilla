@@ -71,9 +71,11 @@ export function SourcesPage() {
             {rows.length === 0 ? (
               <p className="panel p-6 text-sm">
                 {data.runs === 0
-                  ? days
-                    ? "No sources in this date range."
-                    : "No question has been observed yet. Open Questions and choose Observe all."
+                  ? data.other_mode_runs
+                    ? "No runs under the current search setting. Observe again, or switch the setting back in Settings to see the earlier runs."
+                    : days
+                      ? "No sources in this date range."
+                      : "No question has been observed yet. Open Questions and choose Observe all."
                   : "The engines retrieved and cited nothing in these runs: they answered from memory. Settings has an option to make every observation search the web."}
               </p>
             ) : (

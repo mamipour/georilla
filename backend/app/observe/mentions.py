@@ -1,10 +1,18 @@
 """Deciding whether a name found in an answer really means the brand.
 
-A name match is taken at face value unless it is ambiguous: the only names of
-the brand found in the text are single plain words (a brand called "Apple" or
-"Notion" reads the same as the ordinary word), and nothing else in the answer
-points at the brand, because none of its domains is cited or written out. An
-ambiguous match is put to a language model once. A match the model rejects is
+A name match is taken at face value unless it is ambiguous. It is ambiguous when
+all of these hold:
+
+- the only names of the brand found in the text are single plain words, written
+  like an ordinary word would be ("Notion", "Linear"; not "HubSpot" or "3M");
+- the text never uses the name the way a proper noun is used, capitalised in the
+  middle of a sentence ("tools like Notion"): it appears only in lower case
+  ("the notion that") or only where any word is capitalised, at the start of a
+  sentence, line or list item;
+- nothing else in the answer points at the brand: none of its domains is cited
+  or written out.
+
+An ambiguous match is put to a language model once. A match the model rejects is
 not counted; one that could not be checked is counted and flagged.
 """
 from __future__ import annotations
@@ -53,13 +61,25 @@ def _found(text: str, name: str) -> bool:
     return bool(re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, re.IGNORECASE))
 
 
+def _distinctive(name: str) -> bool:
+    """Several words, digits, punctuation or an inner capital: not something an ordinary word looks like."""
+    return not name.isalpha() or name[1:] != name[1:].lower()
+
+
+def _used_as_proper_noun(text: str, name: str) -> bool:
+    """The name, capitalised as the brand writes it, directly after a lower-case word."""
+    if not name[:1].isupper():
+        return False                # a brand written in lower case cannot be told from the word by its case
+    return bool(re.search(rf"[a-z,;]\*{{0,2}} \*{{0,2}}{re.escape(name)}(?![\w])", text))
+
+
 def ambiguous_name(brand: Named, text: str, domain_cited: bool) -> str | None:
     """The matched word when the brand's mention needs a second opinion, else None."""
     matched = [name.strip() for name in brand.names if name.strip() and _found(text, name.strip())]
     if not matched:
         return None
-    if any(not name.isalpha() for name in matched):
-        return None                 # a name of several words, or with digits or punctuation, was found
+    if any(_distinctive(name) or _used_as_proper_noun(text, name) for name in matched):
+        return None
     if domain_cited:
         return None                 # the answer cites the brand's own site
     lowered = text.lower()
@@ -78,8 +98,11 @@ def prior_checks(metrics: dict | None) -> dict[str, bool | None]:
     return out
 
 
-def model_judge(engine, model: str) -> Judge:
-    """A judge that asks a language model one yes-or-no question per ambiguous match."""
+def model_judge(engine, model: str, usage: dict[str, int] | None = None) -> Judge:
+    """A judge that asks a language model one yes-or-no question per ambiguous match.
+
+    Tokens spent are added to `usage`, so the caller can charge them to the run.
+    """
 
     def judge(brand: Named, matched: str, text: str) -> bool | None:
         site = next((d for d in brand.domains if d), "unknown")
@@ -95,6 +118,9 @@ def model_judge(engine, model: str) -> Judge:
         except Exception as exc:        # a failed check must never fail the observation
             logger.warning("mention check for %r failed: %s", brand.name, exc)
             return None
+        if usage is not None:
+            for key, value in (turn.usage or {}).items():
+                usage[key] = usage.get(key, 0) + int(value or 0)
         reply = (turn.text or "").strip().lower()
         if reply.startswith("yes"):
             return True

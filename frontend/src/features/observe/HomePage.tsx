@@ -44,7 +44,13 @@ export function HomePage() {
             label="Questions tracked"
             value={questions.tracked}
             to={`${base}/questions`}
-            note={questions.tracked ? `${questions.observed} observed on real engines` : "Add the questions your customers ask"}
+            note={
+              !questions.tracked
+                ? "Add the questions your customers ask"
+                : questions.observed_other_setting_only
+                  ? `${questions.observed} observed under the current search setting, ${questions.observed_other_setting_only} only under the other`
+                  : `${questions.observed} observed on real engines`
+            }
           />
           <Count
             label="On open ground"
@@ -139,6 +145,13 @@ function WaitingItem({ item, base }: { item: Waiting; base: string }) {
         <>
           <Link className="link" to={`${base}/questions`}>Observe {item.count} question{item.count === 1 ? "" : "s"}</Link>{" "}
           that {item.count === 1 ? "has" : "have"} never been asked on a real engine.
+        </>
+      );
+    case "observe_again":
+      return (
+        <>
+          <Link className="link" to={`${base}/questions`}>Observe {item.count} question{item.count === 1 ? "" : "s"} again</Link>:{" "}
+          {item.count === 1 ? "its answers were" : "their answers were"} collected under the other search setting, so no figures show for {item.count === 1 ? "it" : "them"} now.
         </>
       );
     case "add_competitors":

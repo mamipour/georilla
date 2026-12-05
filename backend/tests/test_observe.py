@@ -269,6 +269,21 @@ def test_forced_and_free_observations_are_never_pooled(client, db, monkeypatch):
     stats = client.get(f"/api/v1/projects/{ws.project_id}/question-stats").json()["stats"][qid]
     assert stats["runs"] == 1 and stats["citation_rate"] == 1.0
 
+    # A second Question, asked only before the switch, is not called "never observed".
+    earlier = question(ws, "Why is my sourdough bread dense?")
+    client.patch(f"/api/v1/projects/{ws.project_id}", json={"observe_force_search": False})
+    holder["adapter"] = free
+    assert ws.post(f"/questions/{earlier}/observe", {"targets": [CHATGPT], "k": 1}).status_code == 202
+    assert drain() == ["completed"]
+    client.patch(f"/api/v1/projects/{ws.project_id}", json={"observe_force_search": True})
+    listed = client.get(f"/api/v1/projects/{ws.project_id}/question-stats").json()["stats"]
+    assert listed[earlier]["runs"] == 0 and listed[earlier]["other_mode_runs"] == 1 and listed[qid]["other_mode_runs"] == 2
+    home = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
+    assert home["questions"]["observed"] == 1 and home["questions"]["observed_other_setting_only"] == 1
+    kinds = {w["kind"]: w.get("count") for w in home["waiting"]}
+    assert "observe_questions" not in kinds and kinds["observe_again"] == 1
+    assert client.get(f"/api/v1/projects/{ws.project_id}/sources").json()["other_mode_runs"] == 3
+
     # Switching back shows the free runs again.
     client.patch(f"/api/v1/projects/{ws.project_id}", json={"observe_force_search": False})
     back = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
@@ -315,7 +330,9 @@ def test_sources_home_and_experiment_calibration_add_up_the_observations(client,
     monkeypatch.setattr(settings, "fixture_mode", True)
     ws = Workspace(client)
     empty = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
-    assert empty["questions"] == {"tracked": 0, "observed": 0, "open_ground": None, "competitors": 0}
+    assert empty["questions"] == {
+        "tracked": 0, "observed": 0, "observed_other_setting_only": 0, "open_ground": None, "competitors": 0,
+    }
     assert [w["kind"] for w in empty["waiting"]] == ["add_questions"]
     assert client.get(f"/api/v1/projects/{ws.project_id}/sources").json()["domains"] == []
 
@@ -342,7 +359,9 @@ def test_sources_home_and_experiment_calibration_add_up_the_observations(client,
 
     home = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
     # One of two Questions is observed, and a competitor is cited in every answer to it.
-    assert home["questions"] == {"tracked": 2, "observed": 1, "open_ground": 0, "competitors": 1}
+    assert home["questions"] == {
+        "tracked": 2, "observed": 1, "observed_other_setting_only": 0, "open_ground": 0, "competitors": 1,
+    }
     assert home["observation"]["runs_today"] == 6 and home["observation"]["active_runs"] == 0
     assert home["observation"]["engines"] == ["ChatGPT", "Claude", "Perplexity"]
     assert [(w["kind"], w.get("count")) for w in home["waiting"]] == [("observe_questions", 1)]
@@ -426,6 +445,16 @@ def test_only_a_plain_word_with_nothing_else_pointing_at_the_brand_is_ambiguous(
     assert mention_rules.ambiguous_name(several, "King Arthur flour works well.", False) is None
     mixed = Brand("competitor", "Notion Labs", ["Notion Labs", "Notion"], [])
     assert mention_rules.ambiguous_name(mixed, "Notion Labs ships fast; the notion spread.", False) is None
+    # Used as a proper noun mid-sentence, or written like no ordinary word: taken at face value.
+    assert mention_rules.ambiguous_name(notion, "Teams often pick tools like Notion for this.", False) is None
+    assert mention_rules.ambiguous_name(notion, "Good options include **Notion** and others.", False) is None
+    for name in ("HubSpot", "Salesforce CRM", "3M"):
+        distinct = Brand("competitor", name, [name], [])
+        assert mention_rules.ambiguous_name(distinct, f"{name} is popular. Many use {name}.", False) is None
+    # Only at the start of a sentence or list item, where any word is capitalised: still ambiguous.
+    assert mention_rules.ambiguous_name(notion, "Notion is one option.\n- Notion: flexible", False) == "Notion"
+    lower = Brand("brand", "stripe", ["stripe"], ["stripe.com"])
+    assert mention_rules.ambiguous_name(lower, "Add a stripe of colour like stripe does.", False) == "stripe"
 
 
 def test_a_rejected_ambiguous_match_is_dropped_and_an_unchecked_one_is_flagged():
@@ -474,6 +503,12 @@ def test_the_model_judge_reads_yes_no_and_survives_a_failure():
     assert mention_rules.model_judge(Model("no"), "m")(brand, "Notion", "t") is False
     assert mention_rules.model_judge(Model("It depends"), "m")(brand, "Notion", "t") is None
     assert mention_rules.model_judge(Model(EngineError("provider_error")), "m")(brand, "Notion", "t") is None
+    spent: dict = {}
+    counted = Model("yes")
+    counted.complete = lambda *, model, messages: Turn(text="yes", usage={"prompt_tokens": 120, "completion_tokens": 1})
+    judge = mention_rules.model_judge(counted, "m", spent)
+    judge(brand, "Notion", "t"), judge(brand, "Notion", "t")
+    assert spent == {"prompt_tokens": 240, "completion_tokens": 2}
 
 
 def test_an_observation_asks_the_model_about_an_ambiguous_brand_name(client, db, monkeypatch):
@@ -491,6 +526,7 @@ def test_an_observation_asks_the_model_about_an_ambiguous_brand_name(client, db,
     run = db.scalar(select(Run).where(Run.mode == "native"))
     assert run.metrics["mentioned"] is False
     assert run.metrics["mention_checks"] == [{"kind": "brand", "name": "Starter", "matched": "Starter", "confirmed": False}]
+    assert run.metrics["mention_check_usage"] == {"prompt_tokens": 50, "completion_tokens": 10}
     assert db.scalars(select(RunMention)).all() == []
     row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
     assert row["mention_rate"] == 0.0 and row["unconfirmed_mentions"] == 0

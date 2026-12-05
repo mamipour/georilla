@@ -99,10 +99,12 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
     """The loop so far as counts, today's use of the run limit, and what is waiting for the person."""
     project = owned_project(db, project_id, user)
     questions = observe.accepted_questions(db, project.id)
-    runs, _ = observe.in_mode(observe.native_runs(db, project_id=project.id), project)
+    every = observe.native_runs(db, project_id=project.id)
+    runs, _ = observe.in_mode(every, project)
     by_question: dict[str, list[Run]] = {}
     for run in runs:
         by_question.setdefault(str(run.question_id), []).append(run)
+    asked_at_all = {str(run.question_id) for run in every}
     tracked = {str(q.id) for q in questions}
     competitors = db.scalar(select(func.count(Competitor.id)).where(
         Competitor.project_id == project.id, Competitor.archived_at.is_(None),
@@ -120,7 +122,7 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
         by_status[experiment.status] = by_status.get(experiment.status, 0) + 1
 
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    today = [r for r in observe.native_runs(db, project_id=project.id) if r.created_at >= midnight]
+    today = [r for r in every if r.created_at >= midnight]
     costs = [float(r.cost) for r in today if r.cost is not None]
     failed_today: dict[str, int] = {}
     for run in today:
@@ -139,9 +141,13 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
         wait("add_questions")
     if not engines:
         wait("no_engine_key")
-    never = len(tracked) - len([qid for qid in tracked if by_question.get(qid)])
+    never = len(tracked - asked_at_all)
+    # Asked before, but only under the other search setting, so no figure shows for them now.
+    other_setting_only = len([qid for qid in tracked & asked_at_all if not by_question.get(qid)])
     if questions and engines and never:
         wait("observe_questions", count=never)
+    if questions and engines and other_setting_only:
+        wait("observe_again", count=other_setting_only)
     if questions and not competitors:
         wait("add_competitors")
     for category, count in sorted(failed_today.items()):
@@ -157,6 +163,7 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
         "project_id": str(project.id), "name": project.name,
         "questions": {
             "tracked": len(questions), "observed": len(observed),
+            "observed_other_setting_only": other_setting_only,
             "open_ground": len(open_ground) if open_ground is not None else None,
             "competitors": competitors,
         },
