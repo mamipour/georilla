@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
+import { CompetitorSettings, EngineSettings } from "@/features/observe/ObserveSettings";
 
 type Project = {
   id: string;
@@ -88,6 +89,8 @@ export function ProjectSettings() {
             <span className="muted text-sm" role="status">{saved}</span>
           </div>
         </form>
+        <CompetitorSettings projectId={projectId} />
+        <EngineSettings projectId={projectId} />
         <PasswordForm />
       </div>
     </div>

@@ -1,0 +1,214 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import { api, ApiError } from "@/api/client";
+import { percent } from "@/features/experiments/types";
+import { CLASS_LABEL, rate, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
+
+export function QuestionPage() {
+  const { projectId = "", questionId = "" } = useParams();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const observations = useQuery({
+    queryKey: ["observations", questionId],
+    queryFn: () => api<QuestionObservations>(`/api/v1/questions/${questionId}/observations`),
+    refetchInterval: (query) => ((query.state.data?.targets ?? []).some((t) => t.active > 0) ? 2000 : false),
+  });
+
+  const observe = useMutation({
+    mutationFn: () =>
+      api<{ queued: number; targets: string[]; k: number }>(`/api/v1/questions/${questionId}/observe`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    onSuccess: (result) => {
+      setError("");
+      setNotice(`Queued ${result.queued} run${result.queued === 1 ? "" : "s"} on ${result.targets.length} engine${result.targets.length === 1 ? "" : "s"}.`);
+      void queryClient.invalidateQueries({ queryKey: ["observations", questionId] });
+      void queryClient.invalidateQueries({ queryKey: ["question-stats", projectId] });
+    },
+    onError: (err) => {
+      setNotice("");
+      setError(err instanceof ApiError ? err.message : "Could not queue the observation");
+    },
+  });
+
+  const data = observations.data;
+  const targets = data?.targets ?? [];
+  const busy = targets.some((target) => target.active > 0);
+
+  return (
+    <div className="page">
+      <div className="page-wide">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm">
+              <Link className="link" to={`/projects/${projectId}/questions`}>Questions</Link>
+            </p>
+            <h1 className="page-title mb-1">{data?.text ?? "Question"}</h1>
+            <p className="muted text-sm">
+              What real AI engines answer, search for and cite when asked this question.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="badge-live" title="Answers from real AI engines, not GeoRilla's simulator">Live</span>
+            <button type="button" className="btn btn-primary" disabled={observe.isPending || busy} onClick={() => observe.mutate()}>
+              {busy ? "Observing…" : "Observe now"}
+            </button>
+          </div>
+        </div>
+
+        {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
+        {notice ? <p role="status" className="muted text-sm">{notice}</p> : null}
+        {observations.isPending ? <p className="muted text-sm">Loading…</p> : null}
+        {observations.isSuccess && targets.length === 0 ? (
+          <p className="panel p-6 text-sm">
+            This question has not been observed yet. "Observe now" asks it on every engine that has an API key,
+            several times each, because answers vary from run to run. Each run calls a paid API.
+          </p>
+        ) : null}
+
+        {targets.map((target) => (
+          <TargetSection key={target.target} target={target} projectId={projectId} simulatedRuns={data?.simulated_runs ?? 0} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TargetSection({ target, projectId, simulatedRuns }: { target: TargetObservations; projectId: string; simulatedRuns: number }) {
+  const runs = target.runs;
+  const collecting = target.active > 0;
+  return (
+    <section className="panel grid gap-4 p-5" aria-label={target.label}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-medium">{target.label}</h2>
+        <span className="muted text-sm" role="status">
+          {collecting ? `${target.active} run${target.active === 1 ? "" : "s"} in progress · ` : ""}
+          {runs} completed
+          {target.not_completed ? ` · ${target.not_completed} failed` : ""}
+        </span>
+      </div>
+      {!target.verified_live ? (
+        <p className="muted text-xs">
+          This engine's response format was taken from its documentation and has not yet been checked against a live answer.
+        </p>
+      ) : null}
+
+      {runs === 0 ? (
+        <p className="muted text-sm">
+          {collecting ? "First answers usually arrive within a minute." : "No run has completed yet, so there is nothing to report."}
+        </p>
+      ) : (
+        <>
+          <dl className="stat-row">
+            <div className="stat">
+              <dt>Searched the web</dt>
+              <dd>{rate(target.searched_rate, runs)}</dd>
+              {target.searched_rate === 0 ? <dd className="stat-note">Answered from memory every time</dd> : null}
+            </div>
+            <div className="stat">
+              <dt>Named you</dt>
+              <dd>{rate(target.mention_rate, runs)}</dd>
+            </div>
+            <div className="stat">
+              <dt>Cited you</dt>
+              <dd>{rate(target.citation_rate, runs)}</dd>
+            </div>
+            <div className="stat">
+              <dt>Your share of cited text</dt>
+              <dd>{percent(target.visibility_share, 1)}</dd>
+            </div>
+            <div className="stat">
+              <dt>Open ground</dt>
+              <dd>{rate(target.openness, runs)}</dd>
+              <dd className="stat-note">Runs with no competitor named or cited</dd>
+            </div>
+            <div className="stat">
+              <dt>Match with simulator</dt>
+              <dd>{target.calibration_overlap === null ? "–" : percent(target.calibration_overlap)}</dd>
+              <dd className="stat-note">
+                {simulatedRuns === 0 ? "No simulated run of this question yet" : "Cited domains shared with the simulated baseline"}
+              </dd>
+            </div>
+          </dl>
+          {runs < 5 ? <p className="muted text-xs">Fewer than five runs: read these rates as a first look, not a measurement.</p> : null}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-sm font-medium">What the engine searched for</h3>
+              {target.queries.length ? (
+                <ul className="grid gap-1 text-sm">
+                  {target.queries.map((row) => (
+                    <li key={row.query} className="flex gap-2">
+                      <span className="min-w-0 flex-1 break-words">{row.query}</span>
+                      <span className="muted shrink-0">{row.runs} run{row.runs === 1 ? "" : "s"}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted text-sm">
+                  {target.exposes?.queries ? "It issued no search in these runs." : "This engine does not expose its searches."}
+                </p>
+              )}
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-medium">Answers</h3>
+              <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                {target.run_list.map((run, index) => (
+                  <li key={run.id}>
+                    <Link className="link" to={`/projects/${projectId}/conversations/${run.conversation_id}`}>
+                      Answer {target.run_list.length - index}
+                    </Link>
+                    <span className="muted">
+                      {run.status !== "completed" ? ` ${run.status}${run.error_category ? ` (${run.error_category})` : ""}` : run.cited ? " cited you" : run.mentioned ? " named you" : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-2 text-sm font-medium">Sources</h3>
+            {target.sources.length ? (
+              <div className="overflow-x-auto">
+                <table className="result-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Page</th>
+                      <th scope="col">Whose</th>
+                      <th scope="col">Cited in</th>
+                      <th scope="col">Retrieved in</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {target.sources.slice(0, 15).map((source) => (
+                      <tr key={source.url}>
+                        <th scope="row" className="max-w-[44ch] font-normal">
+                          <a className="link break-all" href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a>
+                        </th>
+                        <td>
+                          <span className={`class-pill class-pill-${source.domain_class ?? "third_party"}`}>
+                            {CLASS_LABEL[source.domain_class ?? "third_party"]}
+                          </span>
+                        </td>
+                        <td>{source.cited_runs} of {runs}</td>
+                        <td>{source.retrieved_runs} of {runs}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {target.sources.length > 15 ? <p className="muted mt-2 text-xs">Showing the 15 most cited of {target.sources.length} pages.</p> : null}
+              </div>
+            ) : (
+              <p className="muted text-sm">No source was retrieved or cited in these runs.</p>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

@@ -17,8 +17,8 @@ async function seriousViolations(page: Page) {
     .map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(" | ")}`);
 }
 
-// The phase 1 gate, on a scripted model: questions in, two worlds, a measured verdict out.
-test("an experiment measures what a treatment world changes", async ({ page }) => {
+// Phases 1 and 2 on scripted engines: questions in, live observations, two worlds, a measured verdict out.
+test("a question is observed on real engines and an experiment measures a treatment world", async ({ page }) => {
   // Sign in and create a project.
   await page.goto("/login");
   await page.getByLabel("Username").fill(E2E_USER);
@@ -37,6 +37,24 @@ test("an experiment measures what a treatment world changes", async ({ page }) =
   await page.getByLabel("Add questions, one per line").fill(QUESTIONS.join("\n"));
   await page.getByRole("button", { name: "Add 5 questions" }).click();
   await expect(page.getByRole("list", { name: "Questions" }).getByRole("listitem")).toHaveCount(5);
+
+  // Observe one question on the real engines (scripted in fixture mode): three targets, five runs each.
+  await page.getByRole("link", { name: QUESTIONS[0] }).click();
+  await expect(page.getByText("This question has not been observed yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Observe now" }).click();
+  await expect(page.getByText("Queued 15 runs on 3 engines.")).toBeVisible();
+  const chatgpt = page.getByRole("region", { name: "ChatGPT (OpenAI API with web search)" });
+  await expect(chatgpt.getByText("5 completed")).toBeVisible({ timeout: 60_000 });
+  await expect(chatgpt.getByText("100% (5 of 5)").first()).toBeVisible();     // searched the web in every run
+  await expect(chatgpt.getByText(QUESTIONS[0]).first()).toBeVisible();        // the engine's own search query
+  await expect(chatgpt.getByRole("link", { name: "Example Reviews" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Claude (Anthropic API with web search)" }).getByText("5 completed")).toBeVisible({ timeout: 60_000 });
+  expect(await seriousViolations(page)).toEqual([]);
+  await chatgpt.getByRole("link", { name: "Answer 1" }).click();
+  await expect(page.getByText("This answer is one observation of a real AI engine")).toBeVisible();
+  await expect(page.locator("a.cite-chip").first()).toHaveAttribute("href", "https://reviews.example.org/roundup");
+  await page.goto(`${projectUrl}/questions`);
+  await expect(page.getByText(/Live: named you 0% \(0 of 15\)/)).toBeVisible();
 
   // A treatment world with one rule: the project's page injected first.
   await page.goto(`${projectUrl}/worlds`);

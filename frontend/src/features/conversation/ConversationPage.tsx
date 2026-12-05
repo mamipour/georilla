@@ -46,6 +46,8 @@ type Conversation = {
   branch_message_id?: string | null;
   kind?: string;
   experiment_id?: string | null;
+  question_id?: string | null;
+  engine_target?: string | null;
 };
 
 type ConversationLink = {
@@ -515,7 +517,7 @@ export function ConversationPage() {
               ))}
               {messages.isPending ? <p className="muted text-sm">Loading…</p> : null}
             </div>
-            {conv?.world_id && !running ? (
+            {conv?.world_id && !running && !conv.engine_target ? (
               <p className="mx-auto w-full max-w-[800px] px-4 pb-4 text-sm">
                 <Link to={`/projects/${projectId}/worlds/${conv.world_id}`}>Edit the world this answer saw</Link>
               </p>
@@ -536,11 +538,23 @@ export function ConversationPage() {
 
           {readOnly ? (
             <p className="mx-auto w-full max-w-[800px] px-4 pb-6 text-sm">
-              <span className="badge-simulated">Simulated</span>{" "}
-              This answer is one run of an experiment.{" "}
-              {conv?.experiment_id ? (
-                <Link to={`/projects/${projectId}/experiments/${conv.experiment_id}`}>Back to the experiment</Link>
-              ) : null}
+              {conv?.engine_target ? (
+                <>
+                  <span className="badge-live">Live</span>{" "}
+                  This answer is one observation of a real AI engine ({conv.engine_target}).{" "}
+                  {conv.question_id ? (
+                    <Link to={`/projects/${projectId}/questions/${conv.question_id}`}>Back to the question</Link>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <span className="badge-simulated">Simulated</span>{" "}
+                  This answer is one run of an experiment.{" "}
+                  {conv?.experiment_id ? (
+                    <Link to={`/projects/${projectId}/experiments/${conv.experiment_id}`}>Back to the experiment</Link>
+                  ) : null}
+                </>
+              )}
             </p>
           ) : (
             <div className="mx-auto w-full max-w-[800px]">
@@ -561,9 +575,9 @@ export function ConversationPage() {
           <div className="step-pane flex min-h-0 flex-col overflow-hidden">
             <StepDetail
               step={selected.step}
-              mode="instrumented"
+              mode={conv?.engine_target ? "live" : "simulated"}
               projectId={projectId}
-              worldId={conv?.world_id}
+              worldId={conv?.engine_target ? null : conv?.world_id}
               onClose={closeStep}
             />
           </div>

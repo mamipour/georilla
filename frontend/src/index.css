@@ -1513,3 +1513,61 @@ label:not(.sr-only) {
   color: var(--destructive);
   border: 1px solid var(--destructive);
 }
+
+/* ── Observe ─────────────────────────────────────────────────────────────── */
+
+.badge-live {
+  border: 1px solid var(--success);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--success);
+  white-space: nowrap;
+}
+
+.class-pill {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.class-pill-own {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.class-pill-competitor {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  border-left: 2px solid var(--border);
+  padding-left: 10px;
+}
+
+.stat dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stat dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.stat dd.stat-note {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}

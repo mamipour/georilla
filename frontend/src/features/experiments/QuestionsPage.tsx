@@ -3,6 +3,26 @@ import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import type { Question } from "@/features/experiments/types";
+import { rate, type QuestionStats } from "@/features/observe/types";
+
+/** One line of live results under a question, or what is missing. */
+function ObservedLine({ stats }: { stats: QuestionStats | undefined }) {
+  if (!stats) return <p className="muted mt-0.5 text-xs">Not observed on a real engine yet.</p>;
+  if (stats.runs === 0) {
+    return (
+      <p className="muted mt-0.5 text-xs">
+        {stats.active ? `Observing: ${stats.active} run${stats.active === 1 ? "" : "s"} in progress.` : "No observation has completed."}
+      </p>
+    );
+  }
+  return (
+    <p className="muted mt-0.5 text-xs">
+      Live: named you {rate(stats.mention_rate, stats.runs)} · cited you {rate(stats.citation_rate, stats.runs)} · open ground{" "}
+      {rate(stats.openness, stats.runs)}
+      {stats.active ? ` · ${stats.active} more in progress` : ""}
+    </p>
+  );
+}
 
 export function QuestionsPage() {
   const { projectId = "" } = useParams();
@@ -49,6 +69,22 @@ export function QuestionsPage() {
     onError: fail("Could not remove the question"),
   });
 
+  const stats = useQuery({
+    queryKey: ["question-stats", projectId],
+    queryFn: () => api<{ stats: Record<string, QuestionStats> }>(`/api/v1/projects/${projectId}/question-stats`),
+    refetchInterval: (query) =>
+      Object.values(query.state.data?.stats ?? {}).some((row) => row.active > 0) ? 3000 : false,
+  });
+  const observeAll = useMutation({
+    mutationFn: () =>
+      api<{ queued: number }>(`/api/v1/projects/${projectId}/observe`, { method: "POST", body: JSON.stringify({}) }),
+    onSuccess: () => {
+      setError("");
+      void queryClient.invalidateQueries({ queryKey: ["question-stats", projectId] });
+    },
+    onError: fail("Could not queue the observations"),
+  });
+
   const lines = draft.split("\n").map((line) => line.trim()).filter(Boolean);
   const rows = questions.data?.questions ?? [];
 
@@ -62,7 +98,18 @@ export function QuestionsPage() {
       <div className="page-narrow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="page-title">Questions</h1>
-          <Link className="btn" to={`/projects/${projectId}/experiments/new`}>New experiment</Link>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn"
+              disabled={observeAll.isPending || (questions.data?.questions.length ?? 0) === 0}
+              onClick={() => observeAll.mutate()}
+              title="Ask every question on each configured AI engine. Each run calls a paid API."
+            >
+              Observe all
+            </button>
+            <Link className="btn" to={`/projects/${projectId}/experiments/new`}>New experiment</Link>
+          </div>
         </div>
         <p className="muted text-sm">
           The customer questions you want to be the answer to. An experiment runs a set of them in two worlds.
@@ -110,7 +157,10 @@ export function QuestionsPage() {
                 </form>
               ) : (
                 <>
-                  <p className="min-w-0 flex-1 text-sm">{row.text}</p>
+                  <div className="min-w-0 flex-1">
+                    <Link className="text-sm hover:underline" to={`/projects/${projectId}/questions/${row.id}`}>{row.text}</Link>
+                    <ObservedLine stats={stats.data?.stats[row.id]} />
+                  </div>
                   <button type="button" className="btn-quiet" aria-label={`Edit: ${row.text}`} onClick={() => setEditing({ id: row.id, text: row.text })}>Edit</button>
                   <button type="button" className="btn-quiet" aria-label={`Remove: ${row.text}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>Remove</button>
                 </>
