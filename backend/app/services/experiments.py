@@ -97,6 +97,35 @@ def archive_question(db: Session, user, question_id: uuid.UUID) -> uuid.UUID:
     return row.id
 
 
+def run_estimate(db: Session, user, project_id: uuid.UUID, model: str) -> dict:
+    """Average token use of this project's completed runs on a model, and the
+    cost per run when a price is configured for it."""
+    owned_project(db, project_id, user)
+    usages = [
+        usage for usage in db.scalars(
+            select(Run.usage)
+            .join(Conversation, Conversation.id == Run.conversation_id)
+            .where(
+                Conversation.project_id == project_id, Run.status == "completed",
+                Run.usage.is_not(None), Run.config["model"].astext == model,
+            )
+            .order_by(Run.created_at.desc()).limit(200)
+        ) if usage
+    ]
+    if not usages:
+        return {"runs_sampled": 0, "prompt_tokens": None, "completion_tokens": None, "cost_per_run": None}
+    average = {
+        key: sum(int(u.get(key) or 0) for u in usages) / len(usages)
+        for key in ("prompt_tokens", "completion_tokens")
+    }
+    return {
+        "runs_sampled": len(usages),
+        "prompt_tokens": round(average["prompt_tokens"]),
+        "completion_tokens": round(average["completion_tokens"]),
+        "cost_per_run": engine_adapter.cost_of(model, {k: round(v) for k, v in average.items()}),
+    }
+
+
 # ── Experiments: drafting ─────────────────────────────────────────────────────
 
 def list_experiments(db: Session, user, project_id: uuid.UUID) -> list[Experiment]:

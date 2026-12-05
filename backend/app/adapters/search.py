@@ -57,4 +57,12 @@ factory: Callable[[], SearchProvider | None] = _default
 
 
 def get_search() -> SearchProvider | None:
+    if settings.fixture_mode:
+        from backend.app.adapters.fixture import FixtureSearch
+
+        return FixtureSearch()
     return factory()
+
+
+def configured() -> bool:
+    return get_search() is not None

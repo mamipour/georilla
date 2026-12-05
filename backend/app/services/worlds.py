@@ -19,8 +19,11 @@ from backend.app.models import (
     ListingOverride,
     MockPage,
     PagePatch,
+    PagePatchOutput,
     QueryInjection,
+    Snapshot,
     World,
+    WorldEffect,
     WorldSearchCache,
 )
 from backend.app.services import embeddings as emb
@@ -316,6 +319,49 @@ def delete_cache_entry(
     db.delete(row)
     db.flush()
     return entry_id
+
+
+# ── What the rules did ─────────────────────────────────────────────────────────
+
+def rule_activity(db: Session, user, world_id: uuid.UUID) -> dict[str, dict]:
+    """For each live rule of the world: in how many runs this version fired, and when last.
+
+    Editing a rule creates a new version, so a rule that was just edited starts at zero.
+    """
+    owned_world(db, world_id, user)
+    live: list[uuid.UUID] = []
+    for model in (QueryInjection, ListingOverride, PagePatch, MockPage):
+        live += list(db.scalars(select(model.id).where(model.world_id == world_id, model.retired_at.is_(None))))
+    if not live:
+        return {}
+    rows = db.execute(
+        select(
+            WorldEffect.rule_id,
+            func.count(func.distinct(WorldEffect.run_id)),
+            func.max(WorldEffect.created_at),
+        ).where(WorldEffect.rule_id.in_(live)).group_by(WorldEffect.rule_id)
+    ).all()
+    return {str(rule_id): {"runs": runs, "last_fired_at": last} for rule_id, runs, last in rows}
+
+
+def page_patch_result(db: Session, user, world_id: uuid.UUID, patch_id: uuid.UUID) -> dict | None:
+    """The latest text this patch produced, with the page text it was applied to
+    when that is still stored. None when no run has opened the page yet."""
+    patch = _owned_live_rule(db, PagePatch, patch_id, world_id, user)
+    output = db.scalar(
+        select(PagePatchOutput).where(PagePatchOutput.patch_id == patch.id)
+        .order_by(PagePatchOutput.created_at.desc())
+    )
+    if output is None:
+        return None
+    # The source is matched by content, never by URL: a later fetch may have replaced the page.
+    world = db.get(World, world_id)
+    before = db.scalar(
+        select(Snapshot.text).where(
+            Snapshot.project_id == world.project_id, Snapshot.content_hash == output.content_hash,
+        ).limit(1)
+    )
+    return {"after": output.text, "before": before, "created_at": output.created_at}
 
 
 # ── Internals ─────────────────────────────────────────────────────────────────

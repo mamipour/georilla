@@ -40,6 +40,10 @@ def _load():
 def warm() -> bool:
     """Load the model ahead of the first request. Returns False (and logs) on failure
     instead of raising, so a missing model never blocks app startup."""
+    from backend.app.config import settings
+
+    if settings.fixture_mode:
+        return True
     try:
         _load()
         return True
@@ -54,5 +58,11 @@ def embed(text: str) -> list[float]:
     Loads the model on first call (~500 ms).  Subsequent calls are fast (~5 ms).
     Raises HTTP 503 when sentence-transformers is unavailable.
     """
+    from backend.app.config import settings
+
+    if settings.fixture_mode:
+        from backend.app.adapters import fixture
+
+        return fixture.embed(text)
     model = _load()
     return model.encode(text, normalize_embeddings=True).tolist()

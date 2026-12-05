@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from backend.app.config import settings
 from backend.app.db import database_ready
 
 router = APIRouter(prefix="/health", tags=["health"])
@@ -9,7 +10,7 @@ router = APIRouter(prefix="/health", tags=["health"])
 @router.get("/live")
 def live() -> dict:
     """Liveness — always 200 if the process is up."""
-    return {"status": "ok"}
+    return {"status": "ok", "fixture_mode": settings.fixture_mode}
 
 
 @router.get("/ready")

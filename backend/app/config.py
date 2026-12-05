@@ -10,6 +10,12 @@ class Settings(BaseSettings):
     environment: str = "development"
 
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/georilla"
+
+    # Fixture mode replaces the model, the search provider and the embedding
+    # model with deterministic scripts, for end-to-end tests and demos without
+    # keys. Its data is not real, so it only runs on a database whose name ends
+    # in _test or _demo, and never in production.
+    fixture_mode: bool = False
     secret_key: str = "change-me"
     session_cookie_secure: bool = True
     allowed_origin: str = "http://127.0.0.1:5174"
@@ -47,8 +53,19 @@ class Settings(BaseSettings):
     # Load the model at startup so the first POST /injections is not a multi-second request.
     embedding_warm_on_startup: bool = True
 
+    def database_name(self) -> str:
+        return self.database_url.rsplit("/", 1)[-1].split("?", 1)[0]
+
     def check(self) -> None:
-        """Refuse to start on default secrets outside development and test."""
+        """Refuse to start on default secrets outside development and test, and
+        refuse fixture mode anywhere its scripted data could mix with real data."""
+        if self.fixture_mode:
+            if self.environment not in ("development", "test"):
+                raise RuntimeError("refusing to start: FIXTURE_MODE is not allowed outside development and test")
+            if not self.database_name().endswith(("_test", "_demo")):
+                raise RuntimeError(
+                    "refusing to start: FIXTURE_MODE needs a database whose name ends in _test or _demo"
+                )
         if self.environment in ("development", "test"):
             return
         problems = []

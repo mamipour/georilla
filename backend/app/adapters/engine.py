@@ -168,9 +168,14 @@ factory: Callable[[], Engine] = OpenAIEngine
 
 
 def get_engine() -> Engine:
+    if settings.fixture_mode:
+        from backend.app.adapters.fixture import FixtureEngine
+
+        return FixtureEngine()
     return factory()
 
 
 def configured() -> bool:
-    """True when runs can reach a model: a key is set, or a test replaced the factory."""
-    return factory is not OpenAIEngine or bool(settings.openai_api_key.strip())
+    """True when runs can reach a model: a key is set, fixture mode is on, or a
+    test replaced the factory."""
+    return settings.fixture_mode or factory is not OpenAIEngine or bool(settings.openai_api_key.strip())

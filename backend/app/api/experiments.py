@@ -63,6 +63,12 @@ def archive_question(question_id: uuid.UUID, user: AuthedUser, db: DB) -> Delete
     return Deleted(id=svc.archive_question(db, user, question_id))
 
 
+@router.get("/projects/{project_id}/run-estimate")
+def run_estimate(project_id: uuid.UUID, model: str, user: CurrentUser, db: DB) -> dict:
+    """Average tokens per completed run on this model, and cost per run when a price is set."""
+    return svc.run_estimate(db, user, project_id, model)
+
+
 # ── Experiments ───────────────────────────────────────────────────────────────
 
 @router.get("/projects/{project_id}/experiments")

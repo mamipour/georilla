@@ -118,6 +118,12 @@ def archive_world(world_id: uuid.UUID, user: AuthedUser, db: DB) -> Deleted:
     return Deleted(id=svc.archive_world(db, user, world_id))
 
 
+@router.get("/worlds/{world_id}/rule-activity")
+def rule_activity(world_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """Per live rule: the number of runs in which this version of the rule fired."""
+    return {"rules": svc.rule_activity(db, user, world_id)}
+
+
 # ── QueryInjection ────────────────────────────────────────────────────────────
 
 @router.get("/worlds/{world_id}/injections")
@@ -190,6 +196,12 @@ def list_page_patches(world_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[st
 @router.post("/worlds/{world_id}/page-patches", status_code=201)
 def create_page_patch(world_id: uuid.UUID, body: PagePatchIn, user: AuthedUser, db: DB) -> PagePatchOut:
     return _patch(svc.create_page_patch(db, user, world_id, body.url, body.prompt))
+
+
+@router.get("/worlds/{world_id}/page-patches/{patch_id}/result")
+def page_patch_result(world_id: uuid.UUID, patch_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """The latest page text this patch produced, and the text it started from when still stored."""
+    return {"result": svc.page_patch_result(db, user, world_id, patch_id)}
 
 
 @router.patch("/worlds/{world_id}/page-patches/{patch_id}")
