@@ -4,10 +4,24 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Select } from "@/components/Select";
 import type { Experiment, Question, World } from "@/features/experiments/types";
+import { WorldDiff } from "@/features/experiments/WorldDiff";
 
 type Capabilities = { openai_configured: boolean; models: string[]; efforts: string[] };
+type Estimate = { runs_sampled: number; prompt_tokens: number | null; completion_tokens: number | null; cost_per_run: number | null };
 
 const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
+
+/** A rough size for the experiment, from what earlier runs in this project used. */
+export function estimateText(estimate: Estimate | undefined, runs: number): string {
+  if (!estimate) return "";
+  if (!estimate.runs_sampled || estimate.prompt_tokens === null || estimate.completion_tokens === null) {
+    return "No earlier runs on this model to estimate tokens or cost from.";
+  }
+  const tokens = (estimate.prompt_tokens + estimate.completion_tokens) * runs;
+  const size = `About ${Math.round(tokens / 1000).toLocaleString()} thousand tokens, going by ${estimate.runs_sampled} earlier run${estimate.runs_sampled === 1 ? "" : "s"}`;
+  if (estimate.cost_per_run === null) return `${size}. No price is configured for this model, so there is no cost estimate.`;
+  return `${size}: roughly ${(estimate.cost_per_run * runs).toFixed(2)} at the configured price.`;
+}
 
 export function ExperimentSetup() {
   const { projectId = "" } = useParams();
@@ -35,6 +49,12 @@ export function ExperimentSetup() {
   const questions = useQuery({
     queryKey: ["questions", projectId],
     queryFn: () => api<{ questions: Question[] }>(`/api/v1/projects/${projectId}/questions`),
+  });
+
+  const estimate = useQuery({
+    queryKey: ["run-estimate", projectId, model],
+    enabled: Boolean(model),
+    queryFn: () => api<Estimate>(`/api/v1/projects/${projectId}/run-estimate?model=${encodeURIComponent(model)}`),
   });
 
   const worldList = useMemo(() => worlds.data?.worlds ?? [], [worlds.data]);
@@ -147,6 +167,7 @@ export function ExperimentSetup() {
               </Link>
             ) : null}
           </div>
+          <WorldDiff baselineId={baseline} treatmentId={treatment} />
           <p className="muted text-sm">
             The treatment world should be the baseline plus the one change you are testing. Its rules are
             recorded when the experiment starts; later edits do not affect it.
@@ -205,6 +226,7 @@ export function ExperimentSetup() {
             This experiment will make <strong>{runs}</strong> run{runs === 1 ? "" : "s"}: {chosen.size} question
             {chosen.size === 1 ? "" : "s"} × 2 worlds × {n}. Each run calls the model and may search the web.
           </p>
+          <p className="muted text-sm">{estimateText(estimate.data, runs)}</p>
         </section>
 
         {capabilities.data && !capabilities.data.openai_configured ? (

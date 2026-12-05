@@ -14,6 +14,7 @@ import {
   type QuestionResult,
   type World,
 } from "@/features/experiments/types";
+import { WorldDiff } from "@/features/experiments/WorldDiff";
 
 const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
   { key: "visibility_share", label: "Visibility share", primary: true },
@@ -106,9 +107,7 @@ export function ExperimentPage() {
               Starting makes <strong>{runCount}</strong> runs. Each one calls the model and may search the web.
               The rules of both worlds are recorded at that moment.
             </p>
-            {row.baseline_world_id === row.treatment_world_id ? (
-              <p className="notice text-sm">Both sides use the same world, so this measures run-to-run noise only.</p>
-            ) : null}
+            <WorldDiff baselineId={row.baseline_world_id} treatmentId={row.treatment_world_id} />
             <div className="flex gap-2">
               <button type="button" className="btn btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>Start experiment</button>
               <button type="button" className="btn" disabled={remove.isPending} onClick={() => remove.mutate()}>Delete draft</button>

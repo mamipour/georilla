@@ -31,3 +31,4 @@ frontend/test-results/
 # local worktrees
 .worktrees/
 node_modules
+frontend/blob-report/

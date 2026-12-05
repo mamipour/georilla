@@ -3,6 +3,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
+import { Fired, PatchBeforeAfter, useRuleActivity } from "@/features/worlds/ruleActivity";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -246,12 +247,13 @@ function InjectionsTab({ worldId }: { worldId: string }) {
   });
 
   const rows = list.data?.injections ?? [];
+  const activity = useRuleActivity(worldId).data?.rules;
 
   return (
     <section aria-label="Query injections">
       <SectionHeader
         title="Query injections"
-        description="Inject a result into the top of searches matching a topic pattern."
+        description="Add a result to searches about a topic. A search matches when its meaning is close to the topic, not only when it contains the words."
         onAdd={() => setOpen(true)}
       />
       {error ? <p role="alert" className="danger mb-3 text-sm">{error}</p> : null}
@@ -288,7 +290,8 @@ function InjectionsTab({ worldId }: { worldId: string }) {
               {row.snippet ? (
                 <p className="muted text-sm line-clamp-2">{row.snippet}</p>
               ) : null}
-              <p className="muted text-xs">Position {row.position}</p>
+              <p className="muted text-xs">{row.position > 0 ? `Position ${row.position}` : "Added last"}</p>
+              <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
               <button
@@ -341,13 +344,13 @@ function InjectionForm({
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <FieldRow label="Topic (search query pattern)">
+        <FieldRow label="Topic (the kind of search this applies to)">
           <input
             className={INPUT}
             required
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
-            placeholder="site:example.com"
+            placeholder="best CRM for small teams"
           />
         </FieldRow>
         <FieldRow label="URL">
@@ -362,10 +365,10 @@ function InjectionForm({
         <FieldRow label="Title">
           <input className={INPUT} value={title} onChange={(e) => setTitle(e.target.value)} />
         </FieldRow>
-        <FieldRow label="Position">
+        <FieldRow label="Position (0 adds it last)">
           <input
             type="number"
-            min={1}
+            min={0}
             className={INPUT}
             value={position}
             onChange={(e) => setPosition(Number(e.target.value))}
@@ -434,6 +437,7 @@ function OverridesTab({ worldId }: { worldId: string }) {
   });
 
   const rows = list.data?.overrides ?? [];
+  const activity = useRuleActivity(worldId).data?.rules;
 
   return (
     <section aria-label="Listing overrides">
@@ -474,6 +478,7 @@ function OverridesTab({ worldId }: { worldId: string }) {
               {row.snippet ? (
                 <p className="muted text-sm line-clamp-2">{row.snippet}</p>
               ) : null}
+              <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
               <button type="button" className="btn" onClick={() => setEditing(row)}>
@@ -594,6 +599,8 @@ function PagePatchesTab({ worldId }: { worldId: string }) {
   });
 
   const rows = list.data?.page_patches ?? [];
+  const activity = useRuleActivity(worldId).data?.rules;
+  const [shown, setShown] = useState<string | null>(null);
 
   return (
     <section aria-label="Page patches">
@@ -631,8 +638,17 @@ function PagePatchesTab({ worldId }: { worldId: string }) {
                 </a>
               </p>
               <p className="muted text-sm line-clamp-3">{row.prompt}</p>
+              <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn"
+                aria-expanded={shown === row.id}
+                onClick={() => setShown(shown === row.id ? null : row.id)}
+              >
+                Before and after
+              </button>
               <button type="button" className="btn" onClick={() => setEditing(row)}>
                 Edit
               </button>
@@ -646,6 +662,11 @@ function PagePatchesTab({ worldId }: { worldId: string }) {
                 <Trash2 aria-hidden size={14} />
               </button>
             </div>
+            {shown === row.id ? (
+              <div className="w-full min-w-0">
+                <PatchBeforeAfter worldId={worldId} patchId={row.id} />
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -748,12 +769,13 @@ function MockPagesTab({ worldId }: { worldId: string }) {
   });
 
   const rows = list.data?.mock_pages ?? [];
+  const activity = useRuleActivity(worldId).data?.rules;
 
   return (
     <section aria-label="Mock pages">
       <SectionHeader
         title="Mock pages"
-        description="Serve a fake page at a URL so the model reads controlled content."
+        description="Serve your own text at a URL. Runs in this world read it and do not fetch the real page, if there is one."
         onAdd={() => setOpen(true)}
       />
       {error ? <p role="alert" className="danger mb-3 text-sm">{error}</p> : null}
@@ -786,6 +808,7 @@ function MockPagesTab({ worldId }: { worldId: string }) {
               </p>
               <p className="muted text-xs">{row.url}</p>
               <p className="muted text-sm line-clamp-3">{row.content}</p>
+              <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
               <button type="button" className="btn" onClick={() => setEditing(row)}>

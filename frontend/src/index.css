@@ -1494,3 +1494,22 @@ label:not(.sr-only) {
 .check-warn {
   color: var(--warning);
 }
+
+.rule-added,
+.rule-removed {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rule-added {
+  color: var(--success);
+  border: 1px solid var(--success);
+}
+
+.rule-removed {
+  color: var(--destructive);
+  border: 1px solid var(--destructive);
+}
