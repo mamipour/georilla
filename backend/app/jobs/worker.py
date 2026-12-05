@@ -185,7 +185,16 @@ def serve() -> None:
                 lost = reclaim_stale()
                 if lost:
                     logger.warning("marked %d stale run(s) interrupted", lost)
+                from backend.app.discover import jobs as discover_jobs
+
+                if discover_jobs.reclaim_stale():
+                    logger.warning("marked a stale discover job failed")
             result = process_one()
+            if result is None:
+                # No run is waiting: generation jobs a person queued in Discover go next.
+                from backend.app.discover import jobs as discover_jobs
+
+                result = discover_jobs.process_one()
         except Exception:
             logger.exception("unexpected worker error")
             result = "error"

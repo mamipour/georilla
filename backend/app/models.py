@@ -159,14 +159,15 @@ class Project(Base):
 
 
 class Job(Base):
-    """Generic background job — used for snapshot fetches, analyst re-runs, etc."""
+    """Background work that is not a run: Discover's reading of a site and generation of questions."""
 
     __tablename__ = "jobs"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
-    kind: Mapped[str] = mapped_column(String(40), index=True)   # "snapshot_fetch" | "analyst_review"
+    kind: Mapped[str] = mapped_column(String(40), index=True)   # "discover_offerings" | "discover_questions"
     status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|running|done|failed
     owner_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
     payload: Mapped[dict | None] = mapped_column(JSONB)
     result: Mapped[dict | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
@@ -605,18 +606,66 @@ class Snapshot(Base):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class Question(Base):
-    """A customer question the project wants to be the answer to."""
+    """A customer question the project wants to be the answer to.
+
+    A Question a person typed is accepted from the start. One that Discover
+    proposes is a candidate until a person accepts or rejects it; only accepted
+    Questions are observed or used in Experiments.
+    """
 
     __tablename__ = "questions"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
     text: Mapped[str] = mapped_column(Text)
-    # "manual" | "seeded" | "generated" | "mined" — only "manual" exists before Discover.
+    # How it was found: "manual" (typed), "seeded" (from the site), "generated" (from a Need),
+    # "mined" (a search an engine issued while answering another Question).
     origin: Mapped[str] = mapped_column(String(20), default="manual")
-    # "candidate" | "accepted" | "rejected" — a hand-entered Question is accepted.
+    # "candidate" | "accepted" | "rejected"
     status: Mapped[str] = mapped_column(String(20), default="accepted")
     tags: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    # The customer need it expresses, for generated Questions.
+    need_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("needs.id"), index=True)
+    # For a mined Question: the Question whose observation first produced the search.
+    parent_question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"))
+    # "direct" (names the brand) | "adjacent" (names an Offering's category, not the brand) |
+    # "indirect" (names neither). Null while the project has no Offering terms to tell them apart.
+    directness: Mapped[str | None] = mapped_column(String(20))
+    # Used to recognise the same question in other words. Null until Discover first needs it.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(384))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Offering(Base):
+    """Something the business sells or provides. Needs are derived from Offerings, and the
+    Offering's terms are the words that make a Question "adjacent" rather than "indirect"."""
+
+    __tablename__ = "offerings"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    # Names for the product category, e.g. ["bread flour", "flour"].
+    terms: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    page_urls: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    origin: Mapped[str] = mapped_column(String(20), default="manual")     # "manual" | "suggested"
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Need(Base):
+    """A customer problem or goal that an Offering could answer, stated without naming it."""
+
+    __tablename__ = "needs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    offering_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("offerings.id"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(20), default="generated")  # "generated" | "manual"
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -739,6 +788,9 @@ class RunQuery(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("runs.id"), index=True)
     position: Mapped[int] = mapped_column(Integer)
     query: Mapped[str] = mapped_column(Text)
+    # Set by mining: the Question this search was recognised as (an existing one, in the same
+    # or other words) or the candidate created from it. Null until mining has looked at it.
+    question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

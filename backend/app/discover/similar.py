@@ -1,0 +1,69 @@
+"""Recognising a question the project already has, in the same or in other words.
+
+Two texts are the same question when they are equal once case, spacing and the
+final punctuation mark are ignored, or when their embeddings are at least
+``settings.discover_duplicate_similarity`` alike. Every Question of the project
+counts, whatever its status: a rejected or removed one is not proposed again.
+"""
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+from itertools import count
+
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.config import settings
+from backend.app.models import Question
+from backend.app.services import embeddings
+
+
+def ordered_times():
+    """Creation times for rows written in one transaction, a microsecond apart, so they keep
+    the order they were written in (the database's now() is the same for the whole transaction)."""
+    base = datetime.now(UTC)
+    for step in count():
+        yield base + timedelta(microseconds=step)
+
+
+def normalise(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().rstrip("?.!").strip().casefold()
+
+
+class QuestionIndex:
+    """Every Question of one project, held in memory for one pass of mining or generation."""
+
+    def __init__(self, db: Session, project_id) -> None:
+        self.questions: list[Question] = []
+        self._by_text: dict[str, Question] = {}
+        self._vectors: list[np.ndarray] = []
+        self._matrix: np.ndarray | None = None
+        rows = db.scalars(select(Question).where(Question.project_id == project_id).order_by(Question.created_at, Question.id))
+        for question in rows:
+            if question.embedding is None:
+                question.embedding = embeddings.embed(question.text)
+            self.add(question)
+
+    def add(self, question: Question) -> None:
+        self.questions.append(question)
+        self._by_text.setdefault(normalise(question.text), question)
+        self._vectors.append(np.asarray(question.embedding, dtype=np.float32))
+        self._matrix = None
+
+    def match(self, text: str) -> tuple[Question | None, list[float]]:
+        """The Question `text` repeats, if any, and the embedding of `text`."""
+        vector = embeddings.embed(text)
+        same = self._by_text.get(normalise(text))
+        if same is not None:
+            return same, vector
+        if not self._vectors:
+            return None, vector
+        if self._matrix is None:
+            self._matrix = np.stack(self._vectors)
+        scores = self._matrix @ np.asarray(vector, dtype=np.float32)
+        best = int(scores.argmax())
+        if float(scores[best]) >= settings.discover_duplicate_similarity:
+            return self.questions[best], vector
+        return None, vector

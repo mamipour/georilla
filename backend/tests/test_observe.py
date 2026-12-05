@@ -332,6 +332,7 @@ def test_sources_home_and_experiment_calibration_add_up_the_observations(client,
     empty = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
     assert empty["questions"] == {
         "tracked": 0, "observed": 0, "observed_other_setting_only": 0, "open_ground": None, "competitors": 0,
+        "candidates": 0,
     }
     assert [w["kind"] for w in empty["waiting"]] == ["add_questions"]
     assert client.get(f"/api/v1/projects/{ws.project_id}/sources").json()["domains"] == []
@@ -361,10 +362,11 @@ def test_sources_home_and_experiment_calibration_add_up_the_observations(client,
     # One of two Questions is observed, and a competitor is cited in every answer to it.
     assert home["questions"] == {
         "tracked": 2, "observed": 1, "observed_other_setting_only": 0, "open_ground": 0, "competitors": 1,
+        "candidates": 1,        # the scripted Perplexity's second search, mined from its runs
     }
     assert home["observation"]["runs_today"] == 6 and home["observation"]["active_runs"] == 0
     assert home["observation"]["engines"] == ["ChatGPT", "Claude", "Perplexity"]
-    assert [(w["kind"], w.get("count")) for w in home["waiting"]] == [("observe_questions", 1)]
+    assert [(w["kind"], w.get("count")) for w in home["waiting"]] == [("review_candidates", 1), ("observe_questions", 1)]
 
     experiment = ws.post(f"/projects/{ws.project_id}/experiments", {
         "name": "baseline", "baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id,

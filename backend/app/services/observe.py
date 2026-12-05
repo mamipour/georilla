@@ -186,6 +186,8 @@ def queue_batch(
 
 def observe_question(db: Session, user, question_id: uuid.UUID, target_keys: list[str] | None, k: int | None) -> dict:
     question = owned_question(db, question_id, user)
+    if question.status != "accepted":
+        raise HTTPException(409, "question_not_accepted")       # a candidate is reviewed before it is observed
     project = owned_project(db, question.project_id, user)
     return _observe(db, project, [question], target_keys, k)
 

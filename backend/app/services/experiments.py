@@ -26,6 +26,7 @@ from backend.app.models import (
     Message,
     MockPage,
     PagePatch,
+    Project,
     QueryInjection,
     Question,
     Run,
@@ -55,10 +56,11 @@ _RULE_MODELS = {
 # ── Questions ─────────────────────────────────────────────────────────────────
 
 def list_questions(db: Session, user, project_id: uuid.UUID) -> list[Question]:
+    """The project's accepted Questions. Candidates and rejected ones are Discover's to show."""
     owned_project(db, project_id, user)
     return list(db.scalars(
         select(Question)
-        .where(Question.project_id == project_id, Question.archived_at.is_(None))
+        .where(Question.project_id == project_id, Question.archived_at.is_(None), Question.status == "accepted")
         .order_by(Question.created_at, Question.id)
     ))
 
@@ -75,23 +77,41 @@ def _clean_text(text: str) -> str:
 def create_question(
     db: Session, user, project_id: uuid.UUID, text: str, tags: list[str], origin: str = "manual",
 ) -> Question:
-    owned_project(db, project_id, user)
+    """Add an accepted Question. Text that is already a candidate or was rejected is
+    accepted in place, so the same Question never exists twice with different statuses."""
+    from backend.app.discover import directness as rule
+
+    project = owned_project(db, project_id, user)
     text = _clean_text(text)
-    duplicate = db.scalar(select(Question.id).where(
+    same = list(db.scalars(select(Question).where(
         Question.project_id == project_id, Question.archived_at.is_(None), func.lower(Question.text) == text.lower(),
-    ))
-    if duplicate is not None and origin == "mined":
+    ).order_by(Question.created_at, Question.id)))
+    waiting = next((q for q in same if q.status != "accepted"), None)
+    if any(q.status == "accepted" for q in same) and origin == "mined":
         raise HTTPException(409, "question_exists")
-    row = Question(project_id=project_id, text=text, origin=origin, status="accepted", tags=tags)
+    if waiting is not None and not any(q.status == "accepted" for q in same):
+        waiting.status, waiting.reviewed_at = "accepted", datetime.now(UTC)
+        waiting.tags = tags or waiting.tags
+        db.flush()
+        return waiting
+    row = Question(
+        project_id=project_id, text=text, origin=origin, status="accepted", tags=tags,
+        directness=rule.directness(text, rule.brand_names(project), rule.offering_terms(db, project_id)),
+    )
     db.add(row)
     db.flush()
     return row
 
 
 def update_question(db: Session, user, question_id: uuid.UUID, patch: dict) -> Question:
+    from backend.app.discover import directness as rule
+
     row = owned_question(db, question_id, user)
-    if patch.get("text") is not None:
+    if patch.get("text") is not None and _clean_text(patch["text"]) != row.text:
+        project = db.get(Project, row.project_id)
         row.text = _clean_text(patch["text"])
+        row.embedding = None        # recomputed the next time Discover compares questions
+        row.directness = rule.directness(row.text, rule.brand_names(project), rule.offering_terms(db, project.id))
     if patch.get("tags") is not None:
         row.tags = patch["tags"]
     db.flush()
@@ -155,8 +175,11 @@ def _validate(db: Session, user, project_id: uuid.UUID, fields: dict) -> dict:
     if not question_ids:
         raise HTTPException(422, "questions_required")
     for question_id in question_ids:
-        if owned_question(db, question_id, user).project_id != project_id:
+        question = owned_question(db, question_id, user)
+        if question.project_id != project_id:
             raise HTTPException(422, "question_not_in_project")
+        if question.status != "accepted":
+            raise HTTPException(422, "question_not_accepted")
     n = int(fields["n"])
     if not 1 <= n <= MAX_N:
         raise HTTPException(422, "n_out_of_range")

@@ -16,6 +16,7 @@ from backend.app.api import (
     auth,
     capabilities,
     conversations,
+    discover,
     experiments,
     health,
     observe,
@@ -128,5 +129,6 @@ app.include_router(worlds.router, prefix=PREFIX)
 app.include_router(conversations.router, prefix=PREFIX)
 app.include_router(experiments.router, prefix=PREFIX)
 app.include_router(observe.router, prefix=PREFIX)
+app.include_router(discover.router, prefix=PREFIX)
 app.include_router(capabilities.router, prefix=PREFIX)
 app.include_router(health.router, prefix=PREFIX)

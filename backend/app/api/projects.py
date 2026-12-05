@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
 from backend.app.api.deps import DB, AuthedUser, CurrentUser
+from backend.app.discover import directness
 from backend.app.models import Project, World
 from backend.app.schemas import Deleted, ProjectIn, ProjectOut, ProjectPatch
 from backend.app.services import observe
@@ -101,8 +102,10 @@ def update_project(project_id: uuid.UUID, body: ProjectPatch, user: AuthedUser, 
         project.archived_at = datetime.now(UTC) if body.archived else None
     db.flush()
     if identity != (project.name, project.website_url, list(project.aliases or []), list(project.extra_domains or [])):
-        # Who counts as "you" changed, so stored observations are measured again.
+        # Who counts as "you" changed, so stored observations are measured again,
+        # and so is which Questions name the brand.
         observe.remeasure_project(db, project.id)
+        directness.recompute(db, project)
     return _out(project)
 
 

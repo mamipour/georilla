@@ -366,14 +366,58 @@ class QuestionPatch(BaseModel):
     text: str | None = None
     tags: list[str] | None = None
 
+class QuestionRef(BaseModel):
+    id: uuid.UUID
+    text: str
+
+class NeedRef(BaseModel):
+    id: uuid.UUID
+    text: str
+    offering_id: uuid.UUID | None = None
+
 class QuestionOut(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     text: str
-    origin: str
-    status: str
+    origin: str                         # manual | seeded | generated | mined
+    status: str                         # candidate | accepted | rejected
     tags: list[str]
+    directness: str | None = None       # direct | adjacent | indirect; null without Offering terms
+    need: NeedRef | None = None
+    parent: QuestionRef | None = None   # for a mined Question: the Question that was being answered
+    searched_in_runs: int = 0           # runs in which a real engine issued this as a search
+    searched_by: list[str] = []
+    reviewed_at: datetime | None = None
     created_at: datetime
+
+class ReviewIn(BaseModel):
+    question_ids: list[uuid.UUID]
+    decision: Literal["accept", "reject", "reopen"]
+
+class OfferingIn(BaseModel):
+    name: str
+    summary: str = ""
+    terms: list[str] = []
+    page_urls: list[str] = []
+
+class OfferingPatch(BaseModel):
+    name: str | None = None
+    summary: str | None = None
+    terms: list[str] | None = None
+    page_urls: list[str] | None = None
+
+class OfferingOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    name: str
+    summary: str
+    terms: list[str]
+    page_urls: list[str]
+    origin: str
+    created_at: datetime
+
+class DiscoverStartIn(BaseModel):
+    kind: Literal["discover_offerings", "discover_questions"]
 
 class ExperimentIn(BaseModel):
     name: str

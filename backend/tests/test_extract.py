@@ -47,7 +47,9 @@ def test_fixture_bodies_parse_the_same_way_for_all_three_providers():
     question = "best crm for startups"
     for provider in ("openai-api", "anthropic-api", "perplexity-api"):
         found = extract(provider, FixtureObserver(provider).ask(question))
-        assert found.queries == [question], provider
+        # The scripted Perplexity fans out into a second search, as the real one does.
+        follow = ["common mistakes to avoid with crm for startups"] if provider == "perplexity-api" else []
+        assert found.queries == [question, *follow], provider
         assert [s.url for s in found.sources] == [
             "https://reviews.example.org/roundup", "https://guide.example.net/how-to-choose",
             "https://forum.example.com/thread/42",

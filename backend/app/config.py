@@ -38,6 +38,19 @@ class Settings(BaseSettings):
     # Settles ambiguous brand-name matches in live answers; empty uses the first of `models`.
     mention_check_model: str = ""
 
+    # ── Discover ─────────────────────────────────────────────────────────────
+    # Writes Offerings, Needs and candidate Questions; empty uses the first of `models`.
+    discover_model: str = ""
+    # Two questions at least this alike (cosine of their embeddings) are one question.
+    # Set from real engine searches: rewordings of one search scored 0.93 and above,
+    # different questions on one topic 0.71 and below.
+    discover_duplicate_similarity: float = 0.9
+    discover_seed_questions: int = 12
+    discover_max_offerings: int = 8             # Offerings whose needs one generation works out
+    discover_needs_per_offering: int = 4
+    discover_questions_per_need: int = 3
+    discover_site_text_limit: int = 8000        # characters of the home page given to the model
+
     # "json" writes one JSON object per log line; anything else writes plain lines.
     log_format: str = "plain"
     log_level: str = "INFO"

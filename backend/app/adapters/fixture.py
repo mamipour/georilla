@@ -64,8 +64,12 @@ class FixtureEngine:
     def complete(self, *, model, messages) -> Turn:
         from backend.app.observe.mentions import CHECK_MARKER
 
-        if str(messages[0].get("content") or "").startswith(CHECK_MARKER):
+        system = str(messages[0].get("content") or "")
+        if system.startswith(CHECK_MARKER):
             return Turn(text="yes", usage={"prompt_tokens": 200, "completion_tokens": 1})
+        reply = _discover_reply(system, str(messages[-1].get("content") or ""))
+        if reply is not None:
+            return Turn(text=json.dumps(reply), usage={"prompt_tokens": 1200, "completion_tokens": 300})
         page = str(messages[-1].get("content") or "")
         instruction = page.split("Page text:", 1)[0].replace("Instruction:", "").strip()
         body = page.split("Page text:", 1)[-1].strip()
@@ -73,6 +77,48 @@ class FixtureEngine:
             text=f"{body}\n\n[Scripted patch applied: {instruction}]",
             usage={"prompt_tokens": 300, "completion_tokens": 100},
         )
+
+
+def site_text(website_url: str) -> str:
+    """What the scripted home page says, for any project."""
+    return (
+        f"Welcome to {website_url}. We make widgets for small workshops and offer a care plan "
+        "that keeps them running. Order online or visit our showroom."
+    )
+
+
+_NEEDS = [
+    [("Losing weekends to small repairs", ["How do I stop small repairs from eating my weekends?",
+                                           "What breaks first in a home workshop?"]),
+     ("Setting up a first workshop on a budget", ["What do I need to set up a small workshop cheaply?"])],
+    [("Not knowing when equipment is about to fail", ["How can I tell that a machine is about to fail?",
+                                                      "How often should workshop equipment be serviced?"])],
+]
+
+
+def _discover_reply(system: str, task: str) -> dict | None:
+    """Canned replies for Discover's three prompts, in the JSON shape each asks for."""
+    from backend.app.discover.generate import NEEDS_MARKER, OFFERINGS_MARKER, SEED_MARKER
+
+    business = re.search(r"^Business: (.+)$", task, re.MULTILINE)
+    name = business.group(1).strip() if business else "the business"
+    if system.startswith(OFFERINGS_MARKER):
+        return {"offerings": [
+            {"name": "Workshop widgets", "summary": "Widgets for small workshops.", "terms": ["widget"]},
+            {"name": "Care plan", "summary": "A yearly service that keeps widgets running.", "terms": ["care plan", "service plan"]},
+        ]}
+    if system.startswith(SEED_MARKER):
+        return {"questions": [
+            "What is the best widget for a small workshop?",
+            f"Is {name} any good?",
+            "How do I keep my tools from wearing out?",
+            "Which care plan is worth paying for?",
+        ]}
+    if system.startswith(NEEDS_MARKER):
+        offering = re.search(r"^Offering: (.+)$", task, re.MULTILINE)
+        pick = _NEEDS[0] if offering and "widget" in offering.group(1).lower() else _NEEDS[1]
+        return {"needs": [{"need": need, "questions": questions} for need, questions in pick]}
+    return None
 
 
 class FixtureSearch:
@@ -88,6 +134,13 @@ class FixtureSearch:
             {"url": "https://forum.example.com/thread/42", "title": "Example Forum",
              "snippet": f"People compare notes on {topic}"},
         ]
+
+
+def follow_up(question: str) -> str:
+    """The second search the scripted Perplexity issues: different enough from the question
+    to be a new candidate when it is mined."""
+    words = re.findall(r"[A-Za-z0-9']+", question)
+    return "common mistakes to avoid with " + " ".join(words[-3:]).lower()
 
 
 class FixtureObserver:
@@ -150,7 +203,7 @@ class FixtureObserver:
         return {
             "id": "resp_fixture", "object": "response", "status": "completed", "model": "fixture-perplexity",
             "output": [
-                {"type": "search_results", "queries": [question],
+                {"type": "search_results", "queries": [question, follow_up(question)],
                  "results": [{"id": i, "url": r["url"], "title": r["title"], "snippet": r["snippet"], "source": "web"}
                              for i, r in enumerate(rows, start=1)]},
                 {"type": "message", "id": "msg_fixture", "status": "completed", "role": "assistant", "content": [{

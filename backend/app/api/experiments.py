@@ -16,17 +16,15 @@ from backend.app.schemas import (
     QuestionOut,
     QuestionPatch,
 )
+from backend.app.services import discover
 from backend.app.services import experiments as svc
 from backend.app.services.ownership import owned_experiment
 
 router = APIRouter(tags=["experiments"])
 
 
-def _question(q: Question) -> QuestionOut:
-    return QuestionOut(
-        id=q.id, project_id=q.project_id, text=q.text, origin=q.origin, status=q.status,
-        tags=list(q.tags or []), created_at=q.created_at,
-    )
+def _question(db, q: Question) -> QuestionOut:
+    return QuestionOut(**discover.describe(db, [q])[0])
 
 
 def _experiment(db, e: Experiment, *, with_result: bool = False) -> ExperimentOut:
@@ -45,17 +43,18 @@ def _experiment(db, e: Experiment, *, with_result: bool = False) -> ExperimentOu
 
 @router.get("/projects/{project_id}/questions")
 def list_questions(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[QuestionOut]]:
-    return {"questions": [_question(q) for q in svc.list_questions(db, user, project_id)]}
+    rows = svc.list_questions(db, user, project_id)
+    return {"questions": [QuestionOut(**row) for row in discover.describe(db, rows)]}
 
 
 @router.post("/projects/{project_id}/questions", status_code=201)
 def create_question(project_id: uuid.UUID, body: QuestionIn, user: AuthedUser, db: DB) -> QuestionOut:
-    return _question(svc.create_question(db, user, project_id, body.text, body.tags, body.origin))
+    return _question(db, svc.create_question(db, user, project_id, body.text, body.tags, body.origin))
 
 
 @router.patch("/questions/{question_id}")
 def update_question(question_id: uuid.UUID, body: QuestionPatch, user: AuthedUser, db: DB) -> QuestionOut:
-    return _question(svc.update_question(db, user, question_id, body.model_dump(exclude_unset=True)))
+    return _question(db, svc.update_question(db, user, question_id, body.model_dump(exclude_unset=True)))
 
 
 @router.delete("/questions/{question_id}")

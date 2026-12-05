@@ -145,6 +145,10 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
     active = sum(1 for r in runs if r.status in ("queued", "running"))
     engines = [t for t in registry.TARGETS.values() if registry.configured(t)]
 
+    candidates = db.scalar(select(func.count(Question.id)).where(
+        Question.project_id == project.id, Question.archived_at.is_(None), Question.status == "candidate",
+    )) or 0
+
     waiting: list[dict] = []
 
     def wait(kind: str, **fields) -> None:
@@ -152,6 +156,8 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
 
     if not questions:
         wait("add_questions")
+    if candidates:
+        wait("review_candidates", count=candidates)
     if not engines:
         wait("no_engine_key")
     never = len(tracked - asked_at_all)
@@ -175,7 +181,7 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
     return {
         "project_id": str(project.id), "name": project.name,
         "questions": {
-            "tracked": len(questions), "observed": len(observed),
+            "tracked": len(questions), "observed": len(observed), "candidates": candidates,
             "observed_other_setting_only": other_setting_only,
             "open_ground": len(open_ground) if open_ground is not None else None,
             "competitors": competitors,
