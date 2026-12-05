@@ -92,6 +92,36 @@ def test_every_response_carries_a_request_id_and_requests_are_logged(client, cap
     assert logged[1].request_id == "from-the-proxy" and logged[0].duration_ms >= 0
 
 
+def test_a_crashed_request_still_answers_with_its_request_id_and_is_logged_once(db, caplog):
+    from fastapi.testclient import TestClient
+
+    from backend.app.main import app
+
+    def crash():
+        raise RuntimeError("boom")
+
+    app.add_api_route("/api/v1/_crash", crash)
+    try:
+        with caplog.at_level(logging.INFO, logger="georilla.request"):
+            response = TestClient(app, raise_server_exceptions=False).get("/api/v1/_crash", headers={"x-request-id": "abc-123"})
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/api/v1/_crash"]
+
+    assert response.status_code == 500
+    assert response.headers["x-request-id"] == "abc-123"
+    assert response.json() == {"detail": "server_error", "request_id": "abc-123"}
+    failures = [r for r in caplog.records if r.name == "georilla.request" and r.levelno >= logging.ERROR]
+    assert len(failures) == 1 and failures[0].request_id == "abc-123" and failures[0].exc_info
+
+
+def test_the_servers_repeat_of_a_crash_is_dropped_but_its_other_lines_are_kept():
+    def record(message):
+        return logging.LogRecord("uvicorn.error", logging.ERROR, "", 0, message, (), None)
+
+    assert logs._not_a_crash_repeat(record("Exception in ASGI application\n")) is False
+    assert logs._not_a_crash_repeat(record("Started server process [%d]")) is True
+
+
 def test_run_counts_group_recent_runs_by_status_kind_and_cause(client, db, monkeypatch):
     from backend.app.adapters.engine import EngineError
     from backend.app.observe import targets

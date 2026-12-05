@@ -53,6 +53,16 @@ def integrity_error_handler(_: Request, exc: IntegrityError) -> JSONResponse:
     name = getattr(constraint, "constraint_name", None) or "unique_violation"
     return JSONResponse(status_code=409, content={"detail": "conflict", "constraint": name})
 
+
+
+@app.exception_handler(Exception)
+def unhandled_error_handler(request: Request, _: Exception) -> JSONResponse:
+    """Anything unexpected → 500 that still carries the request id, so a report can be matched to its log line."""
+    request_id = getattr(request.state, "request_id", "")
+    headers = {"x-request-id": request_id} if request_id else {}
+    return JSONResponse(status_code=500, content={"detail": "server_error", "request_id": request_id}, headers=headers)
+
+
 access_log = logging.getLogger("georilla.request")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -74,6 +84,7 @@ class RequestLog:
             return
         given = dict(scope.get("headers") or []).get(b"x-request-id", b"").decode("latin-1")
         request_id = given if _REQUEST_ID.fullmatch(given) else uuid.uuid4().hex
+        scope.setdefault("state", {})["request_id"] = request_id     # request.state.request_id
         method, path = scope.get("method", ""), scope.get("path", "")
         started = time.perf_counter()
 

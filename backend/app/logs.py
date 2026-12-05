@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import UTC, datetime
 
 from backend.app.config import settings
@@ -40,6 +41,11 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(row, default=str)
 
 
+def _not_a_crash_repeat(record: logging.LogRecord) -> bool:
+    """Drop the server's own report of a crashed request: the request log already wrote it, with its id."""
+    return not str(record.msg).startswith("Exception in ASGI application")
+
+
 def configure(service: str) -> None:
     """Install the log format and, when a DSN is set, error tracking. Safe to call twice."""
     handler = logging.StreamHandler()
@@ -63,6 +69,8 @@ def configure(service: str) -> None:
     access = logging.getLogger("uvicorn.access")
     access.handlers[:] = []
     access.propagate = False
+    crashes = logging.getLogger("uvicorn.error")
+    crashes.filters[:] = [f for f in crashes.filters if f is not _not_a_crash_repeat] + [_not_a_crash_repeat]
     _error_tracking(service)
 
 
@@ -97,6 +105,9 @@ def _error_tracking(service: str) -> None:
     except ImportError:
         logger.warning("SENTRY_DSN is set but sentry-sdk is not installed; errors are not being tracked")
         return
+    if settings.log_format == "json":
+        # The SDK writes a plain-text setup hint to stderr when it starts; keep the stream JSON only.
+        os.environ.setdefault("SENTRY_AGENT_HINTS", "0")
     try:
         sentry_sdk.init(
             dsn=dsn, environment=settings.environment, server_name=service,

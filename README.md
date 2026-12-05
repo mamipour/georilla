@@ -155,8 +155,10 @@ Logs and errors:
 
 - `LOG_FORMAT=json` makes the API and the worker write one JSON object per line. Every request
   is logged with its status, duration and an id, which is also returned in the `X-Request-ID`
-  header (an id sent by a proxy is kept). The worker logs each run and, every five minutes,
-  the last hour's runs by status and failures by cause.
+  header (an id sent by a proxy is kept). A request that crashes is logged once, with its
+  traceback, and answers 500 with the same id in the header and the body. The server's access
+  lines are switched off, since they would repeat the request log. The worker logs each run
+  and, every five minutes, the last hour's runs by status and failures by cause.
 - `SENTRY_DSN` sends unhandled errors and log lines at error level to Sentry. What is sent is the
   error's type and message, the stack trace with the source lines around it, and the run or
   request id. Request and response bodies, headers, cookies, query strings, the signed-in user,

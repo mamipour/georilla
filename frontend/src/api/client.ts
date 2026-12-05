@@ -14,6 +14,7 @@ export class ApiError extends Error {
 /** What to tell a person for each error code the API sends. */
 const MESSAGES: Record<string, string> = {
   not_authenticated: "Your session has ended. Sign in again.",
+  server_error: "The server failed to answer. Try again.",
   invalid_credentials: "Wrong username or password.",
   too_many_attempts: "Too many failed sign-ins. Wait 15 minutes and try again.",
   csrf_failed: "Your session is out of date. Reload the page and try again.",
