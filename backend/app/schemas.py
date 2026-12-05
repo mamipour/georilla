@@ -16,6 +16,10 @@ class LoginIn(BaseModel):
     username: str
     password: str
 
+class PasswordIn(BaseModel):
+    current_password: str
+    new_password: str
+
 class UserOut(BaseModel):
     id: uuid.UUID
     username: str

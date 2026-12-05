@@ -1,10 +1,11 @@
 from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import select
 
-from backend.app.api.deps import DB, CurrentUser
+from backend.app.api.deps import DB, AuthedUser, CurrentUser
 from backend.app.config import settings
 from backend.app.models import User
-from backend.app.schemas import LoginIn, LoginOut, MeOut, UserOut
+from backend.app.schemas import LoginIn, LoginOut, MeOut, PasswordIn
+from backend.app.services import accounts
 from backend.app.services import auth as auth_svc
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -18,7 +19,7 @@ def login(body: LoginIn, request: Request, response: Response, db: DB) -> LoginO
     """Authenticate and set a session cookie. CSRF token is returned in body."""
     ip = request.client.host if request.client else "unknown"
 
-    if auth_svc.is_rate_limited(db, body.username):
+    if auth_svc.is_rate_limited(db, body.username, ip):
         raise HTTPException(429, "too_many_attempts")
 
     user = db.scalar(select(User).where(User.username == body.username))
@@ -27,7 +28,7 @@ def login(body: LoginIn, request: Request, response: Response, db: DB) -> LoginO
         and user.active
         and auth_svc.verify_password(body.password, user.password_hash)
     )
-    auth_svc.record_attempt(db, body.username, ip, ok)
+    auth_svc.record_attempt(body.username, ip, ok)
 
     if not ok:
         raise HTTPException(401, "invalid_credentials")
@@ -66,3 +67,16 @@ def me(request: Request, user: CurrentUser) -> MeOut:
         created_at=user.created_at,
         csrf_token=auth_svc.csrf_for(raw),
     )
+
+
+@router.post("/password", status_code=204)
+def change_password(body: PasswordIn, request: Request, user: AuthedUser, db: DB) -> None:
+    """Change the password. Every other session of this user is signed out."""
+    raw = request.cookies.get("session", "")
+    try:
+        accounts.change_password(
+            db, user, body.current_password, body.new_password,
+            keep_session_hash=auth_svc.token_hash(raw),
+        )
+    except accounts.AccountError as exc:
+        raise HTTPException(422, str(exc)) from exc
