@@ -134,7 +134,10 @@ Things to know:
 - **The same question is not proposed twice.** Two texts are one question when they match once
   case, spacing and the final punctuation mark are ignored, or when their embeddings are at
   least `DISCOVER_DUPLICATE_SIMILARITY` alike (0.9). Rejected and removed questions count, so
-  a rejection sticks. Needs are merged the same way.
+  a rejection sticks. Needs are merged the same way. An engine's search is held to a lower
+  bar against the one question it was issued for (`DISCOVER_REWORDING_SIMILARITY`, 0.85):
+  engines mostly search for what they were asked in fewer words, and that is counted on the
+  question itself.
 - **Only the home page is read.** One page, through the same guarded fetcher as the simulated
   engine, cut to `DISCOVER_SITE_TEXT_LIMIT` characters. The page text and your description are
   sent to the model provider.

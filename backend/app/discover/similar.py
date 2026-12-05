@@ -4,6 +4,10 @@ Two texts are the same question when they are equal once case, spacing and the
 final punctuation mark are ignored, or when their embeddings are at least
 ``settings.discover_duplicate_similarity`` alike. Every Question of the project
 counts, whatever its status: a rejected or removed one is not proposed again.
+
+An engine's search is held to a lower bar against the one Question it was issued
+for (``settings.discover_rewording_similarity``): engines mostly search for what
+they were asked in fewer words, and that is not a new question.
 """
 from __future__ import annotations
 
@@ -46,6 +50,7 @@ class QuestionIndex:
         self.questions: list[Question] = []
         self._by_text: dict[str, Question] = {}
         self._vectors: list[np.ndarray] = []
+        self._by_id: dict[object, np.ndarray] = {}
         self._matrix: np.ndarray | None = None
         rows = db.scalars(select(Question).where(Question.project_id == project_id).order_by(Question.created_at, Question.id))
         for question in rows:
@@ -57,7 +62,15 @@ class QuestionIndex:
         self.questions.append(question)
         self._by_text.setdefault(normalise(question.text), question)
         self._vectors.append(np.asarray(question.embedding, dtype=np.float32))
+        self._by_id[question.id] = self._vectors[-1]
         self._matrix = None
+
+    def rewords(self, vector: list[float], question_id) -> Question | None:
+        """The Question with this id, if `vector` is a search that only puts it in other words."""
+        own = self._by_id.get(question_id)
+        if own is None or float(own @ np.asarray(vector, dtype=np.float32)) < settings.discover_rewording_similarity:
+            return None
+        return next(q for q in self.questions if q.id == question_id)
 
     def match(self, text: str) -> tuple[Question | None, list[float]]:
         """The Question `text` repeats, if any, and the embedding of `text`."""

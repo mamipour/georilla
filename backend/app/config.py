@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     # Set from real engine searches: rewordings of one search scored 0.93 and above,
     # different questions on one topic 0.71 and below.
     discover_duplicate_similarity: float = 0.9
+    # A search at least this like the Question it was issued for is that Question in other words,
+    # not a new one. Claude's searches for a question it was asked scored 0.89 and 0.93 against it;
+    # searches on a different point of the same topic scored 0.79 and below.
+    discover_rewording_similarity: float = 0.85
     discover_seed_questions: int = 12
     discover_max_offerings: int = 8             # Offerings whose needs one generation works out
     # A first live run with 4 needs of 3 questions for 8 offerings proposed 101 candidates: too many to review.

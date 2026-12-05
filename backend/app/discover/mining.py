@@ -1,8 +1,9 @@
 """Mining: every search a real engine issued becomes a candidate Question.
 
 Each stored search is looked at once. It is linked to the Question it repeats
-(often the very Question that was asked) or, when the project has nothing like
-it, to a new candidate whose parent is the Question that was being answered.
+(most often the very Question that was asked, put in fewer words) or, when the
+project has nothing like it, to a new candidate whose parent is the Question
+that was being answered.
 No model is called.
 """
 from __future__ import annotations
@@ -59,6 +60,8 @@ def mine_project(db: Session, project_id: uuid.UUID) -> dict:
             query.question_id = parent_id       # nothing to propose; counted as the Question asked
             continue
         match, vector = index.match(text)
+        if match is None:
+            match = index.rewords(vector, parent_id)        # the Question asked, in the engine's words
         if match is None:
             match = Question(
                 project_id=project_id, text=text, origin="mined", status="candidate",

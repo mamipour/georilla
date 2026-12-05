@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from backend.app.adapters import engine as engine_adapter
+from backend.app.adapters import fixture
 from backend.app.adapters.engine import EngineError, Turn
 from backend.app.config import settings
 from backend.app.discover import generate, mining
@@ -141,6 +142,24 @@ def test_mining_again_finds_nothing_and_backfills_searches_stored_before_it_exis
     assert ws.post(f"/projects/{ws.project_id}/discover/mine").json() == {"searches": 8, "candidates": 1}
     assert ws.post(f"/projects/{ws.project_id}/discover/mine").json() == {"searches": 0, "candidates": 0}
     assert [(c["text"], c["searched_in_runs"]) for c in candidates(ws)] == [(FOLLOW_UP, 2)]
+
+
+def test_a_search_that_rewords_the_question_asked_is_not_a_new_question(client, monkeypatch):
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    reworded = ASKED.rstrip("?") + " right now"           # 0.89 like ASKED: under the duplicate bar, over the rewording bar
+    monkeypatch.setattr(fixture, "follow_up", lambda question: reworded)
+    ws = Workspace(client)
+    asked = question(ws)
+    ws.post(f"/questions/{asked}/observe", {"k": 1})
+    drain()
+    assert candidates(ws) == [] and overview(ws)["unmined_searches"] == 0
+
+    # The lower bar is only for the Question a search was issued for. Issued for another Question,
+    # the same search is something new the engine went looking for.
+    other = question(ws, "Which widgets last longest outdoors?")
+    ws.post(f"/questions/{other}/observe", {"k": 1})
+    drain()
+    assert [(c["text"], c["parent"]["id"]) for c in candidates(ws)] == [(reworded, other)]
 
 
 def test_two_workers_mining_one_project_do_not_propose_the_same_candidate(client, db, monkeypatch):
