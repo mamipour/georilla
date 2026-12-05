@@ -98,7 +98,7 @@ class FixtureObserver:
     def __init__(self, provider: str) -> None:
         self.provider = provider
 
-    def ask(self, question: str) -> dict:
+    def ask(self, question: str, *, force_search: bool = False) -> dict:
         rows = FixtureSearch().search(question)
         first, second = rows[0], rows[1]
         if self.provider == "openai-api":

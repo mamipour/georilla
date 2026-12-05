@@ -138,7 +138,12 @@ def _queue(db: Session, project: Project, world: World, question: Question, targ
     db.flush()
     run = Run(
         conversation_id=conversation.id, status="queued", mode="native", engine_target=target_key,
-        question_id=question.id, config={"question": question.text, "model": target.model(), "effort": "default"},
+        question_id=question.id,
+        config={
+            "question": question.text, "model": target.model(), "effort": "default",
+            # Fixed when queued, so a later change of the setting does not alter a waiting run.
+            "force_search": bool(project.observe_force_search and target.can_force_search),
+        },
     )
     db.add(run)
     db.flush()
@@ -228,6 +233,28 @@ def run_due_schedules() -> int:
 
 # ── What the observations say ─────────────────────────────────────────────────
 
+def _forced(run: Run) -> bool:
+    """Whether this run was (or will be) made to search, rather than left to choose."""
+    if run.metrics and "forced_search" in run.metrics:
+        return bool(run.metrics["forced_search"])
+    return bool((run.config or {}).get("force_search"))
+
+
+def _in_mode(runs: list[Run], project: Project) -> tuple[list[Run], int]:
+    """The runs made under the project's current search setting, and how many were not.
+
+    A forced search and a free one answer different questions, so their rates
+    are never pooled.
+    """
+    kept = []
+    for run in runs:
+        target = registry.get(run.engine_target or "")
+        mode = bool(project.observe_force_search and target and target.can_force_search)
+        if _forced(run) == mode:
+            kept.append(run)
+    return kept, len(runs) - len(kept)
+
+
 def _rates(runs: list[Run]) -> dict:
     done = [r for r in runs if r.status == "completed" and r.metrics]
     count = len(done)
@@ -261,9 +288,9 @@ def _native_runs(db: Session, *, project_id: uuid.UUID | None = None, question_i
 
 def question_stats(db: Session, user, project_id: uuid.UUID) -> dict:
     """Per question: rates over all its completed observations, and per engine target."""
-    owned_project(db, project_id, user)
+    project = owned_project(db, project_id, user)
     grouped: dict[str, list[Run]] = {}
-    for run in _native_runs(db, project_id=project_id):
+    for run in _in_mode(_native_runs(db, project_id=project_id), project)[0]:
         grouped.setdefault(str(run.question_id), []).append(run)
     out = {}
     for question_id, runs in grouped.items():
@@ -286,6 +313,7 @@ def _cited_hosts(db: Session, run_ids: list[uuid.UUID]) -> set[str]:
 def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
     """Everything observed for one Question, per engine target."""
     question = owned_question(db, question_id, user)
+    project = db.get(Project, question.project_id)
     runs = _native_runs(db, question_id=question.id)
     simulated = list(db.scalars(select(Run.id).where(
         Run.question_id == question.id, Run.mode != "native", Run.status == "completed",
@@ -298,7 +326,8 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
         by_target.setdefault(run.engine_target or "", []).append(run)
 
     out = []
-    for key, rows in by_target.items():
+    for key, every in by_target.items():
+        rows, other_mode = _in_mode(every, project)
         done = [r for r in rows if r.status == "completed"]
         ids = [r.id for r in done]
         queries: dict[str, int] = {}
@@ -325,9 +354,20 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
             "label": target.label if target else key,
             "exposes": target.describe()["exposes"] if target else None,
             "verified_live": target.verified_live if target else False,
+            "can_force_search": target.can_force_search if target else False,
+            "search_forced": bool(project.observe_force_search and target and target.can_force_search),
+            # Runs made under the other search setting: kept, but left out of every figure here.
+            "other_mode_runs": other_mode,
             **_rates(rows),
             # Domains cited by both the simulated baseline and this engine, over domains cited by either.
-            "calibration_overlap": len(live_hosts & simulated_hosts) / len(union) if simulated and ids and union else None,
+            # None when the engine cited nothing: that says it did not search, not that the simulator is off.
+            "calibration_overlap": len(live_hosts & simulated_hosts) / len(union) if simulated and live_hosts else None,
+            "calibration_missing": (
+                None if simulated and live_hosts
+                else "no_simulated_runs" if not simulated
+                else "no_completed_runs" if not ids
+                else "nothing_cited"
+            ),
             "queries": sorted(({"query": q, "runs": n} for q, n in queries.items()), key=lambda r: (-r["runs"], r["query"])),
             "sources": sorted(sources.values(), key=lambda s: (-s["cited_runs"], -s["retrieved_runs"], s["url"]))[:50],
             "run_list": [

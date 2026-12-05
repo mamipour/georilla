@@ -4,15 +4,19 @@ GeoRilla tests whether a change to your content would get you cited by AI search
 before you ship the change. You ask the same customer questions in two "worlds" — the web as it
 is, and the web with your change — and it reports whether your share of the answer moved.
 
-This repository holds phase 1 of the product: the simulated engine, worlds and their rules,
-hand-entered questions, and experiments with a measured result.
+This repository holds the first two phases of the product:
+
+- **Simulate** (phase 1): a simulated engine, worlds and their rules, hand-entered questions,
+  and experiments with a measured result.
+- **Observe** (phase 2): the same questions asked on real AI engines, with what each one
+  searched for, retrieved and cited.
 
 ## Parts
 
 | Part | Where | What it does |
 | --- | --- | --- |
 | API | `backend/app` | FastAPI on Postgres with pgvector |
-| Worker | `backend/app/jobs/worker.py` | Runs queued questions through the model |
+| Worker | `backend/app/jobs/worker.py` | Runs queued questions through the simulated engine or a real one |
 | Web app | `frontend` | React and Vite |
 
 ## First run
@@ -49,6 +53,42 @@ search results you seed by hand in a world's search cache.
    the difference in visibility share with a 95% interval and a verdict.
 5. **Explore**: ask a single question in a world and inspect every search and page it used.
 
+## Observing real engines
+
+Observation asks a question on a real AI engine through that provider's own API and stores the
+response exactly as it arrived. Everything shown is derived from the stored response, so it can
+be recomputed when the parsing improves.
+
+| Engine | Key in `.env` | Status |
+| --- | --- | --- |
+| ChatGPT (OpenAI Responses API with web search) | `OPENAI_API_KEY` | Checked against live answers |
+| Claude (Anthropic Messages API with web search) | `ANTHROPIC_API_KEY` | Built from the documentation; not yet run live |
+| Perplexity (Agent API with web search) | `PERPLEXITY_API_KEY` | Built from the documentation; not yet run live |
+
+1. **Settings → AI engines**: choose the engines, the runs per question (5 by default, because
+   answers vary from run to run) and the project's daily limit of runs. Add competitors below.
+2. **Questions**: "Observe all" asks every question; a question's own page has "Observe now".
+3. The question's page shows, per engine: how often it searched, named you and cited you, your
+   share of the cited text, how often no competitor appeared ("open ground"), the searches it
+   ran, the sources it retrieved and cited, and how far its cited domains match the simulator's.
+
+Things to know:
+
+- **Every run calls a paid API.** The daily limit counts runs, not money. A batch asked for by
+  hand is refused whole if it does not fit; a scheduled batch is cut at the limit.
+- **Engines often do not search.** Asked a how-to question with search left optional, ChatGPT's
+  model answered from memory in our live checks, so there were no searches or sources to study.
+  "Make every observation search the web" in Settings changes that. It shows what the engine
+  finds, but no longer whether it would have searched on its own, so runs made under the two
+  settings are reported separately. OpenAI's API enforces the search; Claude is asked to search
+  and can decline; Perplexity always decides for itself.
+- **The daily schedule is off by default.** When ticked, a running worker queues one batch per
+  project per day.
+- **Claude requests allow a server-side fallback**: if the model declines a request, Anthropic
+  answers with another model, and the stored response records which model served.
+- An API with web search is not the consumer app. Results describe what the provider's API
+  returns, which may differ from what a signed-in person sees.
+
 ## Trying it without keys
 
 Fixture mode replaces the model, the search provider and the embedding model with
@@ -74,7 +114,8 @@ E2E_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/georilla_e2e_
 ```
 
 `npm run e2e` starts the API, a worker and the web app in fixture mode on their own ports and
-drives the phase 1 flow in a browser: questions, a treatment world, an experiment, its verdict.
+drives the flow in a browser: questions, an observation on scripted engines, a treatment world,
+an experiment and its verdict.
 It rebuilds `georilla_e2e_test` every time.
 
 Tests refuse to run against a database whose name does not end in `_test`, and build their

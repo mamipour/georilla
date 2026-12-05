@@ -116,6 +116,7 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
         if run is None or conv is None or project is None:
             return "failed"
         target = targets.get(run.engine_target or "")
+        forced = bool((run.config or {}).get("force_search")) and bool(target and target.can_force_search)
         question = db.scalar(select(Message.content).where(Message.run_id == run.id, Message.role == "user")) \
             or str((run.config or {}).get("question") or "")
         brands = [Brand("brand", project.name, [project.name, *(project.aliases or [])],
@@ -140,7 +141,7 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
     else:
         events.emit("run.started", {"status": "running", "engine_target": target.key})
         try:
-            raw = targets.adapter_for(target).ask(question)
+            raw = targets.adapter_for(target).ask(question, force_search=forced)
             extracted = extract(target.provider, raw)
         except EngineError as exc:
             logger.warning("observation %s: provider failed: %s", run_id, exc)
@@ -155,6 +156,7 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
     status = "failed" if category else extracted.status
     metrics, citations, mentions = measure(extracted, brands)
     metrics["engine_target"] = target.key if target else None
+    metrics["forced_search"] = forced
     by_query: dict[str, list] = {}
     for source in extracted.sources:
         if source.retrieved and source.retrieved_by:

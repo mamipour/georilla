@@ -9,6 +9,7 @@ type Project = {
   observe_k: number;
   schedule_enabled: boolean;
   daily_run_cap: number;
+  observe_force_search: boolean;
   next_observation_at: string | null;
 };
 type Competitor = { id: string; name: string; aliases: string[]; domains: string[] };
@@ -31,6 +32,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
   const [k, setK] = useState(5);
   const [cap, setCap] = useState(200);
   const [schedule, setSchedule] = useState(false);
+  const [forceSearch, setForceSearch] = useState(false);
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
 
@@ -40,6 +42,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
     setK(project.data.observe_k);
     setCap(project.data.daily_run_cap);
     setSchedule(project.data.schedule_enabled);
+    setForceSearch(project.data.observe_force_search);
   }, [project.data]);
 
   const save = useMutation({
@@ -48,6 +51,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
         method: "PATCH",
         body: JSON.stringify({
           engine_targets: [...chosen], observe_k: k, daily_run_cap: cap, schedule_enabled: schedule,
+          observe_force_search: forceSearch,
         }),
       }),
     onSuccess: () => {
@@ -63,6 +67,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
 
   const available = targets.data?.targets ?? [];
   const usable = available.filter((target) => target.configured);
+  const forcible = usable.filter((target) => target.can_force_search);
   const active = chosen.size ? usable.filter((target) => chosen.has(target.key)).length : usable.length;
 
   function toggle(key: string) {
@@ -114,6 +119,20 @@ export function EngineSettings({ projectId }: { projectId: string }) {
           <input id="observe-cap" type="number" min={0} max={5000} className={`${INPUT} w-32`} value={cap} onChange={(e) => setCap(Number(e.target.value))} />
         </label>
       </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={forceSearch} onChange={(e) => setForceSearch(e.target.checked)} />
+        <span>
+          Make every observation search the web
+          <span className="muted block text-xs">
+            Left alone, an engine often answers from memory, and then there are no searches or sources to study.
+            Ticked, each run shows what the engine finds when it does search, but no longer shows whether it would
+            have searched unprompted. Runs made under the two settings are reported separately, never mixed.
+            {forcible.length < usable.length
+              ? ` Applies to ${forcible.map((target) => target.engine).join(" and ") || "no engine with a key"}; the others always decide for themselves.`
+              : ""}
+          </span>
+        </span>
+      </label>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={schedule} onChange={(e) => setSchedule(e.target.checked)} />
         <span>

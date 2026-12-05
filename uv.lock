@@ -401,7 +401,7 @@ dev = [
 requires-dist = [
     { name = "alembic", marker = "extra == 'backend'", specifier = ">=1.14" },
     { name = "anthropic", specifier = ">=2.0" },
-    { name = "fastapi", marker = "extra == 'backend'", specifier = ">=0.115" },
+    { name = "fastapi", marker = "extra == 'backend'", specifier = ">=0.121" },
     { name = "httpx", marker = "extra == 'backend'", specifier = ">=0.28" },
     { name = "openai", specifier = ">=1.30" },
     { name = "pgvector", marker = "extra == 'backend'", specifier = ">=0.3" },

@@ -25,6 +25,7 @@ def _out(p: Project) -> ProjectOut:
         extra_domains=list(p.extra_domains or []),
         engine_targets=list(p.engine_targets or []), observe_k=p.observe_k,
         schedule_enabled=p.schedule_enabled, daily_run_cap=p.daily_run_cap,
+        observe_force_search=p.observe_force_search,
         next_observation_at=p.next_observation_at,
         archived_at=p.archived_at, created_at=p.created_at,
     )
@@ -89,6 +90,8 @@ def update_project(project_id: uuid.UUID, body: ProjectPatch, user: AuthedUser, 
         if not 0 <= body.daily_run_cap <= 5000:
             raise HTTPException(422, "daily_run_cap_out_of_range")
         project.daily_run_cap = body.daily_run_cap
+    if body.observe_force_search is not None:
+        project.observe_force_search = body.observe_force_search
     if body.schedule_enabled is not None:
         project.schedule_enabled = body.schedule_enabled
         if not body.schedule_enabled:

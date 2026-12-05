@@ -20,6 +20,7 @@ export type EngineTarget = {
   model: string;
   configured: boolean;
   verified_live: boolean;
+  can_force_search: false | "required" | "asked";
   exposes: Exposes;
 };
 
@@ -48,7 +49,11 @@ export type TargetObservations = Rates & {
   label: string;
   exposes: Exposes | null;
   verified_live: boolean;
+  can_force_search: false | "required" | "asked";
+  search_forced: boolean;
+  other_mode_runs: number;
   calibration_overlap: number | null;
+  calibration_missing: "no_simulated_runs" | "no_completed_runs" | "nothing_cited" | null;
   queries: { query: string; runs: number }[];
   sources: ObservedSource[];
   run_list: ObservedRun[];

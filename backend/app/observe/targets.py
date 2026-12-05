@@ -21,7 +21,7 @@ from backend.app.config import settings
 
 
 class Adapter(Protocol):
-    def ask(self, question: str) -> dict[str, Any]: ...
+    def ask(self, question: str, *, force_search: bool = False) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -39,11 +39,15 @@ class Target:
     exposes_query_to_source: bool | str = True
     exposes_citation_positions: bool | str = True
     verified_live: bool = False
+    # Whether the adapter can make the engine search: "required" (the API enforces it),
+    # "asked" (an instruction the model may ignore), or False.
+    can_force_search: bool | str = False
 
     def describe(self) -> dict:
         return {
             "key": self.key, "engine": self.engine, "provider": self.provider, "label": self.label,
             "model": self.model(), "configured": configured(self), "verified_live": self.verified_live,
+            "can_force_search": self.can_force_search,
             "exposes": {
                 "queries": self.exposes_queries, "retrieved_sources": self.exposes_retrieved,
                 "query_to_source": self.exposes_query_to_source,
@@ -76,11 +80,11 @@ class OpenAIObserver:
     """ChatGPT's model with OpenAI's own web search tool, through the Responses API.
 
     With search left to the model, it often answers from memory and searches
-    nothing; that is recorded as it happens. OBSERVE_FORCE_SEARCH makes every
-    observation search.
+    nothing; that is recorded as it happens. With `force_search` the API is
+    told a search is required.
     """
 
-    def ask(self, question: str) -> dict[str, Any]:
+    def ask(self, question: str, *, force_search: bool = False) -> dict[str, Any]:
         import openai
 
         from backend.app.adapters.engine import _translate
@@ -90,7 +94,7 @@ class OpenAIObserver:
             model=settings.observe_openai_model, input=question,
             tools=[{"type": "web_search"}], include=["web_search_call.action.sources"],
         )
-        if settings.observe_force_search:
+        if force_search:
             kwargs["tool_choice"] = "required"
         response = _retrying(
             lambda: client.responses.create(**kwargs),
@@ -114,7 +118,7 @@ class AnthropicObserver:
     which model served.
     """
 
-    def ask(self, question: str) -> dict[str, Any]:
+    def ask(self, question: str, *, force_search: bool = False) -> dict[str, Any]:
         import anthropic
 
         key = settings.anthropic_api_key.strip()
@@ -123,7 +127,7 @@ class AnthropicObserver:
             "type": "web_search_20260318", "name": "web_search",
             "max_uses": settings.observe_max_searches, "allowed_callers": ["direct"],
         }]
-        if settings.observe_force_search:
+        if force_search:
             system = "Search the web before answering, and cite the sources you use."
         else:
             system = anthropic.NOT_GIVEN
@@ -179,7 +183,7 @@ def _anthropic_configured() -> bool:
 class PerplexityObserver:
     """Perplexity through its Agent API with its web search tool."""
 
-    def ask(self, question: str) -> dict[str, Any]:
+    def ask(self, question: str, *, force_search: bool = False) -> dict[str, Any]:
         import httpx
 
         body: dict[str, Any] = {
@@ -225,13 +229,13 @@ TARGETS: dict[str, Target] = {
             label="ChatGPT (OpenAI API with web search)",
             model=lambda: settings.observe_openai_model,
             configured=lambda: bool(settings.openai_api_key.strip()),
-            adapter=OpenAIObserver, verified_live=True,
+            adapter=OpenAIObserver, verified_live=True, can_force_search="required",
         ),
         Target(
             key="claude:anthropic-api", engine="Claude", provider="anthropic-api",
             label="Claude (Anthropic API with web search)",
             model=lambda: settings.observe_claude_model,
-            configured=_anthropic_configured, adapter=AnthropicObserver,
+            configured=_anthropic_configured, adapter=AnthropicObserver, can_force_search="asked",
         ),
         Target(
             key="perplexity:perplexity-api", engine="Perplexity", provider="perplexity-api",

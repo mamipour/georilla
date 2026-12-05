@@ -55,6 +55,7 @@ class ProjectPatch(BaseModel):
     observe_k: int | None = None                # runs per question, per target, per batch
     schedule_enabled: bool | None = None        # the daily observation batch
     daily_run_cap: int | None = None            # observation runs the project may queue per day
+    observe_force_search: bool | None = None    # make every observation search the web
     archived: bool | None = None    # false restores an archived project
 
 class ProjectOut(BaseModel):
@@ -68,6 +69,7 @@ class ProjectOut(BaseModel):
     observe_k: int = 5
     schedule_enabled: bool = False
     daily_run_cap: int = 200
+    observe_force_search: bool = False
     next_observation_at: datetime | None = None
     archived_at: datetime | None
     created_at: datetime

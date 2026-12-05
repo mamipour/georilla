@@ -97,6 +97,17 @@ function TargetSection({ target, projectId, simulatedRuns }: { target: TargetObs
         </p>
       ) : null}
 
+      <p className="muted text-xs">
+        {target.search_forced
+          ? target.can_force_search === "asked"
+            ? "Search: asked for in every run (the engine can still decline). These figures show what it finds, not whether it would search unprompted."
+            : "Search: required in every run. These figures show what it finds, not whether it would search unprompted."
+          : "Search: left to the engine, as when a person asks."}
+        {target.other_mode_runs
+          ? ` ${target.other_mode_runs} earlier run${target.other_mode_runs === 1 ? "" : "s"} made with the other search setting ${target.other_mode_runs === 1 ? "is" : "are"} kept but not counted here.`
+          : ""}
+      </p>
+
       {runs === 0 ? (
         <p className="muted text-sm">
           {collecting ? "First answers usually arrive within a minute." : "No run has completed yet, so there is nothing to report."}
@@ -130,7 +141,11 @@ function TargetSection({ target, projectId, simulatedRuns }: { target: TargetObs
               <dt>Match with simulator</dt>
               <dd>{target.calibration_overlap === null ? "–" : percent(target.calibration_overlap)}</dd>
               <dd className="stat-note">
-                {simulatedRuns === 0 ? "No simulated run of this question yet" : "Cited domains shared with the simulated baseline"}
+                {target.calibration_missing === "nothing_cited"
+                  ? "No figure: the engine cited no source in these runs"
+                  : target.calibration_missing === "no_simulated_runs" || simulatedRuns === 0
+                    ? "No simulated run of this question yet"
+                    : "Cited domains shared with the simulated baseline"}
               </dd>
             </div>
           </dl>

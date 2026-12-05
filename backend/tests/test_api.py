@@ -169,3 +169,18 @@ def test_a_write_is_committed_before_its_response_is_sent(client):
         response = http.post("/api/v1/projects", json={"name": "Acme", "website_url": "acme.com"})
     assert response.status_code == 201, response.text
     assert seen == [1]
+
+
+def test_the_event_stream_replays_a_finished_run_and_ends(client, monkeypatch):
+    install(monkeypatch, ScriptedEngine(lambda messages: Turn(text="Done.")), None)
+    ws = Workspace(client)
+    run_id = ws.ask(ws.conversation(), "q")
+    assert drain() == ["completed"]
+    with client.stream("GET", f"/api/v1/runs/{run_id}/events") as response:
+        assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
+        body = "".join(response.iter_text())
+    assert "event: run.started" in body and body.rstrip().endswith('event: done\ndata: {"data":{}}')
+    resumed = client.get(f"/api/v1/runs/{run_id}/events", headers={"Last-Event-ID": "9999"})
+    assert resumed.text.strip() == 'event: done\ndata: {"data":{}}'
+    assert client.get(f"/api/v1/runs/{run_id}/events?after=-1").status_code == 400
+    assert client.get(f"/api/v1/runs/{uuid.uuid4()}/events").status_code == 404

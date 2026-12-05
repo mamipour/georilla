@@ -149,6 +149,8 @@ class Project(Base):
     next_observation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Observation runs this project may queue per day; scheduled batches stop at it.
     daily_run_cap: Mapped[int] = mapped_column(Integer, default=200, server_default=text("200"))
+    # Make every observation search the web, where the engine's API allows it.
+    observe_force_search: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

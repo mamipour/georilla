@@ -224,12 +224,8 @@ async def stream_events(
     reaches a terminal status.
     """
     owned_run(db, run_id, user)     # fast auth check before opening the stream
-    # The request-scoped session is only torn down after the StreamingResponse
-    # finishes. Release it now so we don't sit "idle in transaction" (holding
-    # row/table locks) for the whole life of the stream; generate() opens its
-    # own short-lived sessions per poll.
-    db.commit()
-    db.close()
+    # The stream outlives this function and its session; generate() opens its
+    # own short-lived session for each poll.
     # Browsers send Last-Event-ID automatically on EventSource reconnect; it wins over ?after.
     raw_cursor = last_event_id if last_event_id not in (None, "") else after
     try:

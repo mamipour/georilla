@@ -27,10 +27,11 @@ ALL = [CHATGPT, "claude:anthropic-api", "perplexity:perplexity-api"]
 
 class Canned:
     def __init__(self, body=None, error=None):
-        self.body, self.error, self.questions = body, error, []
+        self.body, self.error, self.questions, self.forced = body, error, [], []
 
-    def ask(self, question):
+    def ask(self, question, *, force_search=False):
         self.questions.append(question)
+        self.forced.append(force_search)
         if self.error:
             raise self.error
         return self.body
@@ -232,3 +233,75 @@ def test_mentions_are_ranked_by_where_each_brand_first_appears():
     ]
     ranked = rank_mentions("Many teams pick Rival first. Acme CRM is a newer option; rivalry aside, both work.", brands)
     assert [(b.name, position) for b, position in ranked] == [("Rival", 1), ("Acme", 2)]
+
+
+def test_forced_and_free_observations_are_never_pooled(client, db, monkeypatch):
+    ws = Workspace(client, name="King Arthur Baking", website="kingarthurbaking.com")
+    free, searched = Canned(recorded("openai_no_search.json")), Canned(recorded("openai_searched.json"))
+    holder = {"adapter": free}
+    monkeypatch.setattr(targets, "override", lambda key: holder["adapter"] if key == CHATGPT else None)
+    qid = question(ws)
+
+    # Left alone, the engine answers from memory.
+    assert ws.post(f"/questions/{qid}/observe", {"targets": [CHATGPT], "k": 2}).status_code == 202
+    assert drain() == ["completed"] * 2 and free.forced == [False, False]
+    before = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert before["search_forced"] is False and before["runs"] == 2 and before["searched_rate"] == 0.0
+    assert before["other_mode_runs"] == 0
+
+    # The project now makes every observation search; the adapter is told so.
+    patched = client.patch(f"/api/v1/projects/{ws.project_id}", json={"observe_force_search": True})
+    assert patched.status_code == 200 and patched.json()["observe_force_search"] is True
+    holder["adapter"] = searched
+    assert ws.post(f"/questions/{qid}/observe", {"targets": [CHATGPT], "k": 1}).status_code == 202
+    assert drain() == ["completed"] and searched.forced == [True]
+    run = db.scalar(select(Run).where(Run.mode == "native").order_by(Run.created_at.desc()))
+    assert run.metrics["forced_search"] is True and run.config["force_search"] is True
+
+    # Figures cover the forced run only; the two free runs are counted, not mixed in.
+    after = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert after["search_forced"] is True and after["runs"] == 1 and after["other_mode_runs"] == 2
+    assert after["searched_rate"] == 1.0 and after["citation_rate"] == 1.0
+    stats = client.get(f"/api/v1/projects/{ws.project_id}/question-stats").json()["stats"][qid]
+    assert stats["runs"] == 1 and stats["citation_rate"] == 1.0
+
+    # Switching back shows the free runs again.
+    client.patch(f"/api/v1/projects/{ws.project_id}", json={"observe_force_search": False})
+    back = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert back["runs"] == 2 and back["other_mode_runs"] == 1 and back["searched_rate"] == 0.0
+
+
+def test_an_engine_that_cannot_be_forced_is_never_recorded_as_forced(client, db, monkeypatch):
+    ws = Workspace(client)
+    client.patch(f"/api/v1/projects/{ws.project_id}", json={"observe_force_search": True})
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    qid = question(ws, "best crm for startups")
+    assert ws.post(f"/questions/{qid}/observe", {"targets": ["perplexity:perplexity-api"], "k": 1}).status_code == 202
+    assert drain() == ["completed"]
+    run = db.scalar(select(Run).where(Run.mode == "native"))
+    assert run.metrics["forced_search"] is False and run.config["force_search"] is False
+    row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert row["can_force_search"] is False and row["search_forced"] is False and row["runs"] == 1
+
+
+def test_no_match_figure_when_the_engine_cited_nothing(client, monkeypatch):
+    ws = Workspace(client, name="King Arthur Baking", website="kingarthurbaking.com")
+    monkeypatch.setattr(targets, "override", lambda key: Canned(recorded("openai_no_search.json")) if key == CHATGPT else None)
+    qid = question(ws)
+    ws.post(f"/questions/{qid}/observe", {"targets": [CHATGPT], "k": 1})
+    assert drain() == ["completed"]
+    row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert row["calibration_overlap"] is None and row["calibration_missing"] == "no_simulated_runs"
+
+    # With a simulated baseline on record, the missing figure is explained by the engine citing nothing.
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    experiment = ws.post(f"/projects/{ws.project_id}/experiments", {
+        "name": "baseline", "baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id,
+        "question_ids": [qid], "n": 1, "model": MODEL,
+    }).json()["id"]
+    ws.post(f"/experiments/{experiment}/start")
+    drain()
+    detail = client.get(f"/api/v1/questions/{qid}/observations").json()
+    assert detail["simulated_runs"] == 1
+    assert detail["targets"][0]["calibration_overlap"] is None
+    assert detail["targets"][0]["calibration_missing"] == "nothing_cited"

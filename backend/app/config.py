@@ -36,8 +36,6 @@ class Settings(BaseSettings):
     observe_openai_model: str = "chat-latest"
     observe_claude_model: str = "claude-opus-5-5"
     observe_perplexity_effort: str = "low"      # a Perplexity Agent API preset
-    # False records what the engine does when left alone, which is often no search at all.
-    observe_force_search: bool = False
     observe_max_searches: int = 5
     observe_default_k: int = 5                  # runs per question, per engine target, per batch
     # Runs a project may queue per day. A count, not a currency amount, because
