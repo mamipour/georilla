@@ -23,7 +23,7 @@ from backend.app.schemas import (
     RunOut,
     RunReviewOut,
 )
-from backend.app.services import checks
+from backend.app.services import checks, experiments
 from backend.app.services import conversations as svc
 from backend.app.services import trace as trace_svc
 from backend.app.services.ownership import owned_run
@@ -315,7 +315,13 @@ def get_review(run_id: uuid.UUID, user: CurrentUser, db: DB) -> RunReviewOut:
 @router.post("/runs/{run_id}/cancel", status_code=202)
 def cancel_run(run_id: uuid.UUID, user: AuthedUser, db: DB) -> dict:
     """Signal the runner to stop. Sets status to 'cancelled'."""
-    return svc.cancel_run(db, user, run_id)
+    experiment_id = owned_run(db, run_id, user).experiment_id
+    result = svc.cancel_run(db, user, run_id)
+    if experiment_id is not None:
+        # A queued run has no worker to report it, so tell the Experiment here.
+        db.commit()
+        experiments.on_run_settled(experiment_id)
+    return result
 
 
 # ── WorldEffects (read-only) ──────────────────────────────────────────────────

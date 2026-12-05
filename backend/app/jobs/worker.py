@@ -8,20 +8,22 @@ The worker uses ``SELECT ... FOR UPDATE SKIP LOCKED``, so several worker
 processes can run against the same database without double-processing a run.
 An Experiment queues many runs; start more workers to run them side by side.
 
-A worker writes a heartbeat while it runs. If a worker dies, its run stops
-beating and any worker marks it interrupted after ``RUN_STALE_SECONDS``, so the
-conversation is not blocked for ever.
+A worker beats on a timer for as long as it holds a run, including while the
+model is silent. If a worker dies, its run stops beating and any worker marks
+it interrupted after ``RUN_STALE_SECONDS``, so the conversation is not blocked
+for ever.
 """
 
 from __future__ import annotations
 
 import logging
 import signal
+import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from backend.app.adapters.runner import execute
 from backend.app.config import settings
@@ -31,6 +33,41 @@ from backend.app.models import Run, RunEvent
 logger = logging.getLogger(__name__)
 
 RECLAIM_EVERY_SECONDS = 30.0
+HEARTBEAT_SECONDS = 15.0
+
+
+class Heartbeat:
+    """Keeps a run's heartbeat fresh from a background thread while it executes.
+
+    The runner also beats when it writes events, but a model can stay silent for
+    longer than the stale limit (a slow first token, a retry after a timeout),
+    and another worker must not take that silence for a dead worker.
+    """
+
+    def __init__(self, run_id: uuid.UUID) -> None:
+        self.run_id = run_id
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._beat, name=f"heartbeat-{run_id}", daemon=True)
+
+    def __enter__(self) -> Heartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def _beat(self) -> None:
+        while not self._stop.wait(HEARTBEAT_SECONDS):
+            try:
+                with session_scope() as db:
+                    db.execute(
+                        update(Run)
+                        .where(Run.id == self.run_id, Run.status == "running")
+                        .values(heartbeat_at=datetime.now(UTC))
+                    )
+            except Exception:  # a failed beat must never take the run down
+                logger.warning("heartbeat failed for run %s", self.run_id, exc_info=True)
 
 
 def _claim_one() -> uuid.UUID | None:
@@ -95,7 +132,8 @@ def process_one() -> str | None:
     if run_id is None:
         return None
     logger.info("processing run %s", run_id)
-    status = execute(run_id, should_cancel=lambda: _should_cancel(run_id))
+    with Heartbeat(run_id):
+        status = execute(run_id, should_cancel=lambda: _should_cancel(run_id))
     logger.info("run %s → %s", run_id, status)
     return status
 

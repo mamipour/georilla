@@ -265,11 +265,17 @@ def test_same_world_check_counts_false_alarms(client, db, monkeypatch):
     install(monkeypatch, ScriptedEngine(research), FakeSearch())
     ids = [ws.post(f"/projects/{ws.project_id}/questions", {"text": q}).json()["id"] for q in QUESTIONS]
     body = {"baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id, "question_ids": ids, "model": MODEL}
-    experiment_id = ws.post(f"/projects/{ws.project_id}/experiments", {**body, "name": "noise", "n": 5}).json()["id"]
+    experiment_id = ws.post(f"/projects/{ws.project_id}/experiments", {**body, "name": "noise", "n": 10}).json()["id"]
     ws.post(f"/experiments/{experiment_id}/start")
     drain()
     found = same_world_check(db, uuid.UUID(experiment_id))
-    assert found["passed"] and found["false_alarms"] == 0 and found["runs_per_question"] == 10
+    assert found["passed"] and found["false_alarms"] == 0 and found["runs_per_question"] == 20
+    try:
+        same_world_check(db, uuid.UUID(experiment_id), min_pool=40)
+    except CalibrationError as error:
+        assert "fewer than 40" in str(error)
+    else:
+        raise AssertionError("expected CalibrationError")
 
     different, *_ = build(ws, n=1)
     for bad in (uuid.UUID(different), uuid.uuid4()):
@@ -278,3 +284,37 @@ def test_same_world_check_counts_false_alarms(client, db, monkeypatch):
         except CalibrationError:
             continue
         raise AssertionError("expected CalibrationError")
+
+
+def test_cancelling_the_last_queued_run_finishes_the_experiment(client, db, monkeypatch):
+    ws = Workspace(client)
+    install(monkeypatch, ScriptedEngine(research), FakeSearch())
+    experiment_id, *_ = build(ws, n=1, questions=QUESTIONS[:1])
+    ws.post(f"/experiments/{experiment_id}/start")
+    assert worker.process_one() == "completed"
+    queued = db.scalar(select(Run).where(Run.experiment_id == uuid.UUID(experiment_id), Run.status == "queued"))
+    assert ws.post(f"/runs/{queued.id}/cancel").status_code == 202
+    assert client.get(f"/api/v1/experiments/{experiment_id}").json()["status"] == "finished"
+
+
+def test_the_worker_keeps_beating_while_the_model_is_silent(client, db, monkeypatch):
+    import time
+
+    ws = Workspace(client)
+    seen = {}
+
+    def slow(messages):
+        run = db.scalar(select(Run).where(Run.status == "running"))
+        run.heartbeat_at = datetime.now(UTC) - timedelta(seconds=600)     # looks dead
+        db.commit()
+        time.sleep(0.4)                                                    # the model says nothing
+        db.refresh(run)
+        seen["age"] = (datetime.now(UTC) - run.heartbeat_at).total_seconds()
+        seen["reclaimed"] = worker.reclaim_stale()
+        return Turn(text="Finally.")
+
+    install(monkeypatch, ScriptedEngine(slow), None)
+    monkeypatch.setattr(worker, "HEARTBEAT_SECONDS", 0.05)
+    ws.ask(ws.conversation(), "q")
+    assert drain() == ["completed"]
+    assert seen["age"] < 5 and seen["reclaimed"] == 0
