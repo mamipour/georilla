@@ -365,6 +365,18 @@ class QuestionIn(BaseModel):
 class QuestionPatch(BaseModel):
     text: str | None = None
     tags: list[str] | None = None
+    need_id: uuid.UUID | None = None    # sent as null to say the Question expresses no Need
+
+class NeedIn(BaseModel):
+    text: str
+    offering_id: uuid.UUID
+
+class PathwayPatch(BaseModel):
+    status: Literal["open", "dismissed"]
+
+class PathwaySimulateIn(BaseModel):
+    # Test a different gap than the one the evidence names; empty keeps the Pathway's own.
+    intervention: Literal["no_page", "not_retrieved", "retrieved_not_cited"] | None = None
 
 class QuestionRef(BaseModel):
     id: uuid.UUID
@@ -426,6 +438,7 @@ class ExperimentIn(BaseModel):
     treatment_world_id: uuid.UUID
     question_ids: list[uuid.UUID]
     target_pages: list[str] = []
+    pathway_id: uuid.UUID | None = None     # the Pathway this Experiment tests, if it came from one
     n: int = 5
     model: str
     effort: str = "default"
@@ -455,6 +468,7 @@ class ExperimentOut(BaseModel):
     treatment_world_id: uuid.UUID
     question_ids: list[uuid.UUID]
     target_pages: list[str]
+    pathway_id: uuid.UUID | None = None
     n: int
     model: str
     effort: str

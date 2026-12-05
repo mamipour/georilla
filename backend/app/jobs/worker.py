@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 RECLAIM_EVERY_SECONDS = 30.0
 SCHEDULE_EVERY_SECONDS = 60.0
+BRIDGE_EVERY_SECONDS = 60.0     # how often an idle worker looks for a graph to rebuild
 COUNT_EVERY_SECONDS = 300.0      # how often run counts are written to the log
 HEARTBEAT_SECONDS = 15.0
 
@@ -159,6 +160,7 @@ def serve() -> None:
 
     reclaimed_at = 0.0
     scheduled_at = 0.0
+    bridged_at = 0.0
     counted_at = time.monotonic()
     while not stop:
         try:
@@ -195,6 +197,12 @@ def serve() -> None:
                 from backend.app.discover import jobs as discover_jobs
 
                 result = discover_jobs.process_one()
+                if result is None and time.monotonic() - bridged_at >= BRIDGE_EVERY_SECONDS:
+                    # Nothing at all is waiting: bring one project's Pathways up to date.
+                    bridged_at = time.monotonic()
+                    from backend.app.bridge import graph
+
+                    graph.rebuild_stale(limit=1)
         except Exception:
             logger.exception("unexpected worker error")
             result = "error"

@@ -26,7 +26,7 @@ from backend.app.discover.similar import (
     normalise,
     ordered_times,
 )
-from backend.app.models import Job, Need, Offering, Project, Question
+from backend.app.models import Job, Need, NeedOffering, Offering, Project, Question
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +198,7 @@ def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tup
                 counts["duplicates"] += 1
                 return
             row = Question(project_id=project_id, text=text, origin=origin, status="candidate", need_id=need_id,
-                           embedding=vector, directness=rule.directness(text, brand, terms), created_at=next(times))
+                           need_basis="generated" if need_id else None, embedding=vector, directness=rule.directness(text, brand, terms), created_at=next(times))
             db.add(row)
             db.flush()
             index.add(row)
@@ -222,6 +222,11 @@ def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tup
                     db.flush()
                     needs.add(need.text, need)
                     counts["needs_created"] += 1
+                # A need two Offerings lead to is one row, linked to both.
+                if db.scalar(select(NeedOffering.id).where(NeedOffering.need_id == need.id,
+                                                           NeedOffering.offering_id == offering["id"])) is None:
+                    db.add(NeedOffering(need_id=need.id, offering_id=offering["id"], origin="generated"))
+                    db.flush()
                 for text in row["questions"]:
                     propose(text, "generated", need.id)
     return {

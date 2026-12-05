@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.app import logs
 from backend.app.api import (
     auth,
+    bridge,
     capabilities,
     conversations,
     discover,
@@ -130,5 +131,6 @@ app.include_router(conversations.router, prefix=PREFIX)
 app.include_router(experiments.router, prefix=PREFIX)
 app.include_router(observe.router, prefix=PREFIX)
 app.include_router(discover.router, prefix=PREFIX)
+app.include_router(bridge.router, prefix=PREFIX)
 app.include_router(capabilities.router, prefix=PREFIX)
 app.include_router(health.router, prefix=PREFIX)

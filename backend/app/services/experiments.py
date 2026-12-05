@@ -189,6 +189,12 @@ def _validate(db: Session, user, project_id: uuid.UUID, fields: dict) -> dict:
         raise HTTPException(422, "effort_not_allowed")
     if len(question_ids) * len(CONDITIONS) * n > settings.experiment_max_runs:
         raise HTTPException(422, "too_many_runs")
+    if fields.get("pathway_id") is not None:
+        from backend.app.models import Pathway
+
+        pathway = db.get(Pathway, fields["pathway_id"])
+        if pathway is None or pathway.project_id != project_id:
+            raise HTTPException(422, "pathway_not_in_project")
     return {
         **fields, "name": name[:200], "question_ids": [str(q) for q in question_ids], "n": n,
         "target_pages": [str(u).strip() for u in fields.get("target_pages", []) if str(u).strip()],
@@ -211,7 +217,7 @@ def update_experiment(db: Session, user, experiment_id: uuid.UUID, patch: dict) 
         "name": row.name, "hypothesis": row.hypothesis, "baseline_world_id": row.baseline_world_id,
         "treatment_world_id": row.treatment_world_id,
         "question_ids": [uuid.UUID(q) for q in row.question_ids], "target_pages": row.target_pages,
-        "n": row.n, "model": row.model, "effort": row.effort,
+        "n": row.n, "model": row.model, "effort": row.effort, "pathway_id": row.pathway_id,
     }
     current.update({k: v for k, v in patch.items() if v is not None})
     for key, value in _validate(db, user, row.project_id, current).items():

@@ -151,6 +151,9 @@ class Project(Base):
     daily_run_cap: Mapped[int] = mapped_column(Integer, default=200, server_default=text("200"))
     # Make every observation search the web, where the engine's API allows it.
     observe_force_search: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Bridge: when the graph was last built, and a digest of what it was built from.
+    bridge_built_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bridge_fingerprint: Mapped[str | None] = mapped_column(String(64))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -624,8 +627,11 @@ class Question(Base):
     # "candidate" | "accepted" | "rejected"
     status: Mapped[str] = mapped_column(String(20), default="accepted")
     tags: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
-    # The customer need it expresses, for generated Questions.
+    # The customer need it expresses, and how it came to it: "generated" (written for the
+    # need) or "assigned" (by a person). A mined Question with no need of its own takes its
+    # parent's when the graph is built.
     need_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("needs.id"), index=True)
+    need_basis: Mapped[str | None] = mapped_column(String(20))
     # For a mined Question: the Question whose observation first produced the search.
     parent_question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"))
     # "direct" (names the brand) | "adjacent" (names an Offering's category, not the brand) |
@@ -670,6 +676,78 @@ class Need(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class NeedOffering(Base):
+    """An Offering that could answer a Need. Written when a Need is derived from an Offering
+    ("generated") or when a person says so ("manual"). One Need can lead to several Offerings."""
+
+    __tablename__ = "need_offerings"
+    __table_args__ = (UniqueConstraint("need_id", "offering_id", name="uq_need_offering"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    need_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("needs.id"), index=True)
+    offering_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("offerings.id"), index=True)
+    origin: Mapped[str] = mapped_column(String(20), default="generated")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GraphEdge(Base):
+    """One edge of a project's Bridge graph. The whole graph is rebuilt from stored
+    Observations, so a row's id does not outlive a rebuild.
+
+    Nodes are named by kind and key: a need, an offering and a question by id, a query by
+    its normalised text, a source by its normalised URL. Edges between question, query and
+    source carry the engine target, how many Observations showed the edge, and the latest
+    of them. Edges on the need side carry how they came about (`basis`) instead.
+    """
+
+    __tablename__ = "graph_edges"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    # need_offering | need_question | question_query | query_source | answer_source
+    kind: Mapped[str] = mapped_column(String(20))
+    from_kind: Mapped[str] = mapped_column(String(12))
+    from_key: Mapped[str] = mapped_column(Text)
+    to_kind: Mapped[str] = mapped_column(String(12))
+    to_key: Mapped[str] = mapped_column(Text)
+    question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"), index=True)
+    engine_target: Mapped[str | None] = mapped_column(String(60))
+    simulated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    runs: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("runs.id"))
+    similarity: Mapped[float | None] = mapped_column(Float)
+    basis: Mapped[str | None] = mapped_column(String(20))       # generated | manual | assigned | inherited
+    detail: Mapped[dict | None] = mapped_column(JSONB)          # a source's title, snippet and owner class
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Pathway(Base):
+    """A Need the project could answer through an Offering, shown by at least one Question
+    whose live answers do not cite the project on some engine. Kept across rebuilds by
+    (need, offering); `active` is false once the evidence no longer supports it."""
+
+    __tablename__ = "pathways"
+    __table_args__ = (UniqueConstraint("need_id", "offering_id", name="uq_pathway_need_offering"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    need_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("needs.id"), index=True)
+    offering_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("offerings.id"), index=True)
+    gap_type: Mapped[str] = mapped_column(String(24))           # no_page | not_retrieved | retrieved_not_cited
+    relevance: Mapped[float] = mapped_column(Float, default=0.0)
+    openness: Mapped[float | None] = mapped_column(Float)       # empty while the project has no competitors
+    reach: Mapped[int] = mapped_column(Integer, default=0)
+    score: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(20), default="open")     # open | dismissed
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    detail: Mapped[dict] = mapped_column(JSONB, default=dict)
+    world_ids: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Experiment(Base):
     """The same Questions run N times in a baseline and a treatment world."""
 
@@ -687,6 +765,7 @@ class Experiment(Base):
     question_ids: Mapped[list] = mapped_column(JSONB, default=list)
     # Pages the result is narrowed to; empty means every page on the project's domains.
     target_pages: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    pathway_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("pathways.id"), index=True)
     n: Mapped[int] = mapped_column(Integer, default=5)
     model: Mapped[str] = mapped_column(String(80))
     effort: Mapped[str] = mapped_column(String(20), default="default")

@@ -14,6 +14,7 @@ from backend.app.models import (
     Competitor,
     Conversation,
     Experiment,
+    Pathway,
     Project,
     Question,
     Run,
@@ -186,6 +187,8 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
             "open_ground": len(open_ground) if open_ground is not None else None,
             "competitors": competitors,
         },
+        "pathways": db.scalar(select(func.count(Pathway.id)).where(
+            Pathway.project_id == project.id, Pathway.active, Pathway.status == "open")) or 0,
         "experiments": {
             "draft": by_status.get("draft", 0), "running": by_status.get("running", 0),
             "finished": by_status.get("finished", 0) + by_status.get("stopped", 0),

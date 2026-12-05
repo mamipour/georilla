@@ -32,7 +32,7 @@ def _experiment(db, e: Experiment, *, with_result: bool = False) -> ExperimentOu
         id=e.id, project_id=e.project_id, name=e.name, hypothesis=e.hypothesis, status=e.status,
         stop_reason=e.stop_reason, baseline_world_id=e.baseline_world_id,
         treatment_world_id=e.treatment_world_id, question_ids=[uuid.UUID(q) for q in e.question_ids],
-        target_pages=list(e.target_pages or []), n=e.n, model=e.model, effort=e.effort,
+        target_pages=list(e.target_pages or []), pathway_id=e.pathway_id, n=e.n, model=e.model, effort=e.effort,
         verdict=e.verdict, progress=svc.progress(db, e),
         result=svc.current_result(db, e) if with_result else None,
         created_at=e.created_at, started_at=e.started_at, finished_at=e.finished_at,
@@ -54,7 +54,12 @@ def create_question(project_id: uuid.UUID, body: QuestionIn, user: AuthedUser, d
 
 @router.patch("/questions/{question_id}")
 def update_question(question_id: uuid.UUID, body: QuestionPatch, user: AuthedUser, db: DB) -> QuestionOut:
-    return _question(db, svc.update_question(db, user, question_id, body.model_dump(exclude_unset=True)))
+    patch = body.model_dump(exclude_unset=True)
+    if "need_id" in patch:
+        from backend.app.services import bridge
+
+        bridge.assign_need(db, user, question_id, patch.pop("need_id"))
+    return _question(db, svc.update_question(db, user, question_id, patch))
 
 
 @router.delete("/questions/{question_id}")

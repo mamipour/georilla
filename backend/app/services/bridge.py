@@ -1,0 +1,198 @@
+"""Bridge as the API sees it: Pathways, the evidence behind one, Needs, and opening one in Simulate."""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.app.bridge import drafts, graph
+from backend.app.config import settings
+from backend.app.models import (
+    Competitor,
+    Experiment,
+    GraphEdge,
+    Need,
+    NeedOffering,
+    Offering,
+    Pathway,
+    Project,
+    Question,
+)
+from backend.app.services import worlds
+from backend.app.services.observe import _default_world
+from backend.app.services.ownership import owned_project, owned_question
+
+STATUSES = ("open", "dismissed")
+LISTED = 100
+
+
+def owned_pathway(db: Session, pathway_id: uuid.UUID, user) -> Pathway:
+    row = db.get(Pathway, pathway_id)
+    if row is None:
+        raise HTTPException(404, "not_found")
+    owned_project(db, row.project_id, user)
+    return row
+
+
+def _row(pathway: Pathway, need: Need, offering: Offering, experiments: int = 0) -> dict:
+    detail = pathway.detail or {}
+    return {
+        "id": str(pathway.id), "status": pathway.status, "active": pathway.active,
+        "need": {"id": str(need.id), "text": need.text}, "offering": {"id": str(offering.id), "name": offering.name},
+        "gap_type": pathway.gap_type, "relevance": pathway.relevance, "openness": pathway.openness,
+        "reach": pathway.reach, "score": pathway.score,
+        "questions": len(detail.get("questions", [])), "runs": detail.get("runs", 0),
+        "targets": sorted({e["target"] for q in detail.get("questions", []) for e in q["engines"]}),
+        "page_url": detail.get("page_url"), "experiments": experiments, "updated_at": pathway.updated_at,
+    }
+
+
+def overview(db: Session, user, project_id: uuid.UUID) -> dict:
+    project = owned_project(db, project_id, user)
+    rows = db.execute(
+        select(Pathway, Need, Offering).join(Need, Need.id == Pathway.need_id).join(Offering, Offering.id == Pathway.offering_id)
+        .where(Pathway.project_id == project.id, Pathway.active).order_by(Pathway.score.desc(), Pathway.created_at, Pathway.id)
+    ).all()
+    tested = dict(db.execute(
+        select(Experiment.pathway_id, func.count(Experiment.id)).where(Experiment.project_id == project.id, Experiment.pathway_id.is_not(None))
+        .group_by(Experiment.pathway_id)
+    ).all())
+    questions = list(db.scalars(select(Question).where(
+        Question.project_id == project.id, Question.status == "accepted", Question.archived_at.is_(None),
+    ).order_by(Question.created_at, Question.id)))
+    with_need = graph._needs_of_questions(questions)
+    return {
+        "pathways": [_row(p, n, o, tested.get(p.id, 0)) for p, n, o in rows],
+        "built_at": project.bridge_built_at, "stale": graph.is_stale(db, project), "window_days": settings.bridge_window_days,
+        "has_competitors": bool(db.scalar(select(func.count(Competitor.id)).where(
+            Competitor.project_id == project.id, Competitor.archived_at.is_(None)))),
+        "accepted_questions": len(questions),
+        "unassigned_questions": [{"id": str(q.id), "text": q.text} for q in questions if q.id not in with_need][:LISTED],
+        "needs": list_needs(db, user, project_id),
+    }
+
+
+def rebuild(db: Session, user, project_id: uuid.UUID) -> dict:
+    project = owned_project(db, project_id, user)
+    return graph.build(db, project)
+
+
+def get_pathway(db: Session, user, pathway_id: uuid.UUID) -> dict:
+    pathway = owned_pathway(db, pathway_id, user)
+    need, offering = db.get(Need, pathway.need_id), db.get(Offering, pathway.offering_id)
+    question_ids = [uuid.UUID(q["id"]) for q in (pathway.detail or {}).get("questions", [])]
+    uncited = {(q["id"], e["target"]) for q in (pathway.detail or {}).get("questions", []) for e in q["engines"]}
+    edges = []
+    if question_ids:
+        for row in db.scalars(select(GraphEdge).where(
+            GraphEdge.project_id == pathway.project_id, GraphEdge.question_id.in_(question_ids),
+            GraphEdge.kind.in_(("question_query", "query_source", "answer_source")),
+        ).order_by(GraphEdge.kind, GraphEdge.runs.desc(), GraphEdge.to_key)):
+            if (str(row.question_id), row.engine_target) in uncited:
+                edges.append({
+                    "kind": row.kind, "question_id": str(row.question_id), "target": row.engine_target,
+                    "from": row.from_key, "to": row.to_key, "runs": row.runs, "run_id": str(row.run_id) if row.run_id else None,
+                    "simulated": row.simulated, **(row.detail or {}),
+                })
+    experiments = [
+        {"id": str(e.id), "name": e.name, "status": e.status, "verdict": e.verdict}
+        for e in db.scalars(select(Experiment).where(Experiment.pathway_id == pathway.id).order_by(Experiment.created_at.desc()))
+    ]
+    return {
+        **_row(pathway, need, offering, len(experiments)), "detail": pathway.detail or {}, "edges": edges,
+        "offering_summary": offering.summary, "offering_pages": list(offering.page_urls or []),
+        "experiment_list": experiments, "world_ids": list(pathway.world_ids or []),
+    }
+
+
+def set_status(db: Session, user, pathway_id: uuid.UUID, status: str) -> dict:
+    pathway = owned_pathway(db, pathway_id, user)
+    if status not in STATUSES:
+        raise HTTPException(422, "unknown_status")
+    pathway.status = status
+    db.flush()
+    return get_pathway(db, user, pathway_id)
+
+
+def simulate(db: Session, user, pathway_id: uuid.UUID, intervention: str | None) -> dict:
+    """Open a Pathway in Simulate: a copy of the project's default world with the rule that tests its gap."""
+    pathway = owned_pathway(db, pathway_id, user)
+    if not pathway.active:
+        raise HTTPException(409, "pathway_not_current")
+    gap = intervention or pathway.gap_type
+    if gap not in graph.GAPS:
+        raise HTTPException(422, "unknown_gap_type")
+    project = db.get(Project, pathway.project_id)
+    need, offering = db.get(Need, pathway.need_id), db.get(Offering, pathway.offering_id)
+    baseline = _default_world(db, project.id)
+    world = worlds.copy_world(db, user, baseline.id, f"Pathway: {need.text}"[:200])
+    rules = drafts.draft(db, world.id, project, need, offering, pathway.detail or {}, gap)
+    pathway.world_ids = [*(pathway.world_ids or []), str(world.id)]
+    db.flush()
+    questions = (pathway.detail or {}).get("questions", [])
+    return {
+        "pathway_id": str(pathway.id), "gap_type": gap, "world_id": str(world.id), "world_name": world.name,
+        "baseline_world_id": str(baseline.id), "question_ids": [q["id"] for q in questions], "rules": rules,
+        "name": f"{need.text}"[:200],
+    }
+
+
+# ── Needs ─────────────────────────────────────────────────────────────────────
+
+def list_needs(db: Session, user, project_id: uuid.UUID) -> list[dict]:
+    owned_project(db, project_id, user)
+    needs = list(db.scalars(select(Need).where(Need.project_id == project_id, Need.archived_at.is_(None))
+                            .order_by(Need.created_at, Need.id)))
+    links: dict[uuid.UUID, list[dict]] = {}
+    for link, offering in db.execute(
+        select(NeedOffering, Offering).join(Offering, Offering.id == NeedOffering.offering_id).join(Need, Need.id == NeedOffering.need_id)
+        .where(Need.project_id == project_id, Offering.archived_at.is_(None)).order_by(NeedOffering.created_at, NeedOffering.id)
+    ):
+        links.setdefault(link.need_id, []).append({"id": str(offering.id), "name": offering.name, "origin": link.origin})
+    counts = dict(db.execute(
+        select(Question.need_id, func.count(Question.id)).where(
+            Question.project_id == project_id, Question.status == "accepted", Question.archived_at.is_(None), Question.need_id.is_not(None),
+        ).group_by(Question.need_id)
+    ).all())
+    return [{"id": str(n.id), "text": n.text, "origin": n.origin, "offerings": links.get(n.id, []),
+             "questions": counts.get(n.id, 0)} for n in needs]
+
+
+def create_need(db: Session, user, project_id: uuid.UUID, text: str, offering_id: uuid.UUID) -> dict:
+    owned_project(db, project_id, user)
+    text = " ".join(text.split())[:500]
+    if not text:
+        raise HTTPException(422, "need_text_required")
+    offering = db.get(Offering, offering_id)
+    if offering is None or offering.project_id != project_id or offering.archived_at is not None:
+        raise HTTPException(422, "offering_not_in_project")
+    need = db.scalar(select(Need).where(Need.project_id == project_id, Need.archived_at.is_(None), func.lower(Need.text) == text.lower()))
+    if need is None:
+        need = Need(project_id=project_id, offering_id=offering.id, text=text, origin="manual")
+        db.add(need)
+        db.flush()
+    link_offering(db, need.id, offering.id, "manual")
+    return next(row for row in list_needs(db, user, project_id) if row["id"] == str(need.id))
+
+
+def link_offering(db: Session, need_id: uuid.UUID, offering_id: uuid.UUID, origin: str) -> None:
+    """Record that an Offering could answer a Need. Harmless when the link is already there."""
+    if db.scalar(select(NeedOffering.id).where(NeedOffering.need_id == need_id, NeedOffering.offering_id == offering_id)) is None:
+        db.add(NeedOffering(need_id=need_id, offering_id=offering_id, origin=origin))
+        db.flush()
+
+
+def assign_need(db: Session, user, question_id: uuid.UUID, need_id: uuid.UUID | None) -> Question:
+    """A person says which Need a Question expresses, or that it expresses none."""
+    question = owned_question(db, question_id, user)
+    if need_id is None:
+        question.need_id, question.need_basis = None, None
+    else:
+        need = db.get(Need, need_id)
+        if need is None or need.project_id != question.project_id or need.archived_at is not None:
+            raise HTTPException(422, "need_not_in_project")
+        question.need_id, question.need_basis = need.id, "assigned"
+    db.flush()
+    return question
