@@ -14,7 +14,7 @@ from backend.app.models import User
 
 def get_current_user(
     session: Annotated[str | None, Cookie()] = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> User:
     """Resolve session cookie → User. Raises 401 when missing or invalid."""
     if not session:
@@ -49,7 +49,9 @@ def get_authed_user(user: CurrentUser, _csrf: CSRFCheck) -> User:
     return user
 
 
-DB = Annotated[Session, Depends(get_db)]
+# Function scope: the session commits before the response is sent, so a client that
+# refetches straight after a write always reads it. (The default commits after.)
+DB = Annotated[Session, Depends(get_db, scope="function")]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 CSRFCheck = Annotated[None, Depends(check_csrf)]
 AuthedUser = Annotated[User, Depends(get_authed_user)]

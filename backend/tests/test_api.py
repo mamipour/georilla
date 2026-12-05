@@ -137,3 +137,35 @@ def test_startup_refuses_default_secrets_outside_development(monkeypatch):
             continue
         raise AssertionError("expected a refusal")
     Settings(environment="production", secret_key="long-random", session_cookie_secure=True, database_url="postgresql+psycopg://app:s3cret@db/georilla").check()
+
+
+def test_a_write_is_committed_before_its_response_is_sent(client):
+    """A client that refetches the moment a write returns must read that write.
+
+    The app is wrapped so that, as the response starts, a separate connection
+    counts the rows the request created.
+    """
+    from fastapi.testclient import TestClient
+    from sqlalchemy import func, select
+
+    from backend.app.db import SessionLocal
+    from backend.app.main import app
+    from backend.app.models import Project
+
+    seen: list[int] = []
+
+    async def probe(scope, receive, send):
+        async def watched(message):
+            if scope["type"] == "http" and message["type"] == "http.response.start":
+                with SessionLocal() as other:
+                    seen.append(other.scalar(select(func.count()).select_from(Project)))
+            await send(message)
+
+        await app(scope, receive, watched)
+
+    with TestClient(probe) as http:
+        http.cookies.update(client.cookies)
+        http.headers["X-CSRF-Token"] = client.headers["X-CSRF-Token"]
+        response = http.post("/api/v1/projects", json={"name": "Acme", "website_url": "acme.com"})
+    assert response.status_code == 201, response.text
+    assert seen == [1]
