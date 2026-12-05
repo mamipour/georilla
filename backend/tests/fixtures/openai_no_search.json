@@ -1,0 +1,42 @@
+{
+ "id": "resp_01f5cfb5dfdad5d2006b144e62d06887d28aab1b914c84b6cc",
+ "object": "response",
+ "created_at": 1796492898.0,
+ "status": "completed",
+ "model": "chat-latest",
+ "output": [
+  {
+   "id": "msg_01f5cfb5dfdad5d2006b144e637ec087d28c981958257c16d0",
+   "content": [
+    {
+     "annotations": [],
+     "text": "Making a sourdough starter from scratch is surprisingly simple. All you need is flour, water, and a little patience. Wild yeast and beneficial bacteria naturally present in the flour will ferment the mixture, eventually allowing you to bake bread without commercial yeast.\n\nMost starters take **7\u201314 days** to become strong enough for baking, although some take a little longer.\n\n## What you'll need\n\n- Whole wheat or rye flour (recommended for getting fermentation started)\n- Unbleached all-purpose or bread flour\n- Room-temperature drinking water\n- A clean glass jar\n- A kitchen scale\n- A spoon\n- A loose-fitting lid\n\nYou can use all-purpose flour throughout, but whole wheat or rye flour often helps get things started faster.\n\n## Day-by-day instructions\n\n### Day 1: Make your starter\n\nMix together in your jar:\n\n- 50 g whole wheat flour\n- 50 g water\n\nStir until no dry flour remains. It should resemble a thick pancake batter. Scrape down the sides of the jar, cover loosely with a lid, and leave it at room temperature for 24 hours.\n\nAn ideal temperature is around 75\u201380\u00b0F (24\u201327\u00b0C).\n\n### Day 2: First feeding\n\nYou might see a few bubbles, or nothing at all. Both are normal.\n\n- Discard all but 50 g of your starter.\n- Add 50 g flour.\n- Add 50 g water.\n- Mix, cover loosely, and leave for another 24 hours.\n\nThis is known as a **1:1:1 feeding ratio**, meaning equal weights of starter, flour, and water.\n\n### Days 3\u20134: Build fermentation\n\nRepeat the same feeding process every 24 hours.\n\nYou might notice lots of bubbles, dramatic growth, unusual smells, or a sudden decrease in activity. A burst of activity followed by a quiet period is a normal part of developing a starter and doesn't necessarily mean it's ready.\n\nYou can begin switching to unbleached all-purpose or bread flour for feedings.\n\n### Days 5\u20137: Develop strength\n\nContinue feeding daily. If your starter begins rising and falling within 12 hours, increase feedings to twice a day, approximately 12 hours apart.\n\nPlace a rubber band around your jar at the starter's level immediately after feeding so you can easily track its growth.\n\n### Days 8\u201314: Get ready to bake\n\nContinue feeding until your starter reliably doubles in size within 4\u20138 hours after feeding.\n\nDon't worry if it takes longer than two weeks. Temperature, flour, and other environmental factors can affect how quickly it develops.\n\n## How to know when your starter is ready\n\nYour starter is ready to bake with when it consistently:\n\n- Doubles or triples in size within 4\u20138 hours of feeding.\n- Has plenty of bubbles throughout.\n- Smells pleasantly yeasty, tangy, or mildly fruity.\n- Has a light, airy texture.\n- Follows a predictable rise-and-fall cycle for several consecutive feedings.\n\n## Common problems\n\n| Problem | What it means |\n|---|---|\n| No bubbles | Give it more time or find a warmer spot. |\n| Rose dramatically, then stopped | Normal early bacterial activity. |\n| Smells like vinegar or acetone | It's probably hungry and needs feeding. |\n| Gray or brownish liquid on top | Usually a sign that it needs feeding. |\n| Pink or orange discoloration | Throw it away and start over. |\n| Fuzzy mold | Throw it away and start over. |\n| Too watery | Check your measurements; use equal weights, not volumes. |\n\n## Maintaining your starter\n\nOnce your starter is established, you have two options:\n\n**If you bake frequently:** Keep it on the counter and feed it daily or as needed based on its activity.\n\n**If you bake occasionally:** Keep it in the refrigerator and feed it approximately once a week. Before baking, bring it to room temperature and feed it until it's vigorously active again.\n\n## If you don't have a kitchen scale\n\nYou can approximate each feeding with \u00bc cup of water and a scant \u00bd cup of flour, adjusting until you achieve a thick batter consistency. A scale is more reliable, however.\n\nI've chosen a beginner-friendly method using a 1:1:1 feeding ratio and relatively small quantities to minimize flour waste. There are other perfectly valid methods, but this one is straightforward and easy to maintain.\n\n**The biggest secret to sourdough starter is patience and consistency.** Don't give up just because it seems inactive for a few days. Keep feeding it regularly, and judge its readiness by its behavior rather than the calendar.",
+     "type": "output_text",
+     "logprobs": []
+    }
+   ],
+   "role": "assistant",
+   "status": "completed",
+   "type": "message",
+   "phase": null
+  }
+ ],
+ "usage": {
+  "input_tokens": 4520,
+  "input_tokens_details": {
+   "cache_write_tokens": 0,
+   "cached_tokens": 0,
+   "cache_write_tokens_details": {
+    "ttl_12h_tokens": 0,
+    "ttl_30m_tokens": 0
+   }
+  },
+  "output_tokens": 947,
+  "output_tokens_details": {
+   "reasoning_tokens": 0
+  },
+  "total_tokens": 5467
+ },
+ "error": null,
+ "incomplete_details": null
+}

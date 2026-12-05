@@ -86,6 +86,80 @@ class FixtureSearch:
         ]
 
 
+class FixtureObserver:
+    """Canned bodies in each provider's own response shape, so fixture mode
+    exercises the same parsers as a real observation.
+
+    The scripted engine searches with the question, retrieves three example
+    pages, and cites the first two. The project is never cited or named: live
+    observation of an unknown brand usually looks like that.
+    """
+
+    def __init__(self, provider: str) -> None:
+        self.provider = provider
+
+    def ask(self, question: str) -> dict:
+        rows = FixtureSearch().search(question)
+        first, second = rows[0], rows[1]
+        if self.provider == "openai-api":
+            lead = f"{first['title']} covers this well. "
+            link_a = f"([reviews.example.org]({first['url']}?utm_source=openai))"
+            middle = f" {second['title']} explains how to choose. "
+            link_b = f"([guide.example.net]({second['url']}?utm_source=openai))"
+            text = lead + link_a + middle + link_b
+            a0, b0 = len(lead), len(lead + link_a + middle)
+            return {
+                "id": "resp_fixture", "object": "response", "status": "completed", "model": "fixture-chatgpt",
+                "output": [
+                    {"type": "web_search_call", "id": "ws_fixture", "status": "completed",
+                     "action": {"type": "search", "query": question, "queries": [question],
+                                "sources": [{"type": "url", "url": r["url"]} for r in rows]}},
+                    {"type": "message", "role": "assistant", "status": "completed", "content": [{
+                        "type": "output_text", "text": text, "annotations": [
+                            {"type": "url_citation", "url": first["url"] + "?utm_source=openai", "title": first["title"],
+                             "start_index": a0, "end_index": a0 + len(link_a)},
+                            {"type": "url_citation", "url": second["url"] + "?utm_source=openai", "title": second["title"],
+                             "start_index": b0, "end_index": b0 + len(link_b)},
+                        ]}]},
+                ],
+                "usage": {"input_tokens": 4000, "output_tokens": 120, "total_tokens": 4120},
+            }
+        if self.provider == "anthropic-api":
+            return {"messages": [{
+                "id": "msg_fixture", "type": "message", "role": "assistant", "model": "fixture-claude",
+                "stop_reason": "end_turn",
+                "content": [
+                    {"type": "server_tool_use", "id": "srvtoolu_fixture", "name": "web_search", "input": {"query": question}},
+                    {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_fixture", "content": [
+                        {"type": "web_search_result", "url": r["url"], "title": r["title"], "page_age": None} for r in rows]},
+                    {"type": "text", "text": f"{first['title']} covers this well",
+                     "citations": [{"type": "web_search_result_location", "url": first["url"], "title": first["title"], "cited_text": first["snippet"]}]},
+                    {"type": "text", "text": ". "},
+                    {"type": "text", "text": f"{second['title']} explains how to choose",
+                     "citations": [{"type": "web_search_result_location", "url": second["url"], "title": second["title"], "cited_text": second["snippet"]}]},
+                    {"type": "text", "text": "."},
+                ],
+                "usage": {"input_tokens": 6000, "output_tokens": 150, "server_tool_use": {"web_search_requests": 1}},
+            }]}
+        text = f"{first['title']} covers this well.[1] {second['title']} explains how to choose.[2]"
+        a0, b0 = text.index("[1]"), text.index("[2]")
+        return {
+            "id": "resp_fixture", "object": "response", "status": "completed", "model": "fixture-perplexity",
+            "output": [
+                {"type": "search_results", "queries": [question],
+                 "results": [{"id": i, "url": r["url"], "title": r["title"], "snippet": r["snippet"], "source": "web"}
+                             for i, r in enumerate(rows, start=1)]},
+                {"type": "message", "id": "msg_fixture", "status": "completed", "role": "assistant", "content": [{
+                    "type": "output_text", "text": text, "annotations": [
+                        {"type": "url_citation", "url": first["url"], "title": first["title"], "start_index": a0, "end_index": a0 + 3},
+                        {"type": "url_citation", "url": second["url"], "title": second["title"], "start_index": b0, "end_index": b0 + 3},
+                    ]}]},
+            ],
+            "usage": {"input_tokens": 3000, "output_tokens": 90, "total_tokens": 3090,
+                      "cost": {"currency": "USD", "total_cost": 0.0}},
+        }
+
+
 def embed(text: str) -> list[float]:
     """Bag-of-words embedding: texts that share words are similar."""
     vector = [0.0] * 384

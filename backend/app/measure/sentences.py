@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-SPLITTER_VERSION = "1"
+SPLITTER_VERSION = "2"     # 2: a piece made only of markers joins the sentence before it
 
 _ABBREVIATIONS = frozenset({
     "e.g", "i.e", "etc", "vs", "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st",
@@ -19,6 +19,7 @@ _ABBREVIATIONS = frozenset({
 # citation markers that belong to the sentence just ended, then whitespace.
 _BOUNDARY = re.compile(r"""[.!?]+["')\]”’]*(?:\s*\[\d+(?:\s*,\s*\d+)*\])*\s+""")
 _TABLE_RULE = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
+_ONLY_MARKERS = re.compile(r"^(?:\[\d+(?:\s*,\s*\d+)*\]\s*)+$")
 _LAST_TOKEN = re.compile(r"(\S+?)[.!?]+[\"')\]”’]*(?:\s*\[\d+(?:\s*,\s*\d+)*\])*\s+$")
 
 
@@ -50,7 +51,15 @@ def _split_block(block: str) -> list[str]:
     tail = block[start:].strip()
     if tail:
         out.append(tail)
-    return out
+    # Markers written after the final full stop ("... choose. [2]") cite the
+    # sentence they follow; they are not a sentence of their own.
+    merged: list[str] = []
+    for piece in out:
+        if merged and _ONLY_MARKERS.match(piece):
+            merged[-1] = f"{merged[-1]} {piece}"
+        else:
+            merged.append(piece)
+    return merged
 
 
 def _is_boundary(before: str, next_char: str) -> bool:

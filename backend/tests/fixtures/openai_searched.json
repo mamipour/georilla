@@ -1,0 +1,218 @@
+{
+ "id": "resp_020d593111171e49006b144e74bfac87d28694bf62c20d43c9",
+ "object": "response",
+ "created_at": 1796492916.0,
+ "status": "completed",
+ "model": "chat-latest",
+ "output": [
+  {
+   "id": "ws_020d593111171e49006b144e7563c887d29de2bf78a44eba10",
+   "action": {
+    "type": "search",
+    "queries": [
+     "King Arthur baking sourdough starter recipe day 1 113 grams feeding mold"
+    ],
+    "query": "King Arthur baking sourdough starter recipe day 1 113 grams feeding mold",
+    "sources": [
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/recipes/sourdough-starter-recipe"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/recipes/feeding-and-maintaining-your-sourdough-starter-recipe"
+     },
+     {
+      "type": "url",
+      "url": "https://shop.kingarthurbaking.com/content/class-pdfs/Sourdough-for-Beginners-Workbook-King-Arthur-Baking.pdf#page=6"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/learn/guides/sourdough/create"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/learn/guides/sourdough/faq"
+     },
+     {
+      "type": "url",
+      "url": "https://shop.kingarthurbaking.com/items/classic-fresh-sourdough-starter"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/learn/guides/sourdough/maintain"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/blog/2012/04/05/how-to-make-sourdough-starter"
+     },
+     {
+      "type": "url",
+      "url": "https://shop.kingarthurbaking.com/items/classic-fresh-sourdough-starter?gcl=&go=DetailDefault"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/recipes/basic-sourdough-bread-recipe"
+     },
+     {
+      "type": "url",
+      "url": "https://shop.kingarthurbaking.com/content/class-pdfs/Sourdough-for-Beginners-Workbook-King-Arthur-Baking.pdf?srsltid=AfmBOop6ToQWvJ-cxGIA5tuTSzTW3xqH4haUGk6vF6-oYarOypiFxih8#page=6"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/recipes/stiff-sourdough-starter-recipe"
+     },
+     {
+      "type": "url",
+      "url": "https://www.goodhousekeeping.com/food-recipes/cooking/a70824975/make-your-own-sourdough-starter/"
+     },
+     {
+      "type": "url",
+      "url": "https://shop.kingarthurbaking.com/content/recipes/SourdoughTipsAndRecipes.pdf#page=2"
+     },
+     {
+      "type": "url",
+      "url": "https://www.youtube.com/watch?v=S9hyqmROlMQ"
+     },
+     {
+      "type": "url",
+      "url": "https://shop.kingarthurbaking.com/content/class-pdfs/Intermediate-Sourdough-Workbook-King-Arthur-Baking.pdf#page=6"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/blog/2024/10/2/how-to-feed-sourdough-starter"
+     },
+     {
+      "type": "url",
+      "url": "https://www.youtube.com/watch?v=wvbxPWDE9vg"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/KingArthurBaking/comments/1q9je2e/i_got_my_starter_from_ka_and_i_am_confused_about/"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1k4k0x4/king_arthur_starter_question/"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/SourdoughStarter/comments/1pp3qbc/king_arthur_starter_experiences/"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1i6nfbo"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/SourdoughStarter/comments/1bnj0sn"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1t3vl32/going_to_start_making_sourdough_any/"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1l98mbx"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1vhespp/sourdough_starter_from_a_bakery/"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/179fhb8"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1iy9z4n"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1ycp0jf/first_starter_worries/"
+     },
+     {
+      "type": "url",
+      "url": "https://www.reddit.com/r/Sourdough/comments/1hw7s5k"
+     },
+     {
+      "type": "url",
+      "url": "https://en.wikipedia.org/wiki/Sourdough"
+     },
+     {
+      "type": "url",
+      "url": "https://en.wikipedia.org/wiki/Pre-ferment"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/learn/guides/sourdough/create?utm_source=openai"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/learn/guides/sourdough/faq?utm_source=openai"
+     },
+     {
+      "type": "url",
+      "url": "https://www.kingarthurbaking.com/recipes/feeding-and-maintaining-your-sourdough-starter-recipe?utm_source=openai"
+     }
+    ]
+   },
+   "status": "completed",
+   "type": "web_search_call"
+  },
+  {
+   "id": "msg_020d593111171e49006b144e78796087d28e361ab26c9e578a",
+   "content": [
+    {
+     "annotations": [
+      {
+       "end_index": 2316,
+       "start_index": 2210,
+       "title": "Sourdough Baking Create | King Arthur Baking",
+       "type": "url_citation",
+       "url": "https://www.kingarthurbaking.com/learn/guides/sourdough/create?utm_source=openai"
+      },
+      {
+       "end_index": 3572,
+       "start_index": 3469,
+       "title": "Sourdough Baking FAQ | King Arthur Baking",
+       "type": "url_citation",
+       "url": "https://www.kingarthurbaking.com/learn/guides/sourdough/faq?utm_source=openai"
+      },
+      {
+       "end_index": 4245,
+       "start_index": 4107,
+       "title": "Feeding and Maintaining Your Sourdough Starter Recipe | King Arthur Baking",
+       "type": "url_citation",
+       "url": "https://www.kingarthurbaking.com/recipes/feeding-and-maintaining-your-sourdough-starter-recipe?utm_source=openai"
+      }
+     ],
+     "text": "Making a sourdough starter from scratch is surprisingly simple. All you need is **flour, water, and patience.** You don't need commercial yeast, sugar, or any special ingredients. The naturally occurring wild yeast and bacteria will develop into a living culture that you can use to bake bread for years.\n\nExpect it to take **7\u201314 days**, although some starters take longer.\n\n## What you'll need\n\n- Whole wheat or rye flour (ideal for getting started)\n- Unbleached all-purpose flour\n- Room-temperature drinking water\n- A clean glass jar (16\u201332 oz)\n- A kitchen scale, preferably\n- A spoon\n- A loose-fitting lid\n- A rubber band to mark the starter's height\n\nI've chosen a small-batch method to minimize flour waste and keep the daily feedings manageable.\n\n## Step-by-step instructions\n\n### Day 1 \u2014 Create your starter\n\nCombine in your clean jar:\n\n- 50 g whole wheat flour (approximately \u00bd cup)\n- 50 g water (approximately 3 tablespoons plus 1 teaspoon)\n\nStir until no dry flour remains. It should resemble a thick pancake batter.\n\nCover loosely with the lid, and leave it somewhere comfortably warm, ideally around 70\u201378\u00b0F (21\u201326\u00b0C), for 24 hours.\n\n### Day 2 \u2014 First feeding\n\nYou might see a few bubbles, or you might see no activity at all. Both are normal.\n\nDiscard all but 50 g of your starter. Then add 50 g of unbleached all-purpose flour and 50 g of water.\n\nStir thoroughly, cover loosely, and let it sit for another 24 hours.\n\n### Day 3 \u2014 Continue feeding\n\nRepeat the same feeding process:\n\n**50 g existing starter + 50 g flour + 50 g water.**\n\nThis is known as a **1:1:1 feeding ratio** by weight.\n\nYou may notice bubbles, an unusual smell, or even a dramatic increase in size. An early burst of activity does not necessarily mean it's ready to bake with.\n\n### Days 4\u20137 \u2014 Build strength\n\nContinue discarding and feeding every 24 hours. Once the starter becomes more active and consistently rises and falls between feedings, increase to feeding every 12 hours if needed.\n\nPlace a rubber band around the jar at the starter's level immediately after feeding so you can track how much it rises.\n\nDon't worry if your starter goes through a quiet period after initially bubbling. Keep feeding it consistently. ([kingarthurbaking.com](https://www.kingarthurbaking.com/learn/guides/sourdough/create?utm_source=openai))\n\n### Days 7\u201314 \u2014 Get ready to bake\n\nContinue feeding until your starter becomes reliably active. Some starters develop more slowly, especially in cooler kitchens.\n\n## How to tell when your starter is ready\n\nYour starter should consistently double in volume within approximately 4\u20138 hours of feeding, have bubbles throughout, develop a pleasantly tangy or yeasty smell, and show a predictable pattern of rising and falling.\n\nIdeally, it should demonstrate these characteristics for several consecutive feedings before you bake with it.\n\n## Common problems and solutions\n\n| What you notice | What it means or what to do |\n|---|---|\n| No bubbles | Keep feeding and try a warmer location. |\n| Lots of bubbles on day 2, then nothing | A normal early stage of development. |\n| Gray or brown liquid on top | Your starter is likely hungry. |\n| Vinegar or sour smell | Generally normal fermentation. |\n| Alcohol or acetone smell | Your starter may need more frequent feeding. |\n| Pink or orange streaks | Throw it away and start over. |\n| Fuzzy mold | Throw it away and start over. |\n\nDiscard the entire starter if you see mold or pink or orange discoloration. ([kingarthurbaking.com](https://www.kingarthurbaking.com/learn/guides/sourdough/faq?utm_source=openai))\n\n## How to maintain your starter long-term\n\nOnce your starter is established, you have two storage options.\n\n**On the counter:** Ideal if you bake frequently. Feed it every 12\u201324 hours, depending on its activity.\n\n**In the refrigerator:** Ideal if you bake occasionally. Feed it approximately once a week, and give it a couple of room-temperature feedings before baking.\n\nOnce your starter is mature, you can also use the excess discard to make pancakes, crackers, waffles, pizza dough, and other recipes instead of throwing it away. ([kingarthurbaking.com](https://www.kingarthurbaking.com/recipes/feeding-and-maintaining-your-sourdough-starter-recipe?utm_source=openai))\n\n**The most important tip:** Follow the starter's activity rather than the calendar. Even if it takes two or three weeks to become established, that doesn't mean you've done anything wrong. Consistent feeding, comfortable temperatures, and patience are the keys to a healthy sourdough starter.",
+     "type": "output_text",
+     "logprobs": []
+    }
+   ],
+   "role": "assistant",
+   "status": "completed",
+   "type": "message",
+   "phase": null
+  }
+ ],
+ "usage": {
+  "input_tokens": 10719,
+  "input_tokens_details": {
+   "cache_write_tokens": 0,
+   "cached_tokens": 4224,
+   "cache_write_tokens_details": {
+    "ttl_12h_tokens": 0,
+    "ttl_30m_tokens": 0
+   }
+  },
+  "output_tokens": 984,
+  "output_tokens_details": {
+   "reasoning_tokens": 0
+  },
+  "total_tokens": 11703
+ },
+ "error": null,
+ "incomplete_details": null
+}

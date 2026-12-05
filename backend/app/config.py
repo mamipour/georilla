@@ -30,6 +30,20 @@ class Settings(BaseSettings):
     efforts: list[str] = ["default", "none", "low", "medium", "high", "xhigh", "max"]
     modes: list[str] = ["instrumented", "native"]
 
+    # ── Observe: real AI engines ─────────────────────────────────────────────
+    anthropic_api_key: str = ""
+    perplexity_api_key: str = ""
+    observe_openai_model: str = "chat-latest"
+    observe_claude_model: str = "claude-opus-5-5"
+    observe_perplexity_effort: str = "low"      # a Perplexity Agent API preset
+    # False records what the engine does when left alone, which is often no search at all.
+    observe_force_search: bool = False
+    observe_max_searches: int = 5
+    observe_default_k: int = 5                  # runs per question, per engine target, per batch
+    # Runs a project may queue per day. A count, not a currency amount, because
+    # it must hold even when no price is configured and cost is unknown.
+    observe_daily_run_cap: int = 200
+
     # Price per million tokens, per model: {"gpt-x": {"input": 1.25, "output": 10}}.
     # A model without an entry records its token usage and no cost.
     model_prices: dict[str, dict[str, float]] = {}

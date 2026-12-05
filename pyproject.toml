@@ -5,6 +5,7 @@ description = "Worlds refactor — SearchPatch / PagePatch / MockPage"
 requires-python = ">=3.12"
 dependencies = [
     "openai>=1.30",
+    "anthropic>=2.0",
 ]
 
 [project.optional-dependencies]

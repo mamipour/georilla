@@ -100,3 +100,8 @@ def test_mentions_is_whole_word_and_case_insensitive():
     assert not mentions("Acmeology is unrelated.", ["Acme"])
     assert mentions("Try Acme Pro (acme.com).", ["Acme Pro"])
     assert not mentions("Nothing here.", ["", "Acme"])
+
+
+def test_markers_after_the_last_full_stop_stay_with_their_sentence():
+    assert split_sentences("First claim. [1] Second claim. [2]") == ["First claim. [1]", "Second claim. [2]"]
+    assert split_sentences("- A point. [3][4]") == ["- A point. [3][4]"]
