@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitBranch, FolderRoot } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, setCsrf } from "@/api/client";
 import { Select } from "@/components/Select";
-import { AnswerText } from "@/features/conversation/AnswerText";
+import { AnswerMarks, AnswerText, type AnswerMark } from "@/features/conversation/AnswerText";
+import { ObservationPanel } from "@/features/observe/ObservationPanel";
+import type { RunObservation } from "@/features/observe/types";
 import { Composer } from "@/features/conversation/Composer";
 import { StepDetail } from "@/features/conversation/StepDetail";
 import { Trace } from "@/features/conversation/Trace";
@@ -442,6 +444,18 @@ export function ConversationPage() {
   // A conversation that holds one experiment run is a record: no follow-ups, no branches.
   const readOnly = conv?.kind === "system";
 
+  // A live answer comes with what the engine searched, who it named and its raw response.
+  const observedRun = conv?.engine_target && !running ? conv.latest_run_id : null;
+  const observation = useQuery({
+    queryKey: ["run-observation", observedRun],
+    queryFn: () => api<RunObservation>(`/api/v1/runs/${observedRun}/observation`),
+    enabled: Boolean(observedRun),
+  });
+  const marks = useMemo<AnswerMark[]>(
+    () => (observation.data?.mentions ?? []).flatMap((mention) => mention.names.map((name) => ({ name, kind: mention.kind }))),
+    [observation.data],
+  );
+
   const mark: "root" | "branch" | undefined = conv?.parent_conversation_id
     ? "branch"
     : conv
@@ -464,6 +478,7 @@ export function ConversationPage() {
   }
 
   return (
+    <AnswerMarks.Provider value={marks}>
     <ConversationFrame
       title={conv?.title ?? "Conversation"}
       mark={mark}
@@ -517,6 +532,7 @@ export function ConversationPage() {
               ))}
               {messages.isPending ? <p className="muted text-sm">Loading…</p> : null}
             </div>
+            {observation.data ? <ObservationPanel observation={observation.data} /> : null}
             {conv?.world_id && !running && !conv.engine_target ? (
               <p className="mx-auto w-full max-w-[800px] px-4 pb-4 text-sm">
                 <Link to={`/projects/${projectId}/worlds/${conv.world_id}`}>Edit the world this answer saw</Link>
@@ -596,6 +612,7 @@ export function ConversationPage() {
         />
       ) : null}
     </ConversationFrame>
+    </AnswerMarks.Provider>
   );
 }
 

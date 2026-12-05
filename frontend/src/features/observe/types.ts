@@ -55,6 +55,18 @@ export type TargetObservations = Rates & {
   other_mode_runs: number;
   calibration_overlap: number | null;
   calibration_missing: "no_simulated_runs" | "no_completed_runs" | "nothing_cited" | null;
+  live_also_simulated: number | null;
+  live_domains: number;
+  simulated_domains: number;
+  trend: {
+    date: string;
+    runs: number;
+    searched_rate: number | null;
+    mention_rate: number | null;
+    citation_rate: number | null;
+    visibility_share: number | null;
+    openness: number | null;
+  }[];
   queries: { query: string; runs: number }[];
   sources: ObservedSource[];
   run_list: ObservedRun[];
@@ -139,6 +151,7 @@ export type ExperimentCalibration = {
   experiment_id: string;
   measured_questions: number;
   overlap: number | null;
+  live_also_simulated: number | null;
   questions: {
     question_id: string;
     text: string;
@@ -148,4 +161,28 @@ export type ExperimentCalibration = {
     shared: string[];
     missing: "no_baseline_runs" | "not_observed" | "engine_cited_nothing" | "simulator_cited_nothing" | null;
   }[];
+};
+
+export type RunObservation = {
+  run_id: string;
+  status: string;
+  target: string | null;
+  label: string | null;
+  model: string | null;
+  forced_search: boolean;
+  extractor_version: string | null;
+  received_at: string | null;
+  queries: string[];
+  mentions: { kind: "brand" | "competitor"; name: string; position: number; names: string[] }[];
+  mention_checks: { kind: string; name: string; matched: string; confirmed: boolean | null }[];
+  sources: {
+    number: number;
+    url: string;
+    title: string;
+    domain_class: "own" | "competitor" | "third_party" | null;
+    cited: boolean;
+    retrieved_by: string | null;
+  }[];
+  has_raw: boolean;
+  raw?: unknown;
 };

@@ -3,29 +3,27 @@ import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import type { Question } from "@/features/experiments/types";
-import { rate, type QuestionStats } from "@/features/observe/types";
+import { rate, type EngineTarget, type QuestionStats } from "@/features/observe/types";
 
-/** One line of live results under a question, or what is missing. */
-function ObservedLine({ stats }: { stats: QuestionStats | undefined }) {
-  if (!stats) return <p className="muted mt-0.5 text-xs">Not observed on a real engine yet.</p>;
-  if (stats.runs === 0) {
-    return (
-      <p className="muted mt-0.5 text-xs">
-        {stats.active
-          ? `Observing: ${stats.active} run${stats.active === 1 ? "" : "s"} in progress.`
-          : stats.other_mode_runs
-            ? `No runs under the current search setting; ${stats.other_mode_runs} under the other.`
-            : "No observation has completed."}
-      </p>
-    );
-  }
-  return (
-    <p className="muted mt-0.5 text-xs">
-      Live: named you {rate(stats.mention_rate, stats.runs)} · cited you {rate(stats.citation_rate, stats.runs)}
-      {stats.openness === null ? "" : ` · open ground ${rate(stats.openness, stats.runs)}`}
-      {stats.active ? ` · ${stats.active} more in progress` : ""}
-    </p>
-  );
+type SortKey = "open" | "named" | "cited" | "text";
+
+const SORTS: { key: SortKey; label: string; hint: string }[] = [
+  { key: "named", label: "Named you", hint: "Share of live answers that write your name" },
+  { key: "cited", label: "Cited you", hint: "Share of live answers that cite one of your pages" },
+  { key: "open", label: "Open ground", hint: "Share of live answers with no competitor named or cited" },
+];
+
+function sortValue(key: SortKey, stats: QuestionStats | undefined): number | null {
+  if (!stats || stats.runs === 0) return null;
+  return key === "open" ? stats.openness : key === "named" ? stats.mention_rate : stats.citation_rate;
+}
+
+/** What a row says in place of its rates while there are none. */
+function waitingText(stats: QuestionStats | undefined): string {
+  if (!stats) return "Not observed on a real engine yet";
+  if (stats.active) return `${stats.active} run${stats.active === 1 ? "" : "s"} in progress`;
+  if (stats.other_mode_runs) return `No runs under the current search setting; ${stats.other_mode_runs} under the other`;
+  return "No observation has completed";
 }
 
 export function QuestionsPage() {
@@ -34,6 +32,7 @@ export function QuestionsPage() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "open", descending: true });
   const key = ["questions", projectId];
 
   const questions = useQuery({
@@ -89,8 +88,29 @@ export function QuestionsPage() {
     onError: fail("Could not queue the observations"),
   });
 
+  const engines = useQuery({
+    queryKey: ["engine-targets"],
+    queryFn: () => api<{ targets: EngineTarget[] }>("/api/v1/engine-targets"),
+  });
+
   const lines = draft.split("\n").map((line) => line.trim()).filter(Boolean);
-  const rows = questions.data?.questions ?? [];
+  const all = stats.data?.stats ?? {};
+  // One column per engine that has answered at least one of these questions.
+  const observedTargets = new Set(Object.values(all).flatMap((row) => Object.keys(row.targets)));
+  const columns = (engines.data?.targets ?? []).filter((target) => observedTargets.has(target.key));
+  // Unobserved questions always sort last; equal values keep the order the questions were added in.
+  const rows = [...(questions.data?.questions ?? [])].sort((first, second) => {
+    if (sort.key === "text") return first.text.localeCompare(second.text) * (sort.descending ? -1 : 1);
+    const a = sortValue(sort.key, all[first.id]);
+    const b = sortValue(sort.key, all[second.id]);
+    if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+    return sort.descending ? b - a : a - b;
+  });
+
+  function sortBy(key: SortKey) {
+    setSort((current) => (current.key === key ? { key, descending: !current.descending } : { key, descending: key !== "text" }));
+  }
+  const ariaSort = (key: SortKey) => (sort.key !== key ? "none" : sort.descending ? "descending" : "ascending");
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -99,7 +119,7 @@ export function QuestionsPage() {
 
   return (
     <div className="page">
-      <div className="page-narrow">
+      <div className="page-wide">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="page-title">Questions</h1>
           <div className="flex gap-2">
@@ -137,41 +157,95 @@ export function QuestionsPage() {
         {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
         {questions.isPending ? <p className="muted text-sm">Loading…</p> : null}
         {questions.isSuccess && rows.length === 0 ? <p className="muted text-sm">No questions yet.</p> : null}
-        <ul className="grid gap-2" aria-label="Questions">
-          {rows.map((row) => (
-            <li key={row.id} className="panel flex flex-wrap items-center gap-3 p-4">
-              {editing?.id === row.id ? (
-                <form
-                  className="flex min-w-0 flex-1 flex-wrap gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    save.mutate(editing);
-                  }}
-                >
-                  <label className="sr-only" htmlFor={`question-${row.id}`}>Question text</label>
-                  <input
-                    id={`question-${row.id}`}
-                    autoFocus
-                    className="h-9 min-w-0 flex-1 rounded-lg border bg-[var(--surface)] px-3 text-sm"
-                    value={editing.text}
-                    onChange={(event) => setEditing({ id: row.id, text: event.target.value })}
-                  />
-                  <button type="submit" className="btn btn-primary" disabled={save.isPending || !editing.text.trim()}>Save</button>
-                  <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
-                </form>
-              ) : (
-                <>
-                  <div className="min-w-0 flex-1">
-                    <Link className="text-sm hover:underline" to={`/projects/${projectId}/questions/${row.id}`}>{row.text}</Link>
-                    <ObservedLine stats={stats.data?.stats[row.id]} />
-                  </div>
-                  <button type="button" className="btn-quiet" aria-label={`Edit: ${row.text}`} onClick={() => setEditing({ id: row.id, text: row.text })}>Edit</button>
-                  <button type="button" className="btn-quiet" aria-label={`Remove: ${row.text}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>Remove</button>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+        {rows.length ? (
+          <section className="panel overflow-x-auto p-4" aria-label="Questions">
+            <table className="result-table">
+              <thead>
+                <tr>
+                  <th scope="col" aria-sort={ariaSort("text")}>
+                    <button type="button" className="sort-btn" onClick={() => sortBy("text")}>Question</button>
+                  </th>
+                  {SORTS.map((column) => (
+                    <th key={column.key} scope="col" aria-sort={ariaSort(column.key)} title={column.hint}>
+                      <button type="button" className="sort-btn" onClick={() => sortBy(column.key)}>{column.label}</button>
+                    </th>
+                  ))}
+                  {columns.map((target) => (
+                    <th key={target.key} scope="col" title={`${target.label}: share of its answers that cite you`}>{target.engine}</th>
+                  ))}
+                  <th scope="col"><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const observed = all[row.id];
+                  const measured = observed && observed.runs > 0;
+                  return (
+                    <tr key={row.id}>
+                      <th scope="row" className="min-w-[240px] font-normal">
+                        {editing?.id === row.id ? (
+                          <form
+                            className="flex min-w-0 flex-wrap gap-2"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              save.mutate(editing);
+                            }}
+                          >
+                            <label className="sr-only" htmlFor={`question-${row.id}`}>Question text</label>
+                            <input
+                              id={`question-${row.id}`}
+                              autoFocus
+                              className="h-9 min-w-0 flex-1 rounded-lg border bg-[var(--surface)] px-3 text-sm"
+                              value={editing.text}
+                              onChange={(event) => setEditing({ id: row.id, text: event.target.value })}
+                            />
+                            <button type="submit" className="btn btn-primary" disabled={save.isPending || !editing.text.trim()}>Save</button>
+                            <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+                          </form>
+                        ) : (
+                          <>
+                            <Link className="hover:underline" to={`/projects/${projectId}/questions/${row.id}`}>{row.text}</Link>
+                            {row.origin === "mined" ? <span className="class-pill ml-2" title="Taken from a search an AI engine ran">From an engine's search</span> : null}
+                          </>
+                        )}
+                      </th>
+                      {measured ? (
+                        <>
+                          <td>{rate(observed.mention_rate, observed.runs)}</td>
+                          <td>{rate(observed.citation_rate, observed.runs)}</td>
+                          <td>{observed.openness === null ? <span className="muted" title="Add a competitor in Settings to measure this">–</span> : rate(observed.openness, observed.runs)}</td>
+                        </>
+                      ) : (
+                        <td colSpan={3} className="muted">{waitingText(observed)}</td>
+                      )}
+                      {columns.map((target) => {
+                        const cell = observed?.targets[target.key];
+                        return (
+                          <td key={target.key}>
+                            {cell && cell.runs > 0
+                              ? rate(cell.citation_rate, cell.runs)
+                              : cell?.active
+                                ? <span className="muted">{cell.active} in progress</span>
+                                : <span className="muted">–</span>}
+                          </td>
+                        );
+                      })}
+                      <td className="whitespace-nowrap text-right">
+                        <button type="button" className="btn-quiet" aria-label={`Edit: ${row.text}`} onClick={() => setEditing({ id: row.id, text: row.text })}>Edit</button>
+                        <button type="button" className="btn-quiet" aria-label={`Remove: ${row.text}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>Remove</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {columns.length ? (
+              <p className="muted mt-3 text-xs">
+                Rates come from answers by real AI engines; each engine's column is how often it cited you. Open ground sorts first.
+              </p>
+            ) : null}
+          </section>
+        ) : null}
       </div>
     </div>
   );

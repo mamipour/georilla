@@ -153,7 +153,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
                   ? "No figure: the engine cited no source in these runs"
                   : target.calibration_missing === "no_simulated_runs" || simulatedRuns === 0
                     ? "No simulated run of this question yet"
-                    : "Cited domains shared with the simulated baseline"}
+                    : `Cited domains shared with the simulated baseline. The simulator cited ${Math.round((target.live_also_simulated ?? 0) * target.live_domains)} of this engine's ${target.live_domains} cited domain${target.live_domains === 1 ? "" : "s"}, and ${target.simulated_domains} in all`}
               </dd>
             </div>
           </dl>
@@ -165,9 +165,10 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
               {target.queries.length ? (
                 <ul className="grid gap-1 text-sm">
                   {target.queries.map((row) => (
-                    <li key={row.query} className="flex gap-2">
+                    <li key={row.query} className="flex items-baseline gap-2">
                       <span className="min-w-0 flex-1 break-words">{row.query}</span>
                       <span className="muted shrink-0">{row.runs} run{row.runs === 1 ? "" : "s"}</span>
+                      <KeepQuery projectId={projectId} query={row.query} />
                     </li>
                   ))}
                 </ul>
@@ -193,6 +194,38 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
               </ul>
             </div>
           </div>
+
+          {target.trend.length > 1 ? (
+            <div>
+              <h3 className="mb-2 text-sm font-medium">By day</h3>
+              <div className="overflow-x-auto">
+                <table className="result-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Day</th>
+                      <th scope="col">Searched</th>
+                      <th scope="col">Named you</th>
+                      <th scope="col">Cited you</th>
+                      <th scope="col">Share of cited text</th>
+                      <th scope="col">Open ground</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {target.trend.map((day) => (
+                      <tr key={day.date}>
+                        <th scope="row" className="font-normal">{new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}</th>
+                        <td>{rate(day.searched_rate, day.runs)}</td>
+                        <td>{rate(day.mention_rate, day.runs)}</td>
+                        <td>{rate(day.citation_rate, day.runs)}</td>
+                        <td>{percent(day.visibility_share, 1)}</td>
+                        <td>{rate(day.openness, day.runs)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
 
           <div>
             <h3 className="mb-2 text-sm font-medium">Sources</h3>
@@ -233,5 +266,27 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
         </>
       )}
     </section>
+  );
+}
+
+/** Keep a search the engine ran as a question of its own, so it gets observed too. */
+function KeepQuery({ projectId, query }: { projectId: string; query: string }) {
+  const queryClient = useQueryClient();
+  const [state, setState] = useState<"idle" | "added" | "exists" | "failed">("idle");
+  const keep = useMutation({
+    mutationFn: () =>
+      api(`/api/v1/projects/${projectId}/questions`, { method: "POST", body: JSON.stringify({ text: query, origin: "mined" }) }),
+    onSuccess: () => {
+      setState("added");
+      void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
+    },
+    onError: (err) => setState(err instanceof ApiError && err.code === "question_exists" ? "exists" : "failed"),
+  });
+  if (state === "added") return <span className="muted shrink-0 text-xs" role="status">Added to questions</span>;
+  if (state === "exists") return <span className="muted shrink-0 text-xs" role="status">Already a question</span>;
+  return (
+    <button type="button" className="btn-quiet shrink-0" disabled={keep.isPending} aria-label={`Add as a question: ${query}`} onClick={() => keep.mutate()}>
+      {state === "failed" ? "Try again" : "Add as question"}
+    </button>
   );
 }

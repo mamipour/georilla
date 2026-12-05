@@ -68,11 +68,15 @@ be recomputed when the parsing improves.
 1. **Settings → AI engines**: choose the engines, the runs per question (5 by default, because
    answers vary from run to run) and the project's daily limit of runs. Add competitors below.
 2. **Questions**: "Observe all" asks every question; a question's own page has "Observe now".
+   The list is a table of live rates with one column per engine, and sorts open ground first.
 3. **Home** counts what has been observed and lists what is waiting for you; **Sources** adds
    every retrieved and cited domain and page up across questions.
 4. The question's page shows, per engine: how often it searched, named you and cited you, your
    share of the cited text, how often no competitor appeared ("open ground"), the searches it
-   ran, the sources it retrieved and cited, and how far its cited domains match the simulator's.
+   ran, the sources it retrieved and cited, rates by day, and how far its cited domains match
+   the simulator's. A search the engine ran can be kept as a question of its own.
+5. Each answer opens with your and your competitors' names highlighted, the engine's searches,
+   every source with its owner, and the provider's response exactly as stored.
 
 Things to know:
 
@@ -135,6 +139,7 @@ call a model or search provider.
 Other commands:
 
 ```bash
+uv run python -m backend.app.cli run-stats --hours 24  # recent runs by status, and failed runs by cause
 uv run python -m backend.app.cli set-password NAME     # reset a password; signs the user out everywhere
 uv run python -m backend.app.cli same-world-check ID   # test the interval method on a same-world experiment
 uv run alembic revision --autogenerate -m "message"    # after changing backend/app/models.py
@@ -145,3 +150,12 @@ uv run alembic revision --autogenerate -m "message"    # after changing backend/
 Everything is read from the environment or `.env`; see `.env.example`. Set
 `ENVIRONMENT=production` on a real deployment: the API and the worker then refuse to start with
 a default `SECRET_KEY`, the default database password or an insecure session cookie.
+
+Logs and errors:
+
+- `LOG_FORMAT=json` makes the API and the worker write one JSON object per line. Every request
+  is logged with its status, duration and an id, which is also returned in the `X-Request-ID`
+  header (an id sent by a proxy is kept). The worker logs each run and, every five minutes,
+  the last hour's runs by status and failures by cause.
+- `SENTRY_DSN` sends unhandled and logged errors to Sentry. Request bodies and local variables
+  are left out, so questions, answers and provider responses stay on your server.

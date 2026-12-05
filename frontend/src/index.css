@@ -1648,3 +1648,58 @@ label:not(.sr-only) {
   color: var(--foreground);
   font-weight: 500;
 }
+
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+}
+
+.sort-btn:hover {
+  color: var(--foreground);
+}
+
+th[aria-sort="descending"] .sort-btn::after {
+  content: "↓";
+}
+
+th[aria-sort="ascending"] .sort-btn::after {
+  content: "↑";
+}
+
+th[aria-sort="descending"] .sort-btn,
+th[aria-sort="ascending"] .sort-btn {
+  color: var(--foreground);
+}
+
+/* Mentions in a live answer */
+
+mark.mention {
+  border-radius: 4px;
+  padding: 0 2px;
+  color: inherit;
+}
+
+mark.mention-brand {
+  background: color-mix(in srgb, var(--success) 22%, transparent);
+  box-shadow: inset 0 -2px 0 var(--success);
+}
+
+mark.mention-competitor {
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
+  box-shadow: inset 0 -2px 0 var(--warning);
+}
+
+.raw-output {
+  max-height: 420px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--hover);
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

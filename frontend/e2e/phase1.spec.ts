@@ -39,7 +39,18 @@ test("a question is observed on real engines and an experiment measures a treatm
   await page.goto(`${projectUrl}/questions`);
   await page.getByLabel("Add questions, one per line").fill(QUESTIONS.join("\n"));
   await page.getByRole("button", { name: "Add 5 questions" }).click();
-  await expect(page.getByRole("list", { name: "Questions" }).getByRole("listitem")).toHaveCount(5);
+  const questionTable = page.getByRole("region", { name: "Questions" });
+  await expect(questionTable.getByRole("row")).toHaveCount(6);        // a header row and five questions
+  await expect(questionTable.getByText("Not observed on a real engine yet")).toHaveCount(5);
+
+  // A competitor, so that answers can be checked for it and open ground can be measured.
+  await page.goto(`${projectUrl}/settings`);
+  const competitorForm = page.getByRole("form", { name: "Add competitor" });
+  await competitorForm.locator("#competitor-name").fill("Example Reviews");
+  await competitorForm.locator("#competitor-domains").fill("reviews.example.org");
+  await competitorForm.getByRole("button", { name: "Add" }).click();
+  await expect(page.getByRole("list", { name: "Competitor list" }).getByText("Example Reviews")).toBeVisible();
+  await page.goto(`${projectUrl}/questions`);
 
   // Observe one question on the real engines (scripted in fixture mode): three targets, five runs each.
   await page.getByRole("link", { name: QUESTIONS[0] }).click();
@@ -51,13 +62,31 @@ test("a question is observed on real engines and an experiment measures a treatm
   await expect(chatgpt.getByText("100% (5 of 5)").first()).toBeVisible();     // searched the web in every run
   await expect(chatgpt.getByText(QUESTIONS[0]).first()).toBeVisible();        // the engine's own search query
   await expect(chatgpt.getByRole("link", { name: "Example Reviews" })).toBeVisible();
+  // A search the engine ran can be kept as a question of its own (here it is the question itself).
+  await chatgpt.getByRole("button", { name: `Add as a question: ${QUESTIONS[0]}` }).click();
+  await expect(chatgpt.getByText("Already a question")).toBeVisible();
   await expect(page.getByRole("region", { name: "Claude (Anthropic API with web search)" }).getByText("5 completed")).toBeVisible({ timeout: 60_000 });
   expect(await seriousViolations(page)).toEqual([]);
   await chatgpt.getByRole("link", { name: "Answer 1" }).click();
   await expect(page.getByText("This answer is one observation of a real AI engine")).toBeVisible();
   await expect(page.locator("a.cite-chip").first()).toHaveAttribute("href", "https://reviews.example.org/roundup");
+  // The answer names the competitor: highlighted in the text and listed beside what the engine searched and cited.
+  await expect(page.getByRole("article", { name: "Assistant answer" }).locator("mark.mention-competitor").first()).toHaveText("Example Reviews");
+  const about = page.getByRole("region", { name: "About this answer" });
+  await expect(about.getByText("competitor, named first")).toBeVisible();
+  await expect(about.getByText(QUESTIONS[0])).toBeVisible();
+  await expect(about.getByText("Cited (2)")).toBeVisible();
+  await about.getByText("Raw response from the engine").click();
+  await expect(about.getByLabel("Raw response")).toContainText("resp_fixture");
+  expect(await seriousViolations(page)).toEqual([]);
   await page.goto(`${projectUrl}/questions`);
-  await expect(page.getByText(/Live: named you 0% \(0 of 15\)/)).toBeVisible();
+  // The list sorts open ground first; this question has none, because a competitor is cited in every answer.
+  const observedRow = page.getByRole("row", { name: new RegExp(QUESTIONS[0]) });
+  await expect(observedRow.getByRole("cell").nth(0)).toHaveText("0% (0 of 15)");      // named you
+  await expect(observedRow.getByRole("cell").nth(2)).toHaveText("0% (0 of 15)");      // open ground
+  await expect(page.getByRole("columnheader", { name: "ChatGPT" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Open ground" })).toHaveAttribute("aria-sort", "descending");
+  expect(await seriousViolations(page)).toEqual([]);
 
   // Sources adds the observations up by domain and page; Home counts what has been observed.
   await page.getByRole("link", { name: "Sources" }).click();

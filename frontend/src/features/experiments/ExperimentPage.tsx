@@ -159,7 +159,7 @@ function CalibrationTile({ experimentId, projectId, finished }: { experimentId: 
         {!data
           ? "Comparing with observations"
           : data.overlap !== null
-            ? `Simulated baseline against live answers, on ${data.measured_questions} of ${total} questions`
+            ? `Simulated baseline against live answers, on ${data.measured_questions} of ${total} questions. The baseline cited ${percent(data.live_also_simulated)} of the domains the real engines cited`
             : observed === 0
               ? <>None of these questions has been observed. <Link className="link" to={`/projects/${projectId}/questions`}>Observe them</Link></>
               : silent
