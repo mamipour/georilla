@@ -21,6 +21,7 @@ const MESSAGES: Record<string, string> = {
   not_found: "This no longer exists.",
   conflict: "That already exists.",
   run_active: "An answer is still being written. Wait for it or stop it first.",
+  experiment_conversation: "This answer belongs to an experiment and cannot be continued. Ask in Explore instead.",
   already_terminal: "This run has already finished.",
   last_world: "A project needs at least one world.",
   default_world: "The default world cannot be archived.",

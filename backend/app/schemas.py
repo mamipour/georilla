@@ -246,6 +246,8 @@ class ConversationOut(BaseModel):
     world_id: uuid.UUID
     parent_conversation_id: uuid.UUID | None
     branch_message_id: uuid.UUID | None = None
+    kind: str = "explore"                   # "system" = belongs to one Experiment run; read-only
+    experiment_id: uuid.UUID | None = None  # set for a system conversation
     title: str
     model: str
     effort: str

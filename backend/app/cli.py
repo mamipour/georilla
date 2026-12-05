@@ -2,20 +2,25 @@
 
     uv run python -m backend.app.cli create-user NAME
     uv run python -m backend.app.cli set-password NAME
+    uv run python -m backend.app.cli same-world-check EXPERIMENT_ID
 
 The password is read from a prompt, or from standard input with --password-stdin.
+same-world-check tests the interval method on a finished Experiment whose two
+worlds are the same (see services/calibration.py).
 """
 from __future__ import annotations
 
 import argparse
 import getpass
 import sys
+import uuid
 
 from sqlalchemy import select
 
 from backend.app.db import session_scope
 from backend.app.models import User
 from backend.app.services.accounts import AccountError, create_user, set_password
+from backend.app.services.calibration import CalibrationError, same_world_check
 
 
 def _read_password(from_stdin: bool) -> str:
@@ -34,7 +39,24 @@ def main(argv: list[str] | None = None) -> int:
         sub = commands.add_parser(name, help=text)
         sub.add_argument("username")
         sub.add_argument("--password-stdin", action="store_true", help="read the password from standard input")
+    check = commands.add_parser("same-world-check", help="Test the interval method on a same-world experiment")
+    check.add_argument("experiment_id", type=uuid.UUID)
     args = parser.parse_args(argv)
+
+    if args.command == "same-world-check":
+        try:
+            with session_scope() as db:
+                found = same_world_check(db, args.experiment_id)
+        except CalibrationError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"{found['false_alarms']} of {found['splits']} same-world comparisons returned a verdict "
+            f"(allowed: {found['allowed']}); {found['questions']} questions, "
+            f"{found['runs_per_question']} runs each."
+        )
+        print("PASSED" if found["passed"] else "FAILED: the interval method raises too many false alarms")
+        return 0 if found["passed"] else 2
 
     try:
         password = _read_password(args.password_stdin)

@@ -234,3 +234,47 @@ def test_chat_runs_are_claimed_before_experiment_runs(client, monkeypatch):
     ws.post(f"/experiments/{experiment_id}/start")
     chat_run = ws.ask(ws.conversation(), "a person is waiting")
     assert str(worker._claim_one()) == chat_run
+
+
+def test_an_experiment_answer_is_a_read_only_record(client, monkeypatch):
+    ws = Workspace(client)
+    install(monkeypatch, ScriptedEngine(research), FakeSearch())
+    experiment_id, *_ = build(ws, n=1, questions=QUESTIONS[:1])
+    ws.post(f"/experiments/{experiment_id}/start")
+    drain()
+    result = client.get(f"/api/v1/experiments/{experiment_id}").json()["result"]
+    conversation = result["questions"][0]["treatment"]["conversation_ids"][0]
+    shown = client.get(f"/api/v1/conversations/{conversation}").json()
+    assert shown["kind"] == "system" and shown["experiment_id"] == experiment_id
+    messages = client.get(f"/api/v1/conversations/{conversation}/messages").json()["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    for path, body in (
+        (f"/conversations/{conversation}/runs", {"question": "more"}),
+        (f"/conversations/{conversation}/branches", {"message_id": messages[0]["id"]}),
+    ):
+        refused = ws.post(path, body)
+        assert refused.status_code == 409 and refused.json()["detail"] == "experiment_conversation"
+    refused = ws.post(f"/conversations/{conversation}/messages", {"content": "more"}, headers={"Idempotency-Key": str(uuid.uuid4())})
+    assert refused.status_code == 409
+
+
+def test_same_world_check_counts_false_alarms(client, db, monkeypatch):
+    from backend.app.services.calibration import CalibrationError, same_world_check
+
+    ws = Workspace(client)
+    install(monkeypatch, ScriptedEngine(research), FakeSearch())
+    ids = [ws.post(f"/projects/{ws.project_id}/questions", {"text": q}).json()["id"] for q in QUESTIONS]
+    body = {"baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id, "question_ids": ids, "model": MODEL}
+    experiment_id = ws.post(f"/projects/{ws.project_id}/experiments", {**body, "name": "noise", "n": 5}).json()["id"]
+    ws.post(f"/experiments/{experiment_id}/start")
+    drain()
+    found = same_world_check(db, uuid.UUID(experiment_id))
+    assert found["passed"] and found["false_alarms"] == 0 and found["runs_per_question"] == 10
+
+    different, *_ = build(ws, n=1)
+    for bad in (uuid.UUID(different), uuid.uuid4()):
+        try:
+            same_world_check(db, bad)
+        except CalibrationError:
+            continue
+        raise AssertionError("expected CalibrationError")

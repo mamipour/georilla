@@ -1483,6 +1483,14 @@ label:not(.sr-only) {
   vertical-align: baseline;
 }
 
-.cite-chip:hover {
+.answer a.cite-chip {
+  text-decoration: none;
+}
+
+.answer a.cite-chip:hover {
   text-decoration: underline;
+}
+
+.check-warn {
+  color: var(--warning);
 }

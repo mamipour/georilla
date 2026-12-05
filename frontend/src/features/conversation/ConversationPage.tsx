@@ -44,6 +44,8 @@ type Conversation = {
   latest_run_id?: string | null;
   parent_conversation_id?: string | null;
   branch_message_id?: string | null;
+  kind?: string;
+  experiment_id?: string | null;
 };
 
 type ConversationLink = {
@@ -435,6 +437,8 @@ export function ConversationPage() {
 
   const conv = conversation.data;
   const allConversations = projectConversations.data?.conversations ?? [];
+  // A conversation that holds one experiment run is a record: no follow-ups, no branches.
+  const readOnly = conv?.kind === "system";
 
   const mark: "root" | "branch" | undefined = conv?.parent_conversation_id
     ? "branch"
@@ -465,6 +469,7 @@ export function ConversationPage() {
       effort={conv?.effort ?? ""}
       capabilities={capabilities}
       error={error}
+      quiet={readOnly}
     >
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -505,7 +510,7 @@ export function ConversationPage() {
                     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
                     setSelected({ runId: message.run_id, step });
                   }}
-                  onBranch={(messageId) => setBranchFrom(messageId)}
+                  onBranch={readOnly ? undefined : (messageId) => setBranchFrom(messageId)}
                 />
               ))}
               {messages.isPending ? <p className="muted text-sm">Loading…</p> : null}
@@ -529,17 +534,27 @@ export function ConversationPage() {
             ) : null}
           </div>
 
-          <div className="mx-auto w-full max-w-[800px]">
-            <Composer
-              value={value}
-              onChange={remember}
-              onSubmit={() => send.mutate()}
-              onStop={() => stop.mutate()}
-              disabled={!canAsk(capabilities) || send.isPending || running}
-              running={running}
-              stopping={stopping}
-            />
-          </div>
+          {readOnly ? (
+            <p className="mx-auto w-full max-w-[800px] px-4 pb-6 text-sm">
+              <span className="badge-simulated">Simulated</span>{" "}
+              This answer is one run of an experiment.{" "}
+              {conv?.experiment_id ? (
+                <Link to={`/projects/${projectId}/experiments/${conv.experiment_id}`}>Back to the experiment</Link>
+              ) : null}
+            </p>
+          ) : (
+            <div className="mx-auto w-full max-w-[800px]">
+              <Composer
+                value={value}
+                onChange={remember}
+                onSubmit={() => send.mutate()}
+                onStop={() => stop.mutate()}
+                disabled={!canAsk(capabilities) || send.isPending || running}
+                running={running}
+                stopping={stopping}
+              />
+            </div>
+          )}
         </div>
 
         {selected ? (
@@ -583,7 +598,7 @@ type TurnProps = {
   phase: string;
   selectedSeq: number | null;
   onSelect: (step: TraceStep) => void;
-  onBranch: (messageId: string) => void;
+  onBranch?: (messageId: string) => void;
 };
 
 function MessageRow(props: TurnProps) {
@@ -592,9 +607,11 @@ function MessageRow(props: TurnProps) {
     return (
       <div className="grid justify-items-end gap-2">
         <p className="turn-user whitespace-pre-wrap">{message.content}</p>
-        <button type="button" className="btn-quiet" onClick={() => onBranch(message.id)}>
-          Branch
-        </button>
+        {onBranch ? (
+          <button type="button" className="btn-quiet" onClick={() => onBranch(message.id)}>
+            Branch
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -736,7 +753,7 @@ function AssistantMessage({
           <button type="button" className="btn-quiet" onClick={onCopy}>
             Copy
           </button>
-          {message.status !== "pending" ? (
+          {message.status !== "pending" && onBranch ? (
             <button type="button" className="btn-quiet" onClick={() => onBranch(message.id)}>
               Branch
             </button>
@@ -838,6 +855,7 @@ function ConversationFrame({
   effort,
   capabilities,
   error,
+  quiet = false,
   children,
 }: {
   title: string;
@@ -847,10 +865,11 @@ function ConversationFrame({
   effort: string;
   capabilities?: Capabilities;
   error: string;
+  quiet?: boolean;        // a read-only record: no warnings about asking
   children: ReactNode;
 }) {
-  const missing = capabilities && !canAsk(capabilities);
-  const noSearch = capabilities && canAsk(capabilities) && !capabilities.search_configured;
+  const missing = !quiet && capabilities && !canAsk(capabilities);
+  const noSearch = !quiet && capabilities && canAsk(capabilities) && !capabilities.search_configured;
   return (
     <section className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">
       <header className="flex h-12 items-center gap-2 border-b border-[var(--line)] bg-[var(--surface)] px-4">

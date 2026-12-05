@@ -43,6 +43,7 @@ def _conv(c: Conversation, latest_run: Run | None = None) -> ConversationOut:
         id=c.id, project_id=c.project_id, world_id=c.world_id,
         parent_conversation_id=c.parent_conversation_id,
         branch_message_id=c.branch_message_id,
+        kind=c.kind, experiment_id=latest_run.experiment_id if latest_run else None,
         title=c.title, model=c.model, effort=c.effort,
         archived_at=c.archived_at, created_at=c.created_at,
         latest_run_id=latest_run.id if latest_run else None,

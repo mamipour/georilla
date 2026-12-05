@@ -171,7 +171,8 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
         </div>
       </dl>
 
-      <section aria-label="Checks" className="notice text-sm">
+      <section aria-label="Checks" className="panel p-4 text-sm">
+        <h2 className="mb-2 text-sm font-medium">Checks</h2>
         <ul className="grid gap-1">
           <li>
             {result.runs.completed} of {result.runs.expected} runs completed
@@ -179,12 +180,12 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
           </li>
           <li>Both worlds read the same search results for {checks.pinned_queries} quer{checks.pinned_queries === 1 ? "y" : "ies"}.</li>
           {!sameWorld ? (
-            <li>
+            <li className={allFired ? undefined : "check-warn"}>
               A rule fired in {checks.treatment_runs_with_rule} of {checks.treatment_runs} treatment runs
               {allFired ? "." : ". Where no rule fired, the treatment world looked the same as the baseline."}
             </li>
           ) : null}
-          {checks.failed_steps ? <li>{checks.failed_steps} search or page step{checks.failed_steps === 1 ? "" : "s"} failed during the runs.</li> : null}
+          {checks.failed_steps ? <li className="check-warn">{checks.failed_steps} search or page step{checks.failed_steps === 1 ? "" : "s"} failed during the runs.</li> : null}
         </ul>
       </section>
 
@@ -291,7 +292,7 @@ function IntervalBar({ value, scale }: { value: MetricResult; scale: number }) {
     : `Difference ${signedPoints(value.difference)}, no interval yet`;
   return (
     <svg width={width} height={height} role="img" aria-label={label}>
-      <line x1={middle} x2={middle} y1="1" y2={height - 1} stroke="var(--border)" strokeDasharray="3 3" />
+      <line x1={middle} x2={middle} y1="1" y2={height - 1} stroke="var(--muted)" strokeWidth="1" strokeDasharray="2 3" />
       {value.low !== null && value.high !== null ? (
         <line x1={x(value.low)} x2={x(value.high)} y1={height / 2} y2={height / 2} stroke={tone} strokeWidth="2.5" strokeLinecap="round" />
       ) : null}

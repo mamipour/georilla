@@ -97,6 +97,12 @@ def list_messages(
     return rows, next_cursor
 
 
+def _refuse_system(conv: Conversation) -> None:
+    """A conversation that holds one Experiment run is a record, not a chat."""
+    if conv.kind == "system":
+        raise HTTPException(409, "experiment_conversation")
+
+
 def _check_model(model: str | None, effort: str | None) -> None:
     if model is not None and model not in settings.models:
         raise HTTPException(422, "model_not_allowed")
@@ -114,6 +120,7 @@ def _queue_turn(
     Refuses while another run of the conversation is still active. Writes the
     question, the run and an empty assistant message the runner fills in.
     """
+    _refuse_system(conv)
     active = db.scalar(select(Run).where(Run.conversation_id == conv.id, Run.status.not_in(TERMINAL)))
     if active is not None:
         raise HTTPException(409, "run_active")
@@ -174,6 +181,7 @@ def create_branch(
 ) -> Conversation:
     """Fork the conversation at a given message, copying history up to that point."""
     conv = owned_conversation(db, conversation_id, user)
+    _refuse_system(conv)
 
     pivot = db.scalar(
         select(Message).where(
