@@ -184,6 +184,12 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
               {allFired ? "." : ". Where no rule fired, the treatment world looked the same as the baseline."}
             </li>
           ) : null}
+          {checks.effort_ignored_runs ? (
+            <li className="check-warn">
+              The model does not accept effort "{experiment.effort}", so {checks.effort_ignored_runs} run
+              {checks.effort_ignored_runs === 1 ? "" : "s"} used its default effort.
+            </li>
+          ) : null}
           {checks.failed_steps ? <li className="check-warn">{checks.failed_steps} search or page step{checks.failed_steps === 1 ? "" : "s"} failed during the runs.</li> : null}
         </ul>
       </section>

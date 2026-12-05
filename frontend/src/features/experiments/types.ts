@@ -45,7 +45,13 @@ export type ExperimentResult = {
   metrics: Record<"visibility_share" | "citation_rate" | "mention_rate", MetricResult>;
   questions: QuestionResult[];
   runs: Progress;
-  checks: { pinned_queries: number; treatment_runs: number; treatment_runs_with_rule: number; failed_steps: number };
+  checks: {
+    pinned_queries: number;
+    treatment_runs: number;
+    treatment_runs_with_rule: number;
+    failed_steps: number;
+    effort_ignored_runs?: number;
+  };
   tokens: { prompt: number; completion: number };
   cost: number | null;
 };

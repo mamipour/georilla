@@ -368,6 +368,7 @@ def compute_result(db: Session, row: Experiment) -> dict:
             "treatment_runs": len(treatment_runs),
             "treatment_runs_with_rule": len(fired),
             "failed_steps": sum(int((r.metrics or {}).get("failed_steps") or 0) for r in runs),
+            "effort_ignored_runs": sum(1 for r in runs if (r.metrics or {}).get("effort_ignored")),
         },
         "tokens": {
             "prompt": sum(int((r.usage or {}).get("prompt_tokens") or 0) for r in runs),

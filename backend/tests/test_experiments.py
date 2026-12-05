@@ -80,6 +80,7 @@ def test_an_experiment_runs_both_worlds_and_reports_a_supported_effect(client, d
     assert done["result"]["metrics"]["mention_rate"]["difference"] == 1.0
     assert done["result"]["checks"] == {
         "pinned_queries": 5, "treatment_runs": 10, "treatment_runs_with_rule": 10, "failed_steps": 0,
+        "effort_ignored_runs": 0,
     }
     assert done["result"]["tokens"] == {"prompt": 4000, "completion": 800}
     row = done["result"]["questions"][0]
