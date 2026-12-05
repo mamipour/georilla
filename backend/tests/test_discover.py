@@ -317,6 +317,25 @@ def test_a_reply_that_cannot_be_read_fails_the_job_and_one_bad_offering_is_skipp
     assert run_job(ws, "discover_questions")["error"] == "unreadable_response"
 
 
+def test_two_offerings_that_lead_to_the_same_need_share_it(client, db, monkeypatch):
+    monkeypatch.setattr(generate, "read_site", lambda url: ("We sell kettles and teapots.", None))
+    ws = Workspace(client)
+    for name in ("Kettles", "Teapots"):
+        ws.post(f"/projects/{ws.project_id}/offerings", {"name": name, "terms": [name.lower()]})
+
+    def needs(task):
+        if "Offering: Kettles" in task:
+            return {"needs": [{"need": "I want my tea to taste good every morning", "questions": ["Why does my tea taste flat?"]}]}
+        # The same need with its words in another order, and a new question for it.
+        return {"needs": [{"need": "Every morning I want my tea to taste good", "questions": ["How hot should water be for green tea?"]}]}
+
+    monkeypatch.setattr(engine_adapter, "factory", lambda: Replies(seed={"questions": ["What do I need to brew tea at home?"]}, needs=needs))
+    job = run_job(ws, "discover_questions")
+    assert job["result"]["needs_created"] == 1 and job["result"]["candidates_generated"] == 2
+    assert [n.text for n in db.scalars(select(Need))] == ["I want my tea to taste good every morning"]
+    assert {c["need"]["text"] for c in candidates(ws) if c["need"]} == {"I want my tea to taste good every morning"}
+
+
 def test_a_project_with_nothing_to_read_cannot_generate(client, db, monkeypatch):
     monkeypatch.setattr(generate, "read_site", lambda url: ("", "unreachable"))
     monkeypatch.setattr(engine_adapter, "factory", lambda: Replies())

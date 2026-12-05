@@ -47,8 +47,9 @@ class Settings(BaseSettings):
     discover_duplicate_similarity: float = 0.9
     discover_seed_questions: int = 12
     discover_max_offerings: int = 8             # Offerings whose needs one generation works out
-    discover_needs_per_offering: int = 4
-    discover_questions_per_need: int = 3
+    # A first live run with 4 needs of 3 questions for 8 offerings proposed 101 candidates: too many to review.
+    discover_needs_per_offering: int = 3
+    discover_questions_per_need: int = 2
     discover_site_text_limit: int = 8000        # characters of the home page given to the model
 
     # "json" writes one JSON object per log line; anything else writes plain lines.

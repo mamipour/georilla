@@ -4,19 +4,21 @@ GeoRilla tests whether a change to your content would get you cited by AI search
 before you ship the change. You ask the same customer questions in two "worlds" — the web as it
 is, and the web with your change — and it reports whether your share of the answer moved.
 
-This repository holds the first two phases of the product:
+This repository holds the first three phases of the product:
 
 - **Simulate** (phase 1): a simulated engine, worlds and their rules, hand-entered questions,
   and experiments with a measured result.
 - **Observe** (phase 2): the same questions asked on real AI engines, with what each one
   searched for, retrieved and cited.
+- **Discover** (phase 3): candidate questions from your site, from the customer needs behind
+  what you sell, and from the searches real engines ran, for you to accept or reject.
 
 ## Parts
 
 | Part | Where | What it does |
 | --- | --- | --- |
 | API | `backend/app` | FastAPI on Postgres with pgvector |
-| Worker | `backend/app/jobs/worker.py` | Runs queued questions through the simulated engine or a real one |
+| Worker | `backend/app/jobs/worker.py` | Runs queued questions through the simulated engine or a real one, and Discover's generation jobs |
 | Web app | `frontend` | React and Vite |
 
 ## First run
@@ -47,6 +49,7 @@ search results you seed by hand in a world's search cache.
 
 1. **Settings**: add the names and domains that count as you.
 2. **Questions**: add the customer questions you want to be the answer to. A verdict needs five.
+   **Discover** can propose them; see below.
 3. **Worlds**: copy the default world and add the one change to test — an injected search
    result, a rewritten listing, a patched page or a mock page.
 4. **Experiments**: pick the questions and the two worlds, save, then start. The result shows
@@ -102,6 +105,43 @@ Things to know:
   classes and rates are rebuilt from the saved responses; nothing is asked again.
 - An API with web search is not the consumer app. Results describe what the provider's API
   returns, which may differ from what a signed-in person sees.
+
+## Discovering questions
+
+Discover proposes questions; nothing it proposes is observed or used in an experiment until
+you accept it.
+
+1. **What you sell.** Add your offerings, each with the everyday words customers use for that
+   kind of thing ("bread flour", "flour"). "Suggest from my site" reads your home page and
+   proposes them in one model call. Edit or remove anything that is wrong.
+2. **Find questions.** One model call writes questions from your home page and description;
+   one more per offering works out the customer needs behind it and writes questions around
+   each need that name neither you nor the product. The number of calls is shown before you
+   click, and the result records the tokens and, where a price is configured, the cost.
+3. **Engine searches.** Every search a real engine runs during an observation becomes a
+   candidate, linked to the question that was being answered. This needs no model call and
+   happens by itself after each observation.
+4. **Review.** Accept or reject each candidate. With the list focused, A accepts, R rejects,
+   and J and K move.
+
+Things to know:
+
+- **Directness is a rule, not a judgement.** A question is direct when it contains your name,
+  an alias or a domain; adjacent when it contains one of your offerings' words; indirect when
+  it contains neither. It is recomputed when names or words change, and left blank while no
+  offering has words. A search like "King Arthur sourdough starter" counts as direct only if
+  "King Arthur" is one of your aliases.
+- **The same question is not proposed twice.** Two texts are one question when they match once
+  case, spacing and the final punctuation mark are ignored, or when their embeddings are at
+  least `DISCOVER_DUPLICATE_SIMILARITY` alike (0.9). Rejected and removed questions count, so
+  a rejection sticks. Needs are merged the same way.
+- **Only the home page is read.** One page, through the same guarded fetcher as the simulated
+  engine, cut to `DISCOVER_SITE_TEXT_LIMIT` characters. The page text and your description are
+  sent to the model provider.
+- **A search is often not a question.** Mined candidates are kept as the engine wrote them
+  ("sourdough bulk fermentation final proof overnight"), because that is what was searched.
+- **One generation at a time per project.** A job whose worker died is marked failed after
+  fifteen minutes and can be started again.
 
 ## Trying it without keys
 

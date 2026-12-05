@@ -67,3 +67,25 @@ class QuestionIndex:
         if float(scores[best]) >= settings.discover_duplicate_similarity:
             return self.questions[best], vector
         return None, vector
+
+
+class TextIndex:
+    """Short texts (Needs) compared the same way as Questions: equal once normalised, or alike enough."""
+
+    def __init__(self) -> None:
+        self._items: list[object] = []
+        self._by_text: dict[str, object] = {}
+        self._vectors: list[np.ndarray] = []
+
+    def add(self, text: str, item: object) -> None:
+        self._items.append(item)
+        self._by_text.setdefault(normalise(text), item)
+        self._vectors.append(np.asarray(embeddings.embed(text), dtype=np.float32))
+
+    def match(self, text: str) -> object | None:
+        same = self._by_text.get(normalise(text))
+        if same is not None or not self._vectors:
+            return same
+        scores = np.stack(self._vectors) @ np.asarray(embeddings.embed(text), dtype=np.float32)
+        best = int(scores.argmax())
+        return self._items[best] if float(scores[best]) >= settings.discover_duplicate_similarity else None

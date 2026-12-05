@@ -19,7 +19,7 @@ from backend.app.db import session_scope
 from backend.app.discover import directness as rule
 from backend.app.discover import generate, mining
 from backend.app.discover.generate import Business, GenerationError
-from backend.app.discover.similar import QuestionIndex, normalise, ordered_times
+from backend.app.discover.similar import QuestionIndex, TextIndex, normalise, ordered_times
 from backend.app.models import Job, Need, Offering, Project, Question
 
 logger = logging.getLogger(__name__)
@@ -189,18 +189,21 @@ def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tup
 
         for text in seeded:
             propose(text, "seeded")
-        needs = {normalise(need.text): need for need in db.scalars(
-            select(Need).where(Need.project_id == project_id, Need.archived_at.is_(None))
-        )}
+        # A need already known, in the same or nearly the same words, is reused: two Offerings
+        # often lead back to one need.
+        needs = TextIndex()
+        for need in db.scalars(select(Need).where(Need.project_id == project_id, Need.archived_at.is_(None))
+                               .order_by(Need.created_at, Need.id)):
+            needs.add(need.text, need)
         for offering, rows in expanded:
             for row in rows:
-                need = needs.get(normalise(row["need"]))
+                need = needs.match(row["need"])
                 if need is None:
                     need = Need(project_id=project_id, offering_id=offering["id"], text=row["need"], origin="generated",
                                 created_at=next(times))
                     db.add(need)
                     db.flush()
-                    needs[normalise(row["need"])] = need
+                    needs.add(need.text, need)
                     counts["needs_created"] += 1
                 for text in row["questions"]:
                     propose(text, "generated", need.id)

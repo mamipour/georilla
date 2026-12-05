@@ -65,4 +65,5 @@ def embed(text: str) -> list[float]:
 
         return fixture.embed(text)
     model = _load()
-    return model.encode(text, normalize_embeddings=True).tolist()
+    # No progress bar: it would be written to the log stream once per text.
+    return model.encode(text, normalize_embeddings=True, show_progress_bar=False).tolist()
