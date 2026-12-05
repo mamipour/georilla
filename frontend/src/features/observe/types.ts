@@ -63,6 +63,7 @@ export type QuestionObservations = {
   question_id: string;
   text: string;
   simulated_runs: number;
+  has_competitors: boolean;
   queued_today: number;
   targets: TargetObservations[];
 };
@@ -75,3 +76,69 @@ export function rate(value: number | null | undefined, runs: number): string {
 }
 
 export const CLASS_LABEL: Record<string, string> = { own: "Yours", competitor: "Competitor", third_party: "Third party" };
+
+export type QuestionRef = { id: string; text: string };
+
+type SourceCounts = {
+  domain: string;
+  domain_class: "own" | "competitor" | "third_party" | null;
+  retrieved_runs: number;
+  cited_runs: number;
+  question_count: number;
+  questions: QuestionRef[];
+};
+export type SourceDomain = SourceCounts & { pages: number };
+export type SourcePage = SourceCounts & { url: string; title: string };
+
+export type ProjectSources = {
+  days: number | null;
+  runs: number;
+  other_mode_runs: number;
+  search_forced: boolean;
+  domain_count: number;
+  page_count: number;
+  cited_domains_by_class: Record<"own" | "competitor" | "third_party", number>;
+  domains: SourceDomain[];
+  pages: SourcePage[];
+};
+
+export type Waiting =
+  | { kind: "add_questions" | "no_engine_key" | "add_competitors" }
+  | { kind: "observe_questions"; count: number }
+  | { kind: "observation_failures"; count: number; category: string }
+  | { kind: "start_experiment"; experiment_id: string; name: string }
+  | { kind: "read_result"; experiment_id: string; name: string; verdict: string | null };
+
+export type ProjectHome = {
+  project_id: string;
+  name: string;
+  questions: { tracked: number; observed: number; open_ground: number | null; competitors: number };
+  experiments: { draft: number; running: number; finished: number };
+  observation: {
+    engines: string[];
+    active_runs: number;
+    runs_today: number;
+    daily_run_cap: number;
+    cost_today: number | null;
+    runs_without_cost_today: number;
+    schedule_enabled: boolean;
+    next_observation_at: string | null;
+    search_forced: boolean;
+  };
+  waiting: Waiting[];
+};
+
+export type ExperimentCalibration = {
+  experiment_id: string;
+  measured_questions: number;
+  overlap: number | null;
+  questions: {
+    question_id: string;
+    text: string;
+    baseline_runs: number;
+    live_runs: number;
+    overlap: number | null;
+    shared: string[];
+    missing: "no_baseline_runs" | "not_observed" | "engine_cited_nothing" | "simulator_cited_nothing" | null;
+  }[];
+};

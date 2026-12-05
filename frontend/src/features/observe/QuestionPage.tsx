@@ -71,14 +71,14 @@ export function QuestionPage() {
         ) : null}
 
         {targets.map((target) => (
-          <TargetSection key={target.target} target={target} projectId={projectId} simulatedRuns={data?.simulated_runs ?? 0} />
+          <TargetSection key={target.target} target={target} projectId={projectId} simulatedRuns={data?.simulated_runs ?? 0} hasCompetitors={data?.has_competitors ?? false} />
         ))}
       </div>
     </div>
   );
 }
 
-function TargetSection({ target, projectId, simulatedRuns }: { target: TargetObservations; projectId: string; simulatedRuns: number }) {
+function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { target: TargetObservations; projectId: string; simulatedRuns: number; hasCompetitors: boolean }) {
   const runs = target.runs;
   const collecting = target.active > 0;
   return (
@@ -135,7 +135,9 @@ function TargetSection({ target, projectId, simulatedRuns }: { target: TargetObs
             <div className="stat">
               <dt>Open ground</dt>
               <dd>{rate(target.openness, runs)}</dd>
-              <dd className="stat-note">Runs with no competitor named or cited</dd>
+              <dd className="stat-note">
+                {hasCompetitors ? "Runs with no competitor named or cited" : "Add a competitor in Settings to measure this"}
+              </dd>
             </div>
             <div className="stat">
               <dt>Match with simulator</dt>

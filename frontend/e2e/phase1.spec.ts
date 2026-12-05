@@ -28,9 +28,12 @@ test("a question is observed on real engines and an experiment measures a treatm
   await page.getByLabel("Name").fill("Acme");
   await page.getByLabel("Website").fill("acme.com");
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page.getByRole("heading", { name: "Experiments" })).toBeVisible();
+  // A new project opens on its Home, which says what to do first.
+  await expect(page.getByRole("heading", { name: "Acme", level: 1 })).toBeVisible();
   await expect(page.getByText("Fixture mode.")).toBeVisible();
-  const projectUrl = page.url().replace(/\/experiments$/, "");
+  await expect(page.getByRole("region", { name: "Waiting for you" }).getByRole("link", { name: "Add questions" })).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  const projectUrl = page.url().replace(/\/$/, "");
 
   // Five questions, entered by hand.
   await page.goto(`${projectUrl}/questions`);
@@ -55,6 +58,21 @@ test("a question is observed on real engines and an experiment measures a treatm
   await expect(page.locator("a.cite-chip").first()).toHaveAttribute("href", "https://reviews.example.org/roundup");
   await page.goto(`${projectUrl}/questions`);
   await expect(page.getByText(/Live: named you 0% \(0 of 15\)/)).toBeVisible();
+
+  // Sources adds the observations up by domain and page; Home counts what has been observed.
+  await page.getByRole("link", { name: "Sources" }).click();
+  await expect(page.getByText("From 15 completed runs.")).toBeVisible();
+  const domains = page.getByRole("region", { name: "Domains" });
+  await expect(domains.getByRole("row", { name: /reviews\.example\.org/ })).toContainText("15 of 15 runs");
+  await expect(domains.getByRole("link", { name: QUESTIONS[0] }).first()).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.getByRole("button", { name: "Pages" }).click();
+  await expect(page.getByRole("region", { name: "Pages" }).getByRole("link", { name: "Example Reviews" })).toBeVisible();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.getByText("1 observed on real engines")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Observe 4 questions" })).toBeVisible();
+  await expect(page.getByText("15 of 200 runs used today")).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
 
   // A treatment world with one rule: the project's page injected first.
   await page.goto(`${projectUrl}/worlds`);
@@ -86,6 +104,8 @@ test("a question is observed on real engines and an experiment measures a treatm
   await expect(page.getByText("Supported: ship it")).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText("20 of 20 runs completed.")).toBeVisible();
   await expect(page.getByText("A rule fired in 10 of 10 treatment runs.")).toBeVisible();
+  // The one observed question lets the simulated baseline be compared with the real engines.
+  await expect(page.getByText(/Simulated baseline against live answers, on 1 of 5 questions/)).toBeVisible();
   const primary = page.getByRole("row", { name: /Visibility share \(primary\)/ });
   await expect(primary.getByRole("cell").first()).toHaveText("0.0%");
   expect(await seriousViolations(page)).toEqual([]);

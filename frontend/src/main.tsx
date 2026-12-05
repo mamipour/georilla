@@ -9,7 +9,9 @@ import { ExperimentPage } from "@/features/experiments/ExperimentPage";
 import { ExperimentSetup } from "@/features/experiments/ExperimentSetup";
 import { ExperimentsPage } from "@/features/experiments/ExperimentsPage";
 import { QuestionsPage } from "@/features/experiments/QuestionsPage";
+import { HomePage } from "@/features/observe/HomePage";
 import { QuestionPage } from "@/features/observe/QuestionPage";
+import { SourcesPage } from "@/features/observe/SourcesPage";
 import { ProjectSettings } from "@/features/projects/ProjectSettings";
 import { WorldPage } from "@/features/worlds/WorldPage";
 import { WorldsPage } from "@/features/worlds/WorldsPage";
@@ -27,7 +29,8 @@ const router = createBrowserRouter([
     element: <Shell />,
     children: [
       { index: true, element: <ProjectList /> },
-      { path: "projects/:projectId", element: <Navigate to="experiments" replace /> },
+      { path: "projects/:projectId", element: <HomePage /> },
+      { path: "projects/:projectId/sources", element: <SourcesPage /> },
       { path: "projects/:projectId/questions", element: <QuestionsPage /> },
       { path: "projects/:projectId/questions/:questionId", element: <QuestionPage /> },
       { path: "projects/:projectId/experiments", element: <ExperimentsPage /> },

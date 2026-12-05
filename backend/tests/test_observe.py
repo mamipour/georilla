@@ -3,10 +3,12 @@ import pathlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from backend.app.adapters.engine import EngineError
 from backend.app.config import settings
+from backend.app.main import app
 from backend.app.models import (
     Project,
     Run,
@@ -18,6 +20,7 @@ from backend.app.models import (
 from backend.app.observe import targets
 from backend.app.observe.runner import Brand, rank_mentions
 from backend.app.services import observe as observe_service
+from backend.app.services.accounts import create_user
 from backend.tests.helpers import MODEL, Workspace, drain
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -305,3 +308,107 @@ def test_no_match_figure_when_the_engine_cited_nothing(client, monkeypatch):
     assert detail["simulated_runs"] == 1
     assert detail["targets"][0]["calibration_overlap"] is None
     assert detail["targets"][0]["calibration_missing"] == "nothing_cited"
+
+
+def test_sources_home_and_experiment_calibration_add_up_the_observations(client, monkeypatch):
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    ws = Workspace(client)
+    empty = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
+    assert empty["questions"] == {"tracked": 0, "observed": 0, "open_ground": None, "competitors": 0}
+    assert [w["kind"] for w in empty["waiting"]] == ["add_questions"]
+    assert client.get(f"/api/v1/projects/{ws.project_id}/sources").json()["domains"] == []
+
+    first, second = question(ws, "best crm for startups"), question(ws, "crm with email sync")
+    waiting = [w["kind"] for w in client.get(f"/api/v1/projects/{ws.project_id}/home").json()["waiting"]]
+    assert waiting == ["observe_questions", "add_competitors"]
+
+    ws.post(f"/projects/{ws.project_id}/competitors", {"name": "Example Reviews", "domains": ["reviews.example.org"]})
+    assert ws.post(f"/questions/{first}/observe", {"k": 2}).status_code == 202
+    assert set(drain()) == {"completed"}
+
+    sources = client.get(f"/api/v1/projects/{ws.project_id}/sources").json()
+    assert sources["runs"] == 6 and sources["days"] is None and sources["other_mode_runs"] == 0
+    top = sources["domains"][0]
+    assert top["cited_runs"] == 6 and top["retrieved_runs"] == 6 and top["pages"] == 1
+    assert top["question_count"] == 1 and top["questions"] == [{"id": first, "text": "best crm for startups"}]
+    rival = next(d for d in sources["domains"] if d["domain"] == "reviews.example.org")
+    assert rival["domain_class"] == "competitor"
+    assert sources["cited_domains_by_class"] == {"own": 0, "competitor": 1, "third_party": 1}
+    uncited = [p for p in sources["pages"] if p["cited_runs"] == 0]
+    assert uncited and all(p["question_count"] == 0 and p["retrieved_runs"] == 6 for p in uncited)
+    assert client.get(f"/api/v1/projects/{ws.project_id}/sources?days=7").json()["runs"] == 6
+    assert client.get(f"/api/v1/projects/{ws.project_id}/sources?days=3").status_code == 422
+
+    home = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
+    # One of two Questions is observed, and a competitor is cited in every answer to it.
+    assert home["questions"] == {"tracked": 2, "observed": 1, "open_ground": 0, "competitors": 1}
+    assert home["observation"]["runs_today"] == 6 and home["observation"]["active_runs"] == 0
+    assert home["observation"]["engines"] == ["ChatGPT", "Claude", "Perplexity"]
+    assert [(w["kind"], w.get("count")) for w in home["waiting"]] == [("observe_questions", 1)]
+
+    experiment = ws.post(f"/projects/{ws.project_id}/experiments", {
+        "name": "baseline", "baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id,
+        "question_ids": [first, second], "n": 1, "model": MODEL,
+    }).json()["id"]
+    draft = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
+    assert draft["experiments"] == {"draft": 1, "running": 0, "finished": 0}
+    assert {"kind": "start_experiment", "experiment_id": experiment, "name": "baseline"} in draft["waiting"]
+    before = client.get(f"/api/v1/experiments/{experiment}/calibration").json()
+    assert before["overlap"] is None and {q["missing"] for q in before["questions"]} == {"no_baseline_runs"}
+
+    ws.post(f"/experiments/{experiment}/start")
+    drain()
+    calibration = client.get(f"/api/v1/experiments/{experiment}/calibration").json()
+    rows = {q["question_id"]: q for q in calibration["questions"]}
+    assert rows[first]["overlap"] == 1.0 and rows[first]["live_runs"] == 6 and rows[first]["shared"]
+    assert rows[second]["overlap"] is None and rows[second]["missing"] == "not_observed"
+    assert calibration["measured_questions"] == 1 and calibration["overlap"] == 1.0
+    done = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
+    assert done["experiments"]["finished"] == 1
+    assert [w for w in done["waiting"] if w["kind"] == "read_result"][0]["name"] == "baseline"
+
+
+def test_another_users_project_views_are_refused(client, db):
+    ws = Workspace(client)
+    create_user(db, "other", "another long password")
+    db.commit()
+    with TestClient(app) as other:
+        assert other.post("/api/v1/auth/login", json={"username": "other", "password": "another long password"}).status_code == 200
+        for path in ("home", "sources"):
+            assert other.get(f"/api/v1/projects/{ws.project_id}/{path}").status_code == 403
+
+
+def test_changing_who_counts_re_measures_the_stored_observations(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    ws = Workspace(client)
+    qid = question(ws, "best crm for startups")
+    assert ws.post(f"/questions/{qid}/observe", {"targets": [CHATGPT], "k": 2}).status_code == 202
+    assert drain() == ["completed"] * 2
+
+    # No competitor on record: open ground cannot be said either way.
+    before = client.get(f"/api/v1/questions/{qid}/observations").json()
+    assert before["has_competitors"] is False and before["targets"][0]["openness"] is None
+    assert client.get(f"/api/v1/projects/{ws.project_id}/question-stats").json()["stats"][qid]["openness"] is None
+    assert client.get(f"/api/v1/projects/{ws.project_id}/home").json()["questions"]["open_ground"] is None
+    raw_before = [row.raw for row in db.scalars(select(RunRawOutput).order_by(RunRawOutput.run_id))]
+
+    # A competitor that the stored answers cite: both runs now count against open ground.
+    rival = ws.post(f"/projects/{ws.project_id}/competitors", {"name": "Example Reviews", "domains": ["reviews.example.org"]}).json()
+    after = client.get(f"/api/v1/questions/{qid}/observations").json()
+    assert after["has_competitors"] is True and after["targets"][0]["openness"] == 0.0
+    assert {s["domain_class"] for s in after["targets"][0]["sources"] if "reviews.example.org" in s["url"]} == {"competitor"}
+    db.expire_all()
+    runs = db.scalars(select(Run).where(Run.mode == "native")).all()
+    assert all(r.metrics["competitor_cited"] and r.metrics["engine_target"] == CHATGPT for r in runs)
+    assert all(r.metrics["forced_search"] is False and r.metrics["searched"] for r in runs)
+    assert db.scalars(select(RunMention.name).where(RunMention.kind == "competitor")).all() == ["Example Reviews"] * 2
+    assert client.get(f"/api/v1/projects/{ws.project_id}/home").json()["questions"]["open_ground"] == 0
+    assert [row.raw for row in db.scalars(select(RunRawOutput).order_by(RunRawOutput.run_id))] == raw_before
+
+    # Naming the cited site as one of your own domains turns those citations into yours.
+    client.delete(f"/api/v1/competitors/{rival['id']}")
+    patched = client.patch(f"/api/v1/projects/{ws.project_id}", json={"extra_domains": ["reviews.example.org"]})
+    assert patched.status_code == 200
+    mine = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
+    assert mine["citation_rate"] == 1.0 and mine["openness"] is None
+    assert {s["domain_class"] for s in mine["sources"] if "reviews.example.org" in s["url"]} == {"own"}

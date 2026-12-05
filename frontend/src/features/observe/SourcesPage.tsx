@@ -1,0 +1,145 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import { api } from "@/api/client";
+import { CLASS_LABEL, type ProjectSources, type QuestionRef } from "@/features/observe/types";
+
+const RANGES: { label: string; days: number | null }[] = [
+  { label: "7 days", days: 7 },
+  { label: "30 days", days: 30 },
+  { label: "90 days", days: 90 },
+  { label: "All time", days: null },
+];
+
+/** Where real AI engines get their answers for this project's questions. */
+export function SourcesPage() {
+  const { projectId = "" } = useParams();
+  const [days, setDays] = useState<number | null>(null);
+  const [view, setView] = useState<"domains" | "pages">("domains");
+
+  const sources = useQuery({
+    queryKey: ["sources", projectId, days],
+    queryFn: () => api<ProjectSources>(`/api/v1/projects/${projectId}/sources${days ? `?days=${days}` : ""}`),
+  });
+  const data = sources.data;
+  const rows = view === "domains" ? data?.domains ?? [] : data?.pages ?? [];
+  const total = view === "domains" ? data?.domain_count ?? 0 : data?.page_count ?? 0;
+
+  return (
+    <div className="page">
+      <div className="page-wide">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="page-title mb-1">Sources</h1>
+            <p className="muted text-sm">
+              The domains and pages real AI engines retrieved and cited when asked your questions.
+            </p>
+          </div>
+          <span className="badge-live" title="From real AI engines, not GeoRilla's simulator">Live</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="segmented" role="group" aria-label="Date range">
+            {RANGES.map((range) => (
+              <button key={range.label} type="button" aria-pressed={days === range.days} onClick={() => setDays(range.days)}>
+                {range.label}
+              </button>
+            ))}
+          </div>
+          <div className="segmented" role="group" aria-label="Group by">
+            <button type="button" aria-pressed={view === "domains"} onClick={() => setView("domains")}>Domains</button>
+            <button type="button" aria-pressed={view === "pages"} onClick={() => setView("pages")}>Pages</button>
+          </div>
+        </div>
+
+        {sources.isPending ? <p className="muted text-sm">Loading…</p> : null}
+        {sources.isError ? <p role="alert" className="danger text-sm">The sources could not be loaded.</p> : null}
+
+        {data ? (
+          <>
+            <p className="muted text-sm" role="status">
+              From {data.runs} completed run{data.runs === 1 ? "" : "s"}
+              {data.search_forced ? " in which a search was required" : ""}.
+              {data.runs
+                ? ` Cited domains: ${data.cited_domains_by_class.own} yours, ${data.cited_domains_by_class.competitor} competitor, ${data.cited_domains_by_class.third_party} third party.`
+                : ""}
+              {data.other_mode_runs
+                ? ` ${data.other_mode_runs} run${data.other_mode_runs === 1 ? "" : "s"} made with the other search setting ${data.other_mode_runs === 1 ? "is" : "are"} not counted.`
+                : ""}
+            </p>
+
+            {rows.length === 0 ? (
+              <p className="panel p-6 text-sm">
+                {data.runs === 0
+                  ? days
+                    ? "No sources in this date range."
+                    : "No question has been observed yet. Open Questions and choose Observe all."
+                  : "The engines retrieved and cited nothing in these runs: they answered from memory. Settings has an option to make every observation search the web."}
+              </p>
+            ) : (
+              <section className="panel overflow-x-auto p-4" aria-label={view === "domains" ? "Domains" : "Pages"}>
+                <table className="result-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{view === "domains" ? "Domain" : "Page"}</th>
+                      <th scope="col">Whose</th>
+                      <th scope="col">Cited in</th>
+                      <th scope="col">Retrieved in</th>
+                      {view === "domains" ? <th scope="col">Pages</th> : null}
+                      <th scope="col">Questions it was cited for</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => {
+                      const key = "url" in row ? row.url : row.domain;
+                      return (
+                        <tr key={key}>
+                          <th scope="row" className="max-w-[340px] font-normal">
+                            {"url" in row ? (
+                              <>
+                                <a className="link break-words" href={row.url} target="_blank" rel="noreferrer">{row.title || row.url}</a>
+                                <span className="muted block break-all text-xs">{row.url}</span>
+                              </>
+                            ) : (
+                              <span className="break-all">{row.domain}</span>
+                            )}
+                          </th>
+                          <td>
+                            <span className={`class-pill class-pill-${row.domain_class ?? "third_party"}`}>
+                              {CLASS_LABEL[row.domain_class ?? "third_party"]}
+                            </span>
+                          </td>
+                          <td>{row.cited_runs} of {data.runs} runs</td>
+                          <td>{row.retrieved_runs} of {data.runs} runs</td>
+                          {"pages" in row ? <td>{row.pages}</td> : null}
+                          <td className="max-w-[320px]"><QuestionLinks projectId={projectId} questions={row.questions} count={row.question_count} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {total > rows.length ? (
+                  <p className="muted mt-3 text-xs">Showing the {rows.length} most cited of {total}.</p>
+                ) : null}
+              </section>
+            )}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function QuestionLinks({ projectId, questions, count }: { projectId: string; questions: QuestionRef[]; count: number }) {
+  if (count === 0) return <span className="muted">Retrieved, never cited</span>;
+  return (
+    <ul className="grid gap-0.5">
+      {questions.map((question) => (
+        <li key={question.id}>
+          <Link className="link" to={`/projects/${projectId}/questions/${question.id}`}>{question.text}</Link>
+        </li>
+      ))}
+      {count > questions.length ? <li className="muted">and {count - questions.length} more</li> : null}
+    </ul>
+  );
+}

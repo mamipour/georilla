@@ -15,7 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
 from backend.app.adapters.engine import EngineError, cost_of
 from backend.app.db import session_scope
@@ -106,6 +107,67 @@ def measure(extracted: Extracted, brands: list[Brand]) -> tuple[dict, list[tuple
     return metrics, citations, mentions
 
 
+def project_brands(db: Session, project: Project) -> list[Brand]:
+    """The project's own brand first, then each competitor."""
+    brands = [Brand("brand", project.name, [project.name, *(project.aliases or [])],
+                    [project.website_url, *(project.extra_domains or [])])]
+    for rival in db.scalars(select(Competitor).where(
+        Competitor.project_id == project.id, Competitor.archived_at.is_(None),
+    ).order_by(Competitor.created_at, Competitor.id)):
+        brands.append(Brand("competitor", rival.name, [rival.name, *(rival.aliases or [])],
+                            list(rival.domains or []), rival.id))
+    return brands
+
+
+def owner_class(url: str, own: Brand, rivals: list[Brand]) -> str:
+    if is_project_url(url, own.domains):
+        return "own"
+    if any(is_project_url(url, rival.domains) for rival in rivals):
+        return "competitor"
+    return "third_party"
+
+
+def remeasure_project(db: Session, project_id: uuid.UUID) -> int:
+    """Re-derive who is named and cited in every stored observation of a project.
+
+    Called when the brand or the competitors change: mentions, owner classes and
+    metrics depend on them, and are rebuilt from each run's stored raw body. The
+    raw body, the answer text, the queries and the citations do not change.
+    """
+    project = db.get(Project, project_id)
+    if project is None:
+        return 0
+    brands = project_brands(db, project)
+    own, rivals = brands[0], brands[1:]
+    rows = db.execute(
+        select(Run, RunRawOutput).join(RunRawOutput, RunRawOutput.run_id == Run.id)
+        .join(Conversation, Conversation.id == Run.conversation_id)
+        .where(Conversation.project_id == project_id, Run.mode == "native", Run.status == "completed")
+    ).all()
+    count = 0
+    for run, stored in rows:
+        target = targets.get(stored.target)
+        if target is None:
+            continue
+        try:
+            extracted = extract(target.provider, stored.raw)
+        except ExtractionError:
+            logger.warning("observation %s: stored body no longer parses; left as it was", run.id)
+            continue
+        metrics, _, mentions = measure(extracted, brands)
+        metrics["engine_target"] = run.engine_target
+        metrics["forced_search"] = bool((run.metrics or {}).get("forced_search"))
+        run.metrics = metrics
+        db.execute(delete(RunMention).where(RunMention.run_id == run.id))
+        for brand, position in mentions:
+            db.add(RunMention(run_id=run.id, kind=brand.kind, name=brand.name,
+                              competitor_id=brand.competitor_id, position=position))
+        for observation in db.scalars(select(SourceObservation).where(SourceObservation.run_id == run.id)):
+            observation.domain_class = owner_class(observation.url, own, rivals)
+        count += 1
+    return count
+
+
 def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) -> str:
     from backend.app.adapters.runner import FINAL_STATUSES, Events
 
@@ -119,13 +181,7 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
         forced = bool((run.config or {}).get("force_search")) and bool(target and target.can_force_search)
         question = db.scalar(select(Message.content).where(Message.run_id == run.id, Message.role == "user")) \
             or str((run.config or {}).get("question") or "")
-        brands = [Brand("brand", project.name, [project.name, *(project.aliases or [])],
-                        [project.website_url, *(project.extra_domains or [])])]
-        for rival in db.scalars(select(Competitor).where(
-            Competitor.project_id == project.id, Competitor.archived_at.is_(None),
-        )):
-            brands.append(Brand("competitor", rival.name, [rival.name, *(rival.aliases or [])],
-                                list(rival.domains or []), rival.id))
+        brands = project_brands(db, project)
 
     events = Events(run_id)
     raw: dict | None = None
@@ -211,17 +267,11 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
         for position, query in enumerate(extracted.queries, start=1):
             db.add(RunQuery(run_id=run_id, position=position, query=query))
         for source in extracted.sources:
-            if is_project_url(source.url, own.domains):
-                domain_class = "own"
-            elif any(is_project_url(source.url, rival.domains) for rival in rivals):
-                domain_class = "competitor"
-            else:
-                domain_class = "third_party"
             db.add(SourceObservation(
                 run_id=run_id, url=source.url, title=source.title, snippet="", turn=1,
                 sequence=first_sequence.get(source.number, 0), opened=False,
                 cited=source.number in cited, citation_number=source.number,
-                domain_class=domain_class, retrieved_by=source.retrieved_by,
+                domain_class=owner_class(source.url, own, rivals), retrieved_by=source.retrieved_by,
             ))
         for number, sentence_index in citations:
             db.add(RunCitation(run_id=run_id, citation_number=number, sentence_index=sentence_index, url=registry[number]))

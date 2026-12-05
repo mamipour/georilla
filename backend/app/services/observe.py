@@ -23,6 +23,7 @@ from backend.app.models import (
     World,
 )
 from backend.app.observe import targets as registry
+from backend.app.observe.runner import remeasure_project
 from backend.app.services.ownership import owned_project, owned_question
 
 MAX_K = 20
@@ -75,6 +76,8 @@ def create_competitor(db: Session, user, project_id: uuid.UUID, name: str, alias
     row = Competitor(project_id=project_id, name=name[:200], aliases=_clean(aliases), domains=_clean(domains))
     db.add(row)
     db.flush()
+    # Observations already stored are measured again against the new list.
+    remeasure_project(db, project_id)
     return row
 
 
@@ -98,6 +101,7 @@ def update_competitor(db: Session, user, competitor_id: uuid.UUID, patch: dict) 
     if patch.get("domains") is not None:
         row.domains = _clean(patch["domains"])
     db.flush()
+    remeasure_project(db, row.project_id)
     return row
 
 
@@ -105,6 +109,7 @@ def archive_competitor(db: Session, user, competitor_id: uuid.UUID) -> uuid.UUID
     row = owned_competitor(db, user, competitor_id)
     row.archived_at = datetime.now(UTC)
     db.flush()
+    remeasure_project(db, row.project_id)
     return row.id
 
 
@@ -187,10 +192,10 @@ def observe_question(db: Session, user, question_id: uuid.UUID, target_keys: lis
 
 def observe_project(db: Session, user, project_id: uuid.UUID, target_keys: list[str] | None, k: int | None) -> dict:
     project = owned_project(db, project_id, user)
-    return _observe(db, project, _accepted(db, project.id), target_keys, k)
+    return _observe(db, project, accepted_questions(db, project.id), target_keys, k)
 
 
-def _accepted(db: Session, project_id: uuid.UUID) -> list[Question]:
+def accepted_questions(db: Session, project_id: uuid.UUID) -> list[Question]:
     return list(db.scalars(
         select(Question).where(
             Question.project_id == project_id, Question.archived_at.is_(None), Question.status == "accepted",
@@ -224,7 +229,7 @@ def run_due_schedules() -> int:
         ))
         for project in due:
             keys = project_targets(project)
-            questions = _accepted(db, project.id)
+            questions = accepted_questions(db, project.id)
             if keys and questions:
                 total += queue_batch(db, project, questions, keys, project.observe_k, partial=True)
             project.next_observation_at = now + SCHEDULE_EVERY
@@ -240,7 +245,7 @@ def _forced(run: Run) -> bool:
     return bool((run.config or {}).get("force_search"))
 
 
-def _in_mode(runs: list[Run], project: Project) -> tuple[list[Run], int]:
+def in_mode(runs: list[Run], project: Project) -> tuple[list[Run], int]:
     """The runs made under the project's current search setting, and how many were not.
 
     A forced search and a free one answer different questions, so their rates
@@ -255,7 +260,15 @@ def _in_mode(runs: list[Run], project: Project) -> tuple[list[Run], int]:
     return kept, len(runs) - len(kept)
 
 
-def _rates(runs: list[Run]) -> dict:
+def has_competitors(db: Session, project_id: uuid.UUID) -> bool:
+    return bool(db.scalar(select(func.count(Competitor.id)).where(
+        Competitor.project_id == project_id, Competitor.archived_at.is_(None),
+    )))
+
+
+def rates(runs: list[Run], *, rivals: bool = True) -> dict:
+    """Rates over completed runs. Without competitors on record (`rivals` false) openness
+    has no meaning, so it is left empty instead of reading as 100% open."""
     done = [r for r in runs if r.status == "completed" and r.metrics]
     count = len(done)
 
@@ -271,11 +284,11 @@ def _rates(runs: list[Run]) -> dict:
         "citation_rate": share("cited"),
         "searched_rate": share("searched"),
         "visibility_share": sum(float(r.metrics.get("visibility_share") or 0) for r in done) / count if count else None,
-        "openness": 1 - rival / count if count else None,
+        "openness": 1 - rival / count if count and rivals else None,
     }
 
 
-def _native_runs(db: Session, *, project_id: uuid.UUID | None = None, question_id: uuid.UUID | None = None) -> list[Run]:
+def native_runs(db: Session, *, project_id: uuid.UUID | None = None, question_id: uuid.UUID | None = None) -> list[Run]:
     statement = select(Run).where(Run.mode == "native", Run.question_id.is_not(None))
     if question_id is not None:
         statement = statement.where(Run.question_id == question_id)
@@ -289,19 +302,23 @@ def _native_runs(db: Session, *, project_id: uuid.UUID | None = None, question_i
 def question_stats(db: Session, user, project_id: uuid.UUID) -> dict:
     """Per question: rates over all its completed observations, and per engine target."""
     project = owned_project(db, project_id, user)
+    rivals = has_competitors(db, project.id)
     grouped: dict[str, list[Run]] = {}
-    for run in _in_mode(_native_runs(db, project_id=project_id), project)[0]:
+    for run in in_mode(native_runs(db, project_id=project_id), project)[0]:
         grouped.setdefault(str(run.question_id), []).append(run)
     out = {}
     for question_id, runs in grouped.items():
         by_target: dict[str, list[Run]] = {}
         for run in runs:
             by_target.setdefault(run.engine_target or "", []).append(run)
-        out[question_id] = {**_rates(runs), "targets": {key: _rates(rows) for key, rows in by_target.items()}}
+        out[question_id] = {
+            **rates(runs, rivals=rivals),
+            "targets": {key: rates(rows, rivals=rivals) for key, rows in by_target.items()},
+        }
     return out
 
 
-def _cited_hosts(db: Session, run_ids: list[uuid.UUID]) -> set[str]:
+def cited_hosts(db: Session, run_ids: list[uuid.UUID]) -> set[str]:
     if not run_ids:
         return set()
     urls = db.scalars(select(SourceObservation.url).where(
@@ -314,12 +331,13 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
     """Everything observed for one Question, per engine target."""
     question = owned_question(db, question_id, user)
     project = db.get(Project, question.project_id)
-    runs = _native_runs(db, question_id=question.id)
+    rivals = has_competitors(db, project.id)
+    runs = native_runs(db, question_id=question.id)
     simulated = list(db.scalars(select(Run.id).where(
         Run.question_id == question.id, Run.mode != "native", Run.status == "completed",
         (Run.condition.is_(None)) | (Run.condition == "baseline"),
     )))
-    simulated_hosts = _cited_hosts(db, simulated)
+    simulated_hosts = cited_hosts(db, simulated)
 
     by_target: dict[str, list[Run]] = {}
     for run in runs:
@@ -327,7 +345,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
 
     out = []
     for key, every in by_target.items():
-        rows, other_mode = _in_mode(every, project)
+        rows, other_mode = in_mode(every, project)
         done = [r for r in rows if r.status == "completed"]
         ids = [r.id for r in done]
         queries: dict[str, int] = {}
@@ -346,7 +364,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
                 })
                 entry["retrieved_runs"] += 1
                 entry["cited_runs"] += 1 if observation.cited else 0
-        live_hosts = _cited_hosts(db, ids)
+        live_hosts = cited_hosts(db, ids)
         union = live_hosts | simulated_hosts
         target = registry.get(key)
         out.append({
@@ -358,7 +376,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
             "search_forced": bool(project.observe_force_search and target and target.can_force_search),
             # Runs made under the other search setting: kept, but left out of every figure here.
             "other_mode_runs": other_mode,
-            **_rates(rows),
+            **rates(rows, rivals=rivals),
             # Domains cited by both the simulated baseline and this engine, over domains cited by either.
             # None when the engine cited nothing: that says it did not search, not that the simulator is off.
             "calibration_overlap": len(live_hosts & simulated_hosts) / len(union) if simulated and live_hosts else None,
@@ -384,7 +402,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
     out.sort(key=lambda row: row["target"])
     return {
         "question_id": str(question.id), "text": question.text,
-        "simulated_runs": len(simulated), "targets": out,
+        "simulated_runs": len(simulated), "targets": out, "has_competitors": rivals,
         "queued_today": runs_queued_today(db, question.project_id),
     }
 

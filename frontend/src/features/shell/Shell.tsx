@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { FlaskConical, Folder, Globe, HelpCircle, LayoutGrid, LogOut, MessageSquare, Search, Settings } from "lucide-react";
+import { FlaskConical, Folder, Globe, HelpCircle, House, LayoutGrid, Link2, LogOut, MessageSquare, Search, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useMatches } from "react-router";
 import { api, setCsrf } from "@/api/client";
@@ -84,7 +84,9 @@ export function Shell() {
     { id: "projects", label: "Projects", hint: "Workspace", to: "/" },
     ...(projectId
       ? [
+          { id: "home", label: "Project home", hint: "Workspace", to: `/projects/${projectId}` },
           { id: "questions", label: "Questions", hint: "Workspace", to: `/projects/${projectId}/questions` },
+          { id: "sources", label: "Sources", hint: "Workspace", to: `/projects/${projectId}/sources` },
           { id: "experiments", label: "Experiments", hint: "Workspace", to: `/projects/${projectId}/experiments` },
           {
             id: "new-experiment",
@@ -264,7 +266,9 @@ function ProjectSections({
   onNavigate?: () => void;
 }) {
   const items = [
+    { to: "", label: "Home", icon: <House aria-hidden size={16} /> },
     { to: "questions", label: "Questions", icon: <HelpCircle aria-hidden size={16} /> },
+    { to: "sources", label: "Sources", icon: <Link2 aria-hidden size={16} /> },
     { to: "experiments", label: "Experiments", icon: <FlaskConical aria-hidden size={16} /> },
     { to: "worlds", label: "Worlds", icon: <Globe aria-hidden size={16} /> },
     { to: "conversations", label: "Explore", icon: <MessageSquare aria-hidden size={16} /> },
@@ -277,7 +281,8 @@ function ProjectSections({
           <NavLink
             key={item.to}
             className="nav-row nav-nested"
-            to={`/projects/${projectId}/${item.to}`}
+            to={item.to ? `/projects/${projectId}/${item.to}` : `/projects/${projectId}`}
+            end={!item.to}
             onClick={onNavigate}
           >
             {item.label}
@@ -286,7 +291,8 @@ function ProjectSections({
           <RailLink
             key={item.to}
             nested
-            to={`/projects/${projectId}/${item.to}`}
+            to={item.to ? `/projects/${projectId}/${item.to}` : `/projects/${projectId}`}
+            end={!item.to}
             label={item.label}
             icon={item.icon}
             onClick={onNavigate}

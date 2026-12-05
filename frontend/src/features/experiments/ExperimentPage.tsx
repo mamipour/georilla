@@ -14,6 +14,7 @@ import {
   type QuestionResult,
   type World,
 } from "@/features/experiments/types";
+import type { ExperimentCalibration } from "@/features/observe/types";
 import { WorldDiff } from "@/features/experiments/WorldDiff";
 
 const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
@@ -138,6 +139,37 @@ export function ExperimentPage() {
   );
 }
 
+/** How far the simulated baseline cites the same domains as real engines, for the questions observed. */
+function CalibrationTile({ experimentId, projectId, finished }: { experimentId: string; projectId: string; finished: boolean }) {
+  const calibration = useQuery({
+    queryKey: ["experiment-calibration", experimentId, finished],
+    queryFn: () => api<ExperimentCalibration>(`/api/v1/experiments/${experimentId}/calibration`),
+  });
+  const data = calibration.data;
+  const total = data?.questions.length ?? 0;
+  const observed = data?.questions.filter((question) => question.live_runs > 0).length ?? 0;
+  const silent = data?.questions.filter((question) => question.missing === "engine_cited_nothing").length ?? 0;
+  return (
+    <div className="verdict verdict-flat">
+      <dt>Match with real engines</dt>
+      <dd className="font-medium">
+        {!data ? "…" : data.overlap === null ? "Not measured" : `${percent(data.overlap)} of cited domains shared`}
+      </dd>
+      <dd className="muted">
+        {!data
+          ? "Comparing with observations"
+          : data.overlap !== null
+            ? `Simulated baseline against live answers, on ${data.measured_questions} of ${total} questions`
+            : observed === 0
+              ? <>None of these questions has been observed. <Link className="link" to={`/projects/${projectId}/questions`}>Observe them</Link></>
+              : silent
+                ? "The real engines cited no source for these questions, so there is nothing to compare"
+                : "Appears once baseline runs have finished"}
+      </dd>
+    </div>
+  );
+}
+
 function Result({ experiment, result, projectId }: { experiment: Experiment; result: ExperimentResult; projectId: string }) {
   const primary = result.metrics.visibility_share;
   const finished = experiment.status === "finished";
@@ -163,11 +195,7 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
               : "Interval appears when every run has finished"}
           </dd>
         </div>
-        <div className="verdict verdict-flat">
-          <dt>Calibration</dt>
-          <dd className="font-medium">Not measured yet</dd>
-          <dd className="muted">Comparing with live AI engines arrives with Observe</dd>
-        </div>
+        <CalibrationTile experimentId={experiment.id} projectId={projectId} finished={finished} />
       </dl>
 
       <section aria-label="Checks" className="panel p-4 text-sm">

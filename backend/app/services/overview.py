@@ -1,0 +1,218 @@
+"""Project-wide views built from observations: sources, the home summary, and how
+far an experiment's simulated baseline matches what real engines cite."""
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.app.measure.identity import host_of
+from backend.app.models import Competitor, Experiment, Project, Question, Run, SourceObservation
+from backend.app.observe import targets as registry
+from backend.app.services import observe
+from backend.app.services.ownership import owned_experiment, owned_project
+
+MAX_DOMAINS = 100
+MAX_PAGES = 200
+QUESTIONS_PER_ROW = 5
+RANGES = (7, 30, 90)
+
+
+def _question_refs(ids: set[str], texts: dict[str, str]) -> dict:
+    known = sorted((texts[i], i) for i in ids if i in texts)
+    return {
+        "question_count": len(known),
+        "questions": [{"id": i, "text": text} for text, i in known[:QUESTIONS_PER_ROW]],
+    }
+
+
+def project_sources(db: Session, user, project_id: uuid.UUID, days: int | None) -> dict:
+    """Every domain and page real engines retrieved or cited for the project's Questions.
+
+    Counts are runs, not occurrences: a page cited three times in one answer counts once.
+    """
+    project = owned_project(db, project_id, user)
+    runs, other_mode = observe.in_mode(observe.native_runs(db, project_id=project.id), project)
+    done = [r for r in runs if r.status == "completed"]
+    if days is not None:
+        since = datetime.now(UTC) - timedelta(days=days)
+        done = [r for r in done if r.created_at >= since]
+    question_of = {r.id: str(r.question_id) for r in done}
+    texts = {str(q.id): q.text for q in db.scalars(select(Question).where(Question.project_id == project.id))}
+
+    pages: dict[str, dict] = {}
+    domains: dict[str, dict] = {}
+    if done:
+        rows = db.scalars(select(SourceObservation).where(SourceObservation.run_id.in_(list(question_of))))
+        for row in rows:
+            host = host_of(row.url)
+            if not host:
+                continue
+            page = pages.setdefault(row.url, {
+                "url": row.url, "title": row.title, "domain": host, "domain_class": row.domain_class,
+                "retrieved": set(), "cited": set(), "question_ids": set(),
+            })
+            domain = domains.setdefault(host, {
+                "domain": host, "domain_class": row.domain_class,
+                "retrieved": set(), "cited": set(), "question_ids": set(), "urls": set(),
+            })
+            for entry in (page, domain):
+                entry["retrieved"].add(row.run_id)
+                if row.cited:
+                    entry["cited"].add(row.run_id)
+                    entry["question_ids"].add(question_of[row.run_id])
+            domain["urls"].add(row.url)
+
+    def finish(entry: dict) -> dict:
+        out = {k: v for k, v in entry.items() if k not in ("retrieved", "cited", "question_ids", "urls")}
+        out["retrieved_runs"] = len(entry["retrieved"])
+        out["cited_runs"] = len(entry["cited"])
+        # The Questions whose answers cited this source.
+        out.update(_question_refs(entry["question_ids"], texts))
+        if "urls" in entry:
+            out["pages"] = len(entry["urls"])
+        return out
+
+    def ordered(entries: dict[str, dict], key: str, limit: int) -> list[dict]:
+        rows = sorted((finish(e) for e in entries.values()), key=lambda r: (-r["cited_runs"], -r["retrieved_runs"], r[key]))
+        return rows[:limit]
+
+    by_class = {"own": 0, "competitor": 0, "third_party": 0}
+    for entry in domains.values():
+        if entry["cited"] and entry["domain_class"] in by_class:
+            by_class[entry["domain_class"]] += 1
+    return {
+        "days": days,
+        "runs": len(done),
+        "other_mode_runs": other_mode,
+        "search_forced": bool(project.observe_force_search),
+        "domain_count": len(domains), "page_count": len(pages),
+        "cited_domains_by_class": by_class,
+        "domains": ordered(domains, "domain", MAX_DOMAINS),
+        "pages": ordered(pages, "url", MAX_PAGES),
+    }
+
+
+def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
+    """The loop so far as counts, today's use of the run limit, and what is waiting for the person."""
+    project = owned_project(db, project_id, user)
+    questions = observe.accepted_questions(db, project.id)
+    runs, _ = observe.in_mode(observe.native_runs(db, project_id=project.id), project)
+    by_question: dict[str, list[Run]] = {}
+    for run in runs:
+        by_question.setdefault(str(run.question_id), []).append(run)
+    tracked = {str(q.id) for q in questions}
+    competitors = db.scalar(select(func.count(Competitor.id)).where(
+        Competitor.project_id == project.id, Competitor.archived_at.is_(None),
+    )) or 0
+    rated = {qid: observe.rates(rows, rivals=bool(competitors)) for qid, rows in by_question.items() if qid in tracked}
+    observed = [qid for qid, r in rated.items() if r["runs"]]
+    # Open ground: no competitor named or cited in any completed run of the Question.
+    open_ground = [qid for qid in observed if rated[qid]["openness"] == 1.0] if competitors else None
+
+    experiments = list(db.scalars(
+        select(Experiment).where(Experiment.project_id == project.id).order_by(Experiment.created_at.desc())
+    ))
+    by_status: dict[str, int] = {}
+    for experiment in experiments:
+        by_status[experiment.status] = by_status.get(experiment.status, 0) + 1
+
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    today = [r for r in observe.native_runs(db, project_id=project.id) if r.created_at >= midnight]
+    costs = [float(r.cost) for r in today if r.cost is not None]
+    failed_today: dict[str, int] = {}
+    for run in today:
+        if run.status == "failed":
+            key = run.error_category or "unknown"
+            failed_today[key] = failed_today.get(key, 0) + 1
+    active = sum(1 for r in runs if r.status in ("queued", "running"))
+    engines = [t for t in registry.TARGETS.values() if registry.configured(t)]
+
+    waiting: list[dict] = []
+
+    def wait(kind: str, **fields) -> None:
+        waiting.append({"kind": kind, **fields})
+
+    if not questions:
+        wait("add_questions")
+    if not engines:
+        wait("no_engine_key")
+    never = len(tracked) - len([qid for qid in tracked if by_question.get(qid)])
+    if questions and engines and never:
+        wait("observe_questions", count=never)
+    if questions and not competitors:
+        wait("add_competitors")
+    for category, count in sorted(failed_today.items()):
+        wait("observation_failures", count=count, category=category)
+    for experiment in experiments:
+        if experiment.status == "draft":
+            wait("start_experiment", experiment_id=str(experiment.id), name=experiment.name)
+        elif experiment.status == "finished" and experiment.finished_at and \
+                experiment.finished_at >= datetime.now(UTC) - timedelta(days=14):
+            wait("read_result", experiment_id=str(experiment.id), name=experiment.name, verdict=experiment.verdict)
+
+    return {
+        "project_id": str(project.id), "name": project.name,
+        "questions": {
+            "tracked": len(questions), "observed": len(observed),
+            "open_ground": len(open_ground) if open_ground is not None else None,
+            "competitors": competitors,
+        },
+        "experiments": {
+            "draft": by_status.get("draft", 0), "running": by_status.get("running", 0),
+            "finished": by_status.get("finished", 0) + by_status.get("stopped", 0),
+        },
+        "observation": {
+            "engines": [t.engine for t in engines],
+            "active_runs": active,
+            "runs_today": len(today), "daily_run_cap": project.daily_run_cap,
+            "cost_today": round(sum(costs), 4) if costs else None,
+            "runs_without_cost_today": len([r for r in today if r.status == "completed" and r.cost is None]),
+            "schedule_enabled": project.schedule_enabled, "next_observation_at": project.next_observation_at,
+            "search_forced": bool(project.observe_force_search),
+        },
+        "waiting": waiting,
+    }
+
+
+def experiment_calibration(db: Session, user, experiment_id: uuid.UUID) -> dict:
+    """Per Question of an experiment: the domains its simulated baseline cited against
+    the domains real engines cited, as shared over either. Reported, never thresholded."""
+    experiment = owned_experiment(db, experiment_id, user)
+    project = db.get(Project, experiment.project_id)
+    texts = {str(q.id): q.text for q in db.scalars(select(Question).where(Question.project_id == experiment.project_id))}
+    rows = []
+    for qid in [str(q) for q in experiment.question_ids or []]:
+        question_id = uuid.UUID(qid)
+        baseline = list(db.scalars(select(Run.id).where(
+            Run.experiment_id == experiment.id, Run.question_id == question_id,
+            Run.condition == "baseline", Run.status == "completed",
+        )))
+        live, _ = observe.in_mode(observe.native_runs(db, question_id=question_id), project)
+        live_ids = [r.id for r in live if r.status == "completed"]
+        simulated_hosts = observe.cited_hosts(db, baseline)
+        live_hosts = observe.cited_hosts(db, live_ids)
+        union = simulated_hosts | live_hosts
+        measurable = bool(baseline and live_hosts and simulated_hosts)
+        rows.append({
+            "question_id": qid, "text": texts.get(qid, ""),
+            "baseline_runs": len(baseline), "live_runs": len(live_ids),
+            "overlap": len(simulated_hosts & live_hosts) / len(union) if measurable else None,
+            "shared": sorted(simulated_hosts & live_hosts) if measurable else [],
+            "missing": (
+                None if measurable
+                else "no_baseline_runs" if not baseline
+                else "not_observed" if not live_ids
+                else "engine_cited_nothing" if not live_hosts
+                else "simulator_cited_nothing"
+            ),
+        })
+    measured = [r["overlap"] for r in rows if r["overlap"] is not None]
+    return {
+        "experiment_id": str(experiment.id),
+        "questions": rows,
+        "measured_questions": len(measured),
+        "overlap": sum(measured) / len(measured) if measured else None,
+    }

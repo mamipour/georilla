@@ -17,8 +17,8 @@ function ObservedLine({ stats }: { stats: QuestionStats | undefined }) {
   }
   return (
     <p className="muted mt-0.5 text-xs">
-      Live: named you {rate(stats.mention_rate, stats.runs)} · cited you {rate(stats.citation_rate, stats.runs)} · open ground{" "}
-      {rate(stats.openness, stats.runs)}
+      Live: named you {rate(stats.mention_rate, stats.runs)} · cited you {rate(stats.citation_rate, stats.runs)}
+      {stats.openness === null ? "" : ` · open ground ${rate(stats.openness, stats.runs)}`}
       {stats.active ? ` · ${stats.active} more in progress` : ""}
     </p>
   );

@@ -70,6 +70,7 @@ def get_project(project_id: uuid.UUID, user: CurrentUser, db: DB) -> ProjectOut:
 def update_project(project_id: uuid.UUID, body: ProjectPatch, user: AuthedUser, db: DB) -> ProjectOut:
     """Edit fields, or set ``archived`` to true/false to archive/restore."""
     project = owned_project(db, project_id, user, include_archived=True)
+    identity = (project.name, project.website_url, list(project.aliases or []), list(project.extra_domains or []))
     if body.name is not None:
         project.name = body.name
     if body.website_url is not None:
@@ -99,6 +100,9 @@ def update_project(project_id: uuid.UUID, body: ProjectPatch, user: AuthedUser, 
     if body.archived is not None:
         project.archived_at = datetime.now(UTC) if body.archived else None
     db.flush()
+    if identity != (project.name, project.website_url, list(project.aliases or []), list(project.extra_domains or [])):
+        # Who counts as "you" changed, so stored observations are measured again.
+        observe.remeasure_project(db, project.id)
     return _out(project)
 
 

@@ -2,12 +2,13 @@
 
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 
 from backend.app.api.deps import DB, AuthedUser, CurrentUser
 from backend.app.models import Competitor
 from backend.app.schemas import CompetitorIn, CompetitorOut, CompetitorPatch, Deleted, ObserveIn
 from backend.app.services import observe as svc
+from backend.app.services import overview
 
 router = APIRouter(tags=["observe"])
 
@@ -67,3 +68,26 @@ def question_stats(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
 def question_observations(question_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
     """Per engine target: rates, the engine's queries, its sources, its runs and the calibration overlap."""
     return svc.question_observations(db, user, question_id)
+
+
+@router.get("/projects/{project_id}/sources")
+def project_sources(
+    project_id: uuid.UUID, user: CurrentUser, db: DB,
+    days: int | None = Query(None, description="Only runs from the last 7, 30 or 90 days; omit for all"),
+) -> dict:
+    """Domains and pages real engines retrieved or cited, with owner class and the Questions behind each."""
+    if days is not None and days not in overview.RANGES:
+        raise HTTPException(422, "days_out_of_range")
+    return overview.project_sources(db, user, project_id, days)
+
+
+@router.get("/projects/{project_id}/home")
+def project_home(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """Counts for each stage of the loop, today's runs against the limit, and what is waiting."""
+    return overview.project_home(db, user, project_id)
+
+
+@router.get("/experiments/{experiment_id}/calibration")
+def experiment_calibration(experiment_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """How far the experiment's simulated baseline cites the same domains as real engines."""
+    return overview.experiment_calibration(db, user, experiment_id)
