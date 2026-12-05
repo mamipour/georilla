@@ -1,0 +1,78 @@
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Query
+from sqlalchemy import select
+
+from backend.app.api.deps import DB, AuthedUser, CurrentUser
+from backend.app.models import Project, World
+from backend.app.schemas import Deleted, ProjectIn, ProjectOut, ProjectPatch
+from backend.app.services.ownership import owned_project
+
+router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+def _out(p: Project) -> ProjectOut:
+    return ProjectOut(
+        id=p.id, name=p.name, website_url=p.website_url,
+        description=p.description, archived_at=p.archived_at, created_at=p.created_at,
+    )
+
+
+@router.get("")
+def list_projects(
+    user: CurrentUser, db: DB,
+    include_archived: bool = Query(False),
+) -> dict[str, list[ProjectOut]]:
+    stmt = select(Project).where(Project.owner_id == user.id)
+    if not include_archived:
+        stmt = stmt.where(Project.archived_at.is_(None))
+    rows = list(db.scalars(stmt.order_by(Project.created_at.desc())))
+    return {"projects": [_out(p) for p in rows]}
+
+
+@router.post("", status_code=201)
+def create_project(body: ProjectIn, user: AuthedUser, db: DB) -> ProjectOut:
+    project = Project(
+        owner_id=user.id,
+        name=body.name,
+        website_url=body.website_url,
+        description=body.description,
+    )
+    db.add(project)
+    db.flush()
+    # Every project gets a default World so Conversation.world_id is never null.
+    db.add(World(project_id=project.id, name="Default"))
+    db.flush()
+    return _out(project)
+
+
+@router.get("/{project_id}")
+def get_project(project_id: uuid.UUID, user: CurrentUser, db: DB) -> ProjectOut:
+    # Archived projects stay readable so the UI can show and restore them.
+    return _out(owned_project(db, project_id, user, include_archived=True))
+
+
+@router.patch("/{project_id}")
+def update_project(project_id: uuid.UUID, body: ProjectPatch, user: AuthedUser, db: DB) -> ProjectOut:
+    """Edit fields, or set ``archived`` to true/false to archive/restore."""
+    project = owned_project(db, project_id, user, include_archived=True)
+    if body.name is not None:
+        project.name = body.name
+    if body.website_url is not None:
+        project.website_url = body.website_url
+    if body.description is not None:
+        project.description = body.description
+    if body.archived is not None:
+        project.archived_at = datetime.now(UTC) if body.archived else None
+    db.flush()
+    return _out(project)
+
+
+@router.delete("/{project_id}")
+def archive_project(project_id: uuid.UUID, user: AuthedUser, db: DB) -> Deleted:
+    """Soft-delete — sets archived_at, data is preserved."""
+    project = owned_project(db, project_id, user)
+    project.archived_at = datetime.now(UTC)
+    db.flush()
+    return Deleted(id=project.id)

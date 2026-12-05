@@ -1,0 +1,363 @@
+import { useQuery } from "@tanstack/react-query";
+import { Folder, Globe, LayoutGrid, LogOut, MessageSquare, Search } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { NavLink, Outlet, useMatches } from "react-router";
+import { api, setCsrf } from "@/api/client";
+import { AppearanceMenu } from "@/features/shell/AppearanceMenu";
+import { CommandPalette, type CommandItem } from "@/features/shell/CommandPalette";
+
+type Project = { id: string; name: string; website_url: string; description: string };
+type Conversation = {
+  id: string;
+  title: string;
+  parent_conversation_id?: string | null;
+};
+
+export function FixtureBanner({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <p role="status" className="notice border-b">
+      Fixture mode. Answers on this server are scripted test data, not model output.
+    </p>
+  );
+}
+
+export function Shell() {
+  const health = useQuery({
+    queryKey: ["health"],
+    queryFn: async () => {
+      try {
+        return await api<{ fixture_mode?: boolean }>("/api/v1/health/live");
+      } catch {
+        return { fixture_mode: false };
+      }
+    },
+  });
+  const projects = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => api<{ projects: Project[] }>("/api/v1/projects"),
+  });
+  useQuery({
+    queryKey: ["me"],
+    queryFn: async () => {
+      const me = await api<{ csrf_token: string }>("/api/v1/auth/me");
+      setCsrf(me.csrf_token);
+      return me;
+    },
+  });
+
+  const projectId = useMatches()
+    .map((match) => match.params.projectId)
+    .find(Boolean);
+  const conversations = useQuery({
+    queryKey: ["conversations", projectId],
+    enabled: Boolean(projectId),
+    queryFn: () =>
+      api<{ conversations: Conversation[] }>(`/api/v1/projects/${projectId}/conversations`),
+  });
+  const [menu, setMenu] = useState(false);
+  const [palette, setPalette] = useState(false);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPalette((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function signOut() {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith("draft:")) sessionStorage.removeItem(key);
+    }
+    await api("/api/v1/auth/logout", { method: "POST" });
+    setCsrf("");
+    window.location.assign("/login");
+  }
+
+  const projectItems = projects.data?.projects ?? [];
+  const conversationItems = conversations.data?.conversations ?? [];
+  const commands: CommandItem[] = [
+    { id: "projects", label: "Projects", hint: "Workspace", to: "/" },
+    ...(projectId
+      ? [
+          {
+            id: "conversations",
+            label: "Conversations",
+            hint: "Workspace",
+            to: `/projects/${projectId}/conversations`,
+          },
+          { id: "new", label: "New conversation", hint: "Workspace", to: `/projects/${projectId}` },
+          {
+            id: "worlds",
+            label: "Worlds",
+            hint: "Workspace",
+            to: `/projects/${projectId}/worlds`,
+          },
+        ]
+      : []),
+    ...projectItems.map((project) => ({
+      id: `project:${project.id}`,
+      label: project.name,
+      hint: "Project",
+      to: `/projects/${project.id}`,
+    })),
+    ...conversationItems.map((conversation) => ({
+      id: `conversation:${conversation.id}`,
+      label: conversation.title,
+      hint: "Conversation",
+      to: `/projects/${projectId}/conversations/${conversation.id}`,
+    })),
+  ];
+
+  return (
+    <div className="grid h-dvh overflow-hidden md:max-[1279px]:grid-cols-[64px_1fr] min-[1280px]:grid-cols-[232px_1fr]">
+      <aside className="rail-collapse hidden min-h-0 md:flex md:flex-col" aria-label="Workspace">
+        <div className="flex h-16 items-center gap-2 px-4 md:max-[1279px]:justify-center md:max-[1279px]:px-2">
+          <span className="brand-mark" aria-hidden>
+            <img src="/georilla-mark.svg" alt="" width={20} height={25} />
+          </span>
+          <span className="rail-label grid leading-tight">
+            <span className="text-[15px] font-medium tracking-[-0.02em] text-white">GeoRilla</span>
+            <span className="text-[11px] text-[var(--rail-muted)]">Research workspace</span>
+          </span>
+        </div>
+        <nav
+          aria-label="Workspace"
+          className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto px-2 text-sm"
+        >
+          <RailTip label="Search">
+            <button
+              type="button"
+              className="rail-link"
+              aria-keyshortcuts="Control+K"
+              onClick={() => setPalette(true)}
+            >
+              <Search aria-hidden size={16} />
+              <span className="rail-label min-w-0 flex-1 truncate text-left">Search</span>
+              <span className="rail-hint text-xs text-[var(--rail-muted)]" aria-hidden>
+                Ctrl K
+              </span>
+            </button>
+          </RailTip>
+          <RailLink to="/" end label="Projects" icon={<LayoutGrid aria-hidden size={16} />} />
+          {projectItems.map((project) => (
+            <div key={project.id} className="contents">
+              <RailLink
+                to={`/projects/${project.id}`}
+                end
+                label={project.name}
+                icon={<Folder aria-hidden size={16} />}
+                markActive={false}
+                railExtra={project.id !== projectId}
+              />
+              {project.id === projectId ? <ProjectSections projectId={projectId} /> : null}
+            </div>
+          ))}
+          {projectId && !projectItems.some((project) => project.id === projectId) ? (
+            <ProjectSections projectId={projectId} />
+          ) : null}
+        </nav>
+        <form method="dialog" className="border-t border-white/10 p-2">
+          <AppearanceMenu />
+          <RailTip label="Sign out">
+            <button type="button" className="rail-link" onClick={() => void signOut()}>
+              <LogOut aria-hidden size={16} />
+              <span className="rail-label">Sign out</span>
+            </button>
+          </RailTip>
+        </form>
+      </aside>
+      <div className="flex min-h-0 min-w-0 flex-col">
+        <header className="flex h-14 items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 md:hidden">
+          <span className="brand-mark" aria-hidden>
+            <img src="/georilla-mark.svg" alt="" width={20} height={25} />
+          </span>
+          <button type="button" className="btn" onClick={() => setMenu(true)}>
+            Menu
+          </button>
+          <button
+            type="button"
+            className="btn"
+            aria-keyshortcuts="Control+K"
+            onClick={() => setPalette(true)}
+          >
+            Search
+          </button>
+        </header>
+        {menu ? (
+          <div
+            className="fixed inset-0 z-30 bg-[var(--background)] p-4 md:hidden"
+            role="dialog"
+            aria-label="Workspace menu"
+          >
+            <button type="button" className="btn mb-4" onClick={() => setMenu(false)}>
+              Close
+            </button>
+            <nav className="grid gap-1 text-sm" aria-label="Workspace">
+              <NavLink className="nav-row" to="/" end onClick={() => setMenu(false)}>
+                Projects
+              </NavLink>
+              {projectItems.map((project) => (
+                <div key={project.id} className="contents">
+                  <NavLink
+                    className="nav-row"
+                    to={`/projects/${project.id}`}
+                    end
+                    onClick={() => setMenu(false)}
+                  >
+                    {project.name}
+                  </NavLink>
+                  {project.id === projectId ? (
+                    <ProjectSections
+                      projectId={projectId}
+                      variant="menu"
+                      onNavigate={() => setMenu(false)}
+                    />
+                  ) : null}
+                </div>
+              ))}
+              {projectId && !projectItems.some((project) => project.id === projectId) ? (
+                <ProjectSections
+                  projectId={projectId}
+                  variant="menu"
+                  onNavigate={() => setMenu(false)}
+                />
+              ) : null}
+              <AppearanceMenu variant="list" />
+            </nav>
+          </div>
+        ) : null}
+        <main className="flex min-h-0 flex-1 flex-col">
+          {health.data?.fixture_mode ? (
+            <p role="status" className="notice border-b">
+              Fixture mode. Answers on this server are scripted test data, not model output.
+            </p>
+          ) : null}
+          <Outlet />
+        </main>
+      </div>
+      <CommandPalette open={palette} items={commands} onClose={() => setPalette(false)} />
+    </div>
+  );
+}
+
+function ProjectSections({
+  projectId,
+  variant = "rail",
+  onNavigate,
+}: {
+  projectId: string;
+  variant?: "rail" | "menu";
+  onNavigate?: () => void;
+}) {
+  const items = [
+    { to: "conversations", label: "Conversations", icon: <MessageSquare aria-hidden size={16} /> },
+    { to: "worlds", label: "Worlds", icon: <Globe aria-hidden size={16} /> },
+  ];
+  return (
+    <>
+      {items.map((item) =>
+        variant === "menu" ? (
+          <NavLink
+            key={item.to}
+            className="nav-row nav-nested"
+            to={`/projects/${projectId}/${item.to}`}
+            onClick={onNavigate}
+          >
+            {item.label}
+          </NavLink>
+        ) : (
+          <RailLink
+            key={item.to}
+            nested
+            to={`/projects/${projectId}/${item.to}`}
+            label={item.label}
+            icon={item.icon}
+            onClick={onNavigate}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
+function RailLink({
+  to,
+  end,
+  label,
+  icon,
+  onClick,
+  markActive = true,
+  railExtra = false,
+  nested = false,
+}: {
+  to: string;
+  end?: boolean;
+  label: string;
+  icon: ReactNode;
+  onClick?: () => void;
+  markActive?: boolean;
+  railExtra?: boolean;
+  nested?: boolean;
+}) {
+  return (
+    <RailTip label={label} extra={railExtra}>
+      <NavLink
+        to={to}
+        end={end}
+        onClick={onClick}
+        className={({ isActive }) =>
+          `rail-link ${nested ? "rail-nested" : ""} ${markActive && isActive ? "rail-active" : ""}`
+        }
+      >
+        {icon}
+        <span className="rail-label min-w-0 flex-1 truncate">{label}</span>
+      </NavLink>
+    </RailTip>
+  );
+}
+
+function RailTip({
+  label,
+  extra = false,
+  children,
+}: {
+  label: string;
+  extra?: boolean;
+  children: ReactNode;
+}) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [tip, setTip] = useState<{ top: number; left: number } | null>(null);
+
+  function show() {
+    const box = anchor.current?.getBoundingClientRect();
+    if (!box) return;
+    setTip({ top: box.top + box.height / 2, left: box.right + 8 });
+  }
+
+  return (
+    <span
+      ref={anchor}
+      className={`relative flex min-w-0 ${extra ? "rail-extra" : ""}`}
+      onMouseEnter={show}
+      onMouseLeave={() => setTip(null)}
+      onFocus={show}
+      onBlur={() => setTip(null)}
+    >
+      {children}
+      {tip ? (
+        <span
+          role="tooltip"
+          style={{ top: tip.top, left: tip.left }}
+          className="rail-tooltip pointer-events-none fixed z-20 -translate-y-1/2 whitespace-nowrap rounded-lg bg-[#12151a] px-2 py-1 text-xs text-white"
+        >
+          {label}
+        </span>
+      ) : null}
+    </span>
+  );
+}

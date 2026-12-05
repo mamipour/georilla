@@ -1,0 +1,349 @@
+"""Pydantic schemas — request bodies (In) and response shapes (Out)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Auth
+# ─────────────────────────────────────────────────────────────────────────────
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+class UserOut(BaseModel):
+    id: uuid.UUID
+    username: str
+    created_at: datetime
+
+class LoginOut(UserOut):
+    """Login response — extends UserOut with a CSRF token for state-changing requests."""
+    csrf_token: str
+
+class MeOut(UserOut):
+    """GET /auth/me — includes the CSRF token so the frontend can restore it after a page reload."""
+    csrf_token: str
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Projects
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ProjectIn(BaseModel):
+    name: str
+    website_url: str
+    description: str = ""
+
+class ProjectPatch(BaseModel):
+    name: str | None = None
+    website_url: str | None = None
+    description: str | None = None
+    archived: bool | None = None    # false restores an archived project
+
+class ProjectOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    website_url: str
+    description: str
+    archived_at: datetime | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Worlds
+# ─────────────────────────────────────────────────────────────────────────────
+
+class WorldIn(BaseModel):
+    name: str
+
+class WorldPatch(BaseModel):
+    name: str | None = None
+
+class WorldOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    name: str
+    archived_at: datetime | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# QueryInjection
+# ─────────────────────────────────────────────────────────────────────────────
+
+class QueryInjectionIn(BaseModel):
+    topic: str
+    url: str
+    title: str = ""
+    snippet: str = ""
+    position: int = 1
+
+class QueryInjectionPatch(BaseModel):
+    topic: str | None = None
+    url: str | None = None
+    title: str | None = None
+    snippet: str | None = None
+    position: int | None = None
+
+class QueryInjectionOut(BaseModel):
+    id: uuid.UUID
+    world_id: uuid.UUID
+    topic: str
+    url: str
+    title: str
+    snippet: str
+    position: int
+    replaces_id: uuid.UUID | None
+    retired_at: datetime | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ListingOverride
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ListingOverrideIn(BaseModel):
+    url: str
+    title: str = ""
+    snippet: str = ""
+
+class ListingOverridePatch(BaseModel):
+    title: str | None = None
+    snippet: str | None = None
+
+class ListingOverrideOut(BaseModel):
+    id: uuid.UUID
+    world_id: uuid.UUID
+    url: str
+    title: str
+    snippet: str
+    replaces_id: uuid.UUID | None
+    retired_at: datetime | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PagePatch
+# ─────────────────────────────────────────────────────────────────────────────
+
+class PagePatchIn(BaseModel):
+    url: str
+    prompt: str
+
+class PagePatchPatch(BaseModel):
+    prompt: str | None = None
+
+class PagePatchOut(BaseModel):
+    id: uuid.UUID
+    world_id: uuid.UUID
+    url: str
+    prompt: str
+    replaces_id: uuid.UUID | None
+    retired_at: datetime | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# MockPage
+# ─────────────────────────────────────────────────────────────────────────────
+
+class MockPageIn(BaseModel):
+    url: str
+    title: str = ""
+    content: str
+
+class MockPagePatch(BaseModel):
+    title: str | None = None
+    content: str | None = None
+
+class MockPageOut(BaseModel):
+    id: uuid.UUID
+    world_id: uuid.UUID
+    url: str
+    title: str
+    content: str
+    replaces_id: uuid.UUID | None
+    retired_at: datetime | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WorldSearchCache
+# ─────────────────────────────────────────────────────────────────────────────
+
+class SearchResultRow(BaseModel):
+    url: str
+    title: str
+    snippet: str
+
+class CacheEntryIn(BaseModel):
+    """Manual seed — bypasses the live search API."""
+    query: str
+    results: list[SearchResultRow]
+
+class CacheEntryOut(BaseModel):
+    id: uuid.UUID
+    world_id: uuid.UUID
+    query: str
+    results: list[dict]
+    source: str   # "live" | "manual"
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WorldEffect
+# ─────────────────────────────────────────────────────────────────────────────
+
+class EffectOut(BaseModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    kind: str
+    rule_id: uuid.UUID
+    query: str
+    url: str
+    similarity: float | None
+    position: int | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Conversations
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ConversationIn(BaseModel):
+    world_id: uuid.UUID
+    title: str = "New conversation"
+    model: str
+    effort: str = "default"
+
+class ConversationPatch(BaseModel):
+    title: str | None = None
+    model: str | None = None
+    effort: str | None = None
+
+class ConversationOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    world_id: uuid.UUID
+    parent_conversation_id: uuid.UUID | None
+    branch_message_id: uuid.UUID | None = None
+    title: str
+    model: str
+    effort: str
+    archived_at: datetime | None
+    created_at: datetime
+    # Populated when listing conversations so the UI can show the working indicator.
+    latest_run_id: uuid.UUID | None = None
+    run_status: str | None = None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Messages
+# ─────────────────────────────────────────────────────────────────────────────
+
+class MessageOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    run_id: uuid.UUID | None
+    ordinal: int
+    role: str           # "user" | "assistant"
+    content: str
+    # Derived from the linked Run: "pending" while running, terminal status or "complete" when done.
+    status: str
+    created_at: datetime
+
+class MessageIn(BaseModel):
+    """Body for POST /conversations/{id}/messages (send Idempotency-Key header to retry safely)."""
+    content: str
+    # current message count; guards against stale-tab submit. Optional — defaults to 0
+    # so callers that don't track it still work (idempotency-key is the primary safety net).
+    revision: int = 0
+    # Only client-originated roles are accepted; "assistant" rows are written by the runner.
+    origin: Literal["user", "system"] = "user"
+
+class BranchIn(BaseModel):
+    """Fork the conversation at a given message and start a new thread.
+
+    Run mode is chosen per run (RunIn.mode), not per conversation.
+    """
+    message_id: uuid.UUID
+    title: str | None = None
+    model: str | None = None
+    effort: str | None = None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Runs
+# ─────────────────────────────────────────────────────────────────────────────
+
+class RunIn(BaseModel):
+    question: str
+    model: str | None = None        # overrides conversation.model when set
+    mode: str | None = None         # "instrumented" | "native"
+    objective: dict | None = None   # see checks.normalize_objective for shape
+    baseline_run_id: uuid.UUID | None = None
+
+class RunOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    status: str
+    mode: str
+    config: dict
+    objective: dict | None
+    baseline_run_id: uuid.UUID | None
+    usage: dict | None
+    error_category: str | None
+    last_sequence: int              # highest RunEvent.sequence seen (0 if none)
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# RunReview
+# ─────────────────────────────────────────────────────────────────────────────
+
+class RunReviewOut(BaseModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    version: int
+    status: str
+    checks: dict        # full output of checks.evaluate()
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Jobs
+# ─────────────────────────────────────────────────────────────────────────────
+
+class JobOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    status: str         # queued | running | done | failed
+    result: dict | None
+    error: str | None
+    created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Capabilities
+# ─────────────────────────────────────────────────────────────────────────────
+
+class CapabilitiesOut(BaseModel):
+    openai_configured: bool
+    search_configured: bool
+    modes: list[str]
+    models: list[str]
+    efforts: list[str]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Common envelopes
+# ─────────────────────────────────────────────────────────────────────────────
+
+class Deleted(BaseModel):
+    id: uuid.UUID
+    deleted: bool = True
