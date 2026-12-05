@@ -143,6 +143,38 @@ def test_mining_again_finds_nothing_and_backfills_searches_stored_before_it_exis
     assert [(c["text"], c["searched_in_runs"]) for c in candidates(ws)] == [(FOLLOW_UP, 2)]
 
 
+def test_two_workers_mining_one_project_do_not_propose_the_same_candidate(client, db, monkeypatch):
+    import threading
+
+    from backend.app.db import SessionLocal, session_scope
+
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    monkeypatch.setattr(mining, "mine_after_run", lambda project_id: None)
+    ws = Workspace(client)
+    ws.post(f"/questions/{question(ws)}/observe", {"k": 1})
+    drain()
+
+    first = SessionLocal()
+    try:
+        assert mining.mine_project(first, ws.project_id) == {"searches": 4, "candidates": 1}     # not committed yet
+        found: list[dict] = []
+
+        def second():
+            with session_scope() as other:
+                found.append(mining.mine_project(other, ws.project_id))
+
+        worker = threading.Thread(target=second)
+        worker.start()
+        worker.join(timeout=0.5)
+        assert worker.is_alive() and not found          # it waits for the first to finish
+        first.commit()
+        worker.join(timeout=10)
+    finally:
+        first.close()
+    assert found == [{"searches": 0, "candidates": 0}]
+    assert [c["text"] for c in candidates(ws)] == [FOLLOW_UP]
+
+
 def test_keeping_a_search_that_is_already_a_candidate_accepts_it(client, monkeypatch):
     monkeypatch.setattr(settings, "fixture_mode", True)
     ws = Workspace(client)

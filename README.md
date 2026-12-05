@@ -140,8 +140,10 @@ Things to know:
   sent to the model provider.
 - **A search is often not a question.** Mined candidates are kept as the engine wrote them
   ("sourdough bulk fermentation final proof overnight"), because that is what was searched.
-- **One generation at a time per project.** A job whose worker died is marked failed after
-  fifteen minutes and can be started again.
+- **One generation at a time per project.** It waits its turn behind runs in progress. A job
+  whose worker died is marked failed after fifteen minutes and can be started again.
+- **Several workers are safe.** Proposing questions for a project takes a lock on it, so two
+  observations that finish together do not propose the same candidate.
 
 ## Trying it without keys
 

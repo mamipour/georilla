@@ -126,7 +126,7 @@ export function DiscoverPage() {
           {job ? (
             <p className="text-sm" role="status">
               {working
-                ? `${job.kind === "discover_offerings" ? "Reading your site" : "Finding questions"}… This takes a minute or two. You can leave this page.`
+                ? `${job.kind === "discover_offerings" ? "Reading your site" : "Finding questions"}… This usually takes a minute or two, and waits its turn behind runs in progress. You can leave this page.`
                 : job.status === "failed"
                   ? <span className="danger">The last run did not finish: {jobFailure(job)}.</span>
                   : `Last run: ${jobSummary(job)}`}
@@ -278,6 +278,7 @@ function Candidates({
   const [active, setActive] = useState(0);
   const [error, setError] = useState("");
   const [announce, setAnnounce] = useState("");
+  const [confirmAll, setConfirmAll] = useState(false);
   const items = useRef<(HTMLLIElement | null)[]>([]);
 
   const candidates = useQuery({
@@ -302,6 +303,7 @@ function Candidates({
       }),
     onSuccess: (_, input) => {
       setError("");
+      setConfirmAll(false);
       setAnnounce(`${input.decision === "accept" ? "Accepted" : input.decision === "reject" ? "Rejected" : "Put back"}: ${input.text}`);
       void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["home", projectId] });
@@ -341,7 +343,7 @@ function Candidates({
         </h2>
         <div className="segmented" role="group" aria-label="Where candidates came from">
           {FILTERS.map((option) => (
-            <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => { setFilter(option.key); setActive(0); }}>
+            <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => { setFilter(option.key); setActive(0); setConfirmAll(false); }}>
               {option.label}{option.key !== "all" && overview?.candidates_by_origin[option.key] ? ` ${overview.candidates_by_origin[option.key]}` : ""}
             </button>
           ))}
@@ -408,6 +410,22 @@ function Candidates({
               </li>
             ))}
           </ul>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {confirmAll ? (
+              <>
+                <span>Reject {rows.length === 1 ? "this candidate" : `all ${rows.length} shown`}? You can put them back from Rejected.</span>
+                <button type="button" className="btn" disabled={review.isPending}
+                  onClick={() => review.mutate({ ids: rows.map((row) => row.id), decision: "reject", text: plural(rows.length, "candidate") })}>
+                  Yes, reject {rows.length}
+                </button>
+                <button type="button" className="btn-quiet" onClick={() => setConfirmAll(false)}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" className="btn-quiet" onClick={() => setConfirmAll(true)}>
+                Reject all {rows.length} shown
+              </button>
+            )}
+          </div>
           <p className="muted text-xs">
             Accepted questions move to <Link className="link" to={`/projects/${projectId}/questions`}>Questions</Link> and are observed from then on.
             A rejected one is not proposed again, in these words or in others.

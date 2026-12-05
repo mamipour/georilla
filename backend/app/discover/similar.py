@@ -12,12 +12,19 @@ from datetime import UTC, datetime, timedelta
 from itertools import count
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.models import Question
 from backend.app.services import embeddings
+
+
+def lock_project(db: Session, project_id) -> None:
+    """Let one transaction at a time propose Questions for a project. Two observations that
+    finish together would otherwise each read the same searches and propose the same candidate.
+    Held until the transaction ends; taking it again in the same transaction is harmless."""
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"discover:{project_id}"})
 
 
 def ordered_times():

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.db import session_scope
 from backend.app.discover import directness as rule
-from backend.app.discover.similar import QuestionIndex, ordered_times
+from backend.app.discover.similar import QuestionIndex, lock_project, ordered_times
 from backend.app.models import Conversation, Project, Question, Run, RunQuery
 
 logger = logging.getLogger(__name__)
@@ -42,8 +42,13 @@ def unmined_count(db: Session, project_id: uuid.UUID) -> int:
 def mine_project(db: Session, project_id: uuid.UUID) -> dict:
     """Look at every stored search not yet mined. Safe to call again: it then finds nothing."""
     project = db.get(Project, project_id)
+    if project is None or not unmined_count(db, project_id):
+        return {"searches": 0, "candidates": 0}
+    # Read what is unmined only once this transaction holds the project: whatever another
+    # worker was mining is committed by then, and is no longer in the list.
+    lock_project(db, project_id)
     rows = db.execute(_unmined(project_id).order_by(Run.created_at, Run.id, RunQuery.position)).all()
-    if project is None or not rows:
+    if not rows:
         return {"searches": 0, "candidates": 0}
     index = QuestionIndex(db, project_id)
     brand, terms = rule.brand_names(project), rule.offering_terms(db, project_id)

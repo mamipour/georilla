@@ -102,5 +102,14 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await expect(table.getByRole("row", { name: /How do I stop small repairs/ }).getByText("Need: Losing weekends to small repairs")).toBeVisible();
   await expect(page.getByRole("link", { name: "8 candidate questions to review" })).toBeVisible();
   await shot(page, "questions-after-review");
+
+  // What is left from one source can be rejected in one go, after a second click, and put back later.
+  await page.getByRole("link", { name: "8 candidate questions to review" }).click();
+  await candidates.getByRole("button", { name: "From your site 4" }).click();
+  await candidates.getByRole("button", { name: "Reject all 4 shown" }).click();
+  await candidates.getByRole("button", { name: "Yes, reject 4" }).click();
+  await expect(candidates.getByText("No candidates from this source.")).toBeVisible();
+  await expect(candidates.getByRole("heading", { name: "Candidates (4)" })).toBeVisible();
+  await expect(candidates.getByText("Rejected (4)")).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 });

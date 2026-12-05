@@ -19,7 +19,13 @@ from backend.app.db import session_scope
 from backend.app.discover import directness as rule
 from backend.app.discover import generate, mining
 from backend.app.discover.generate import Business, GenerationError
-from backend.app.discover.similar import QuestionIndex, TextIndex, normalise, ordered_times
+from backend.app.discover.similar import (
+    QuestionIndex,
+    TextIndex,
+    lock_project,
+    normalise,
+    ordered_times,
+)
 from backend.app.models import Job, Need, Offering, Project, Question
 
 logger = logging.getLogger(__name__)
@@ -81,6 +87,14 @@ def _finish(job_id: uuid.UUID, status: str, *, result: dict | None = None, error
     return status
 
 
+def _still_running(job_id: uuid.UUID) -> None:
+    """Move the job's clock forward after each model call, so a long job is not taken for a dead one."""
+    with session_scope() as db:
+        job = db.get(Job, job_id)
+        if job is not None and job.status == "running":
+            job.updated_at = datetime.now(UTC)
+
+
 def _offering_dict(row: Offering) -> dict:
     return {"id": row.id, "name": row.name, "summary": row.summary, "terms": list(row.terms or [])}
 
@@ -118,6 +132,7 @@ def run(job_id: uuid.UUID) -> str:
         else:
             seeded = generate.seed_questions(engine, business, offerings, usage)
             result["model_calls"] = 1
+            _still_running(job_id)
             expanded, skipped = [], []
             for offering in offerings[:settings.discover_max_offerings]:
                 result["model_calls"] += 1
@@ -126,6 +141,7 @@ def run(job_id: uuid.UUID) -> str:
                 except GenerationError as exc:
                     logger.warning("discover job %s: needs for %r unreadable: %s", job_id, offering["name"], exc)
                     skipped.append(offering["name"])
+                _still_running(job_id)
             result["offerings_skipped"] = skipped
             result.update(_save_questions(project_id, seeded, expanded))
     except EngineError as exc:
@@ -168,6 +184,7 @@ def _save_offerings(project_id: uuid.UUID, suggested: list[dict]) -> dict:
 def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tuple[dict, list[dict]]]) -> dict:
     with session_scope() as db:
         project = db.get(Project, project_id)
+        lock_project(db, project_id)                      # no observation mines this project meanwhile
         mined = mining.mine_project(db, project_id)       # stored searches first, so they are not proposed twice
         index = QuestionIndex(db, project_id)
         brand, terms = rule.brand_names(project), rule.offering_terms(db, project_id)
