@@ -30,7 +30,14 @@ Conversation cluster
   SourceObservation URL the model encountered — searched, opened, or cited
   RunReview         deterministic objective check stored after run completes
   SubmissionKey     idempotency for POST /messages (prevents double-submit)
-  Snapshot          fetched real page content (project-scoped cache)
+  Snapshot          fetched real page content (per project, or pinned per Experiment)
+  RunCitation       one [n] marker in a run's answer
+  PagePatchOutput   stored result of a page patch for one version of a page
+
+Experiment cluster
+  Question            a customer question, entered by hand until Discover exists
+  Experiment          the same Questions run N times in a baseline and a treatment world
+  ExperimentSearchPin raw search results shared by every run of an Experiment
 
 Versioning
 ──────────
@@ -54,6 +61,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -65,6 +73,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.db import Base
+
+
+EMPTY_LIST = text("'[]'::jsonb")
 
 
 def new_id() -> uuid.UUID:
@@ -122,6 +133,9 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(120))
     website_url: Mapped[str] = mapped_column(String(500))
     description: Mapped[str] = mapped_column(String(4000), default="")
+    # Other names the brand goes by, and domains besides website_url that count as the project.
+    aliases: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    extra_domains: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -159,10 +173,15 @@ class World(Base):
     """
 
     __tablename__ = "worlds"
+    __table_args__ = (
+        Index("uq_world_default", "project_id", unique=True, postgresql_where=text("is_default")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
+    # The project's default world cannot be archived; runs that apply no rules use it.
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # Soft-delete. Rules, runs and effects under an archived world are kept for audit.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -376,6 +395,9 @@ class Conversation(Base):
     # The message in the parent conversation this branch forked from (NULL for roots).
     branch_message_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     title: Mapped[str] = mapped_column(String(200), default="New conversation")
+    # "explore" = a chat the user opened; "system" = a single-turn conversation
+    # created for one Experiment run, hidden from the conversation list.
+    kind: Mapped[str] = mapped_column(String(20), default="explore", server_default=text("'explore'"))
     model: Mapped[str] = mapped_column(String(80))
     effort: Mapped[str] = mapped_column(String(20), default="default")
     # Soft-delete. Messages, runs and events are kept so baselines keep resolving.
@@ -419,7 +441,20 @@ class Run(Base):
         Uuid, ForeignKey("runs.id", use_alter=True, name="fk_run_baseline"), index=True
     )
     usage: Mapped[dict | None] = mapped_column(JSONB)          # {prompt_tokens, completion_tokens}
+    # Usage priced with settings.model_prices; NULL when the model has no price.
+    cost: Mapped[float | None] = mapped_column(Numeric(12, 6))
     error_category: Mapped[str | None] = mapped_column(String(40))
+    # Experiment bookkeeping — all NULL for a run started from a chat.
+    question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"), index=True)
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("experiments.id"), index=True)
+    condition: Mapped[str | None] = mapped_column(String(20))   # "baseline" | "treatment"
+    repetition: Mapped[int | None] = mapped_column(Integer)
+    # Citation registry: [{"id": 1, "url": ..., "title": ...}] in order of first delivery.
+    citation_registry: Mapped[list | None] = mapped_column(JSONB)
+    # {visibility_share, cited, mentioned, sentences, splitter, failed_steps}
+    metrics: Mapped[dict | None] = mapped_column(JSONB)
+    # Written by the worker while the run executes; a stale value marks a dead worker.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -469,6 +504,12 @@ class SourceObservation(Base):
     opened: Mapped[bool] = mapped_column(Boolean, default=False)
     # Did the model cite this URL in its final answer?
     cited: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The number the model used to cite this source ([n]); NULL if never delivered with one.
+    citation_number: Mapped[int | None] = mapped_column(Integer)
+    # "own" | "third_party" (competitors arrive with Observe)
+    domain_class: Mapped[str | None] = mapped_column(String(20))
+    # The search query that first delivered this URL; NULL when it was only opened.
+    retrieved_by: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -511,13 +552,27 @@ class SubmissionKey(Base):
 
 
 class Snapshot(Base):
-    """Fetched real page content — project-scoped cache shared across conversations."""
+    """Fetched real page content.
+
+    A row with an experiment_id is the one copy every run of that Experiment
+    reads. A row without one is the project's latest copy, refreshed by chats.
+    """
 
     __tablename__ = "snapshots"
-    __table_args__ = (UniqueConstraint("project_id", "normalized_url", name="uq_snapshot_url"),)
+    __table_args__ = (
+        Index(
+            "uq_snapshot_project_url", "project_id", "normalized_url", unique=True,
+            postgresql_where=text("experiment_id IS NULL"),
+        ),
+        Index(
+            "uq_snapshot_experiment_url", "experiment_id", "normalized_url", unique=True,
+            postgresql_where=text("experiment_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("experiments.id"), index=True)
 
     url: Mapped[str] = mapped_column(Text)
     normalized_url: Mapped[str] = mapped_column(Text)   # scheme+host lowercased, no fragment/trailing slash
@@ -525,4 +580,99 @@ class Snapshot(Base):
     text: Mapped[str] = mapped_column(Text, default="")
     content_hash: Mapped[str] = mapped_column(String(64), default="")
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Questions and Experiments
+# ─────────────────────────────────────────────────────────────────────────────
+
+class Question(Base):
+    """A customer question the project wants to be the answer to."""
+
+    __tablename__ = "questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    # "manual" | "seeded" | "generated" | "mined" — only "manual" exists before Discover.
+    origin: Mapped[str] = mapped_column(String(20), default="manual")
+    # "candidate" | "accepted" | "rejected" — a hand-entered Question is accepted.
+    status: Mapped[str] = mapped_column(String(20), default="accepted")
+    tags: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Experiment(Base):
+    """The same Questions run N times in a baseline and a treatment world."""
+
+    __tablename__ = "experiments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    hypothesis: Mapped[str] = mapped_column(Text, default="")
+    # "draft" | "running" | "finished" | "stopped"
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    stop_reason: Mapped[str | None] = mapped_column(Text)
+    baseline_world_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("worlds.id"))
+    treatment_world_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("worlds.id"))
+    question_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    # Pages the result is narrowed to; empty means every page on the project's domains.
+    target_pages: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    n: Mapped[int] = mapped_column(Integer, default=5)
+    model: Mapped[str] = mapped_column(String(80))
+    effort: Mapped[str] = mapped_column(String(20), default="default")
+    # Ids of the rules live in each world when the Experiment started:
+    # {"baseline": {"injections": [...], "overrides": [...], "page_patches": [...], "mock_pages": [...]}, "treatment": {...}}
+    rule_ids: Mapped[dict | None] = mapped_column(JSONB)
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    # Verdict on visibility share: "supported" | "inconclusive" | "not_supported" | "no_verdict"
+    verdict: Mapped[str | None] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExperimentSearchPin(Base):
+    """Raw search results every run of an Experiment reads for one query."""
+
+    __tablename__ = "experiment_search_pins"
+    __table_args__ = (UniqueConstraint("experiment_id", "query", name="uq_experiment_search_pin"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("experiments.id"), index=True)
+    query: Mapped[str] = mapped_column(Text)        # normalised: lower case, whitespace collapsed
+    results: Mapped[list] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RunCitation(Base):
+    """One citation marker in a run's answer."""
+
+    __tablename__ = "run_citations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("runs.id"), index=True)
+    citation_number: Mapped[int] = mapped_column(Integer)
+    sentence_index: Mapped[int] = mapped_column(Integer)
+    url: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PagePatchOutput(Base):
+    """The text a page patch produced for one version of a page.
+
+    Keyed by patch and source content, so the same patch applied to the same
+    text is computed once and every run reads the stored result.
+    """
+
+    __tablename__ = "page_patch_outputs"
+    __table_args__ = (UniqueConstraint("patch_id", "content_hash", name="uq_page_patch_output"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    patch_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("page_patches.id"), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
