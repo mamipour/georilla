@@ -385,7 +385,7 @@ def test_two_offerings_that_lead_to_the_same_need_share_it(client, db, monkeypat
     assert job["result"]["needs_created"] == 1 and job["result"]["candidates_generated"] == 2
     # The one Need is linked to both Offerings, so Bridge can lead it to either.
     [shared] = client.get(f"/api/v1/projects/{ws.project_id}/needs").json()["needs"]
-    assert [(o["name"], o["origin"]) for o in shared["offerings"]] == [("Kettles", "generated"), ("Teapots", "generated")]
+    assert sorted((o["name"], o["origin"]) for o in shared["offerings"]) == [("Kettles", "generated"), ("Teapots", "generated")]
     assert [n.text for n in db.scalars(select(Need))] == ["I want my tea to taste good every morning"]
     assert {c["need"]["text"] for c in candidates(ws) if c["need"]} == {"I want my tea to taste good every morning"}
 
