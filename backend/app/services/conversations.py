@@ -114,6 +114,7 @@ def _queue_turn(
     db: Session, conv: Conversation, content: str, *, role: str = "user",
     mode: str = "instrumented", model: str | None = None,
     objective: dict | None = None, baseline_run_id: uuid.UUID | None = None,
+    engine_target: str | None = None,
 ) -> Run:
     """Add a question to a conversation and queue the run that answers it.
 
@@ -135,7 +136,7 @@ def _queue_turn(
     run = Run(
         conversation_id=conv.id, status="queued", mode=mode,
         config={"question": content, "model": model or conv.model, "effort": conv.effort},
-        objective=objective, baseline_run_id=baseline_run_id,
+        objective=objective, baseline_run_id=baseline_run_id, engine_target=engine_target,
     )
     db.add(run)
     db.flush()
@@ -231,6 +232,7 @@ def create_run(
     mode: str | None,
     objective: dict | None,
     baseline_run_id: uuid.UUID | None,
+    engine_target: str | None = None,
 ) -> Run:
     """Queue a run directly. Same guards as a submitted message, plus a check
     that the caller owns the baseline run it compares against."""
@@ -242,9 +244,16 @@ def create_run(
     _check_model(model, None)
     if baseline_run_id is not None:
         owned_run(db, baseline_run_id, user)
+    if mode == "native":
+        # A native run asks a real engine, which searches for itself and sees no world rules.
+        from backend.app.services import observe
+
+        engine_target = observe.default_target_for_run(engine_target)
+    elif engine_target is not None:
+        raise HTTPException(422, "engine_target_needs_native_mode")
     return _queue_turn(
         db, conv, question, mode=mode or "instrumented", model=model,
-        objective=objective, baseline_run_id=baseline_run_id,
+        objective=objective, baseline_run_id=baseline_run_id, engine_target=engine_target,
     )
 
 

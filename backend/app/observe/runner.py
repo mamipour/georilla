@@ -1,0 +1,235 @@
+"""Executing one observation run: ask a real engine once and record the answer.
+
+The worker reaches this through ``adapters.runner.execute`` for every run whose
+mode is "native". The provider's body is stored exactly as received before
+anything is derived from it. The run then gets the same records a simulated run
+gets (sources, citations, metrics, trace events), so every screen that shows a
+simulated run can show a live one.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+
+from backend.app.adapters.engine import EngineError, cost_of
+from backend.app.db import session_scope
+from backend.app.measure.citations import cited_numbers, parse_answer, source_shares
+from backend.app.measure.identity import is_project_url
+from backend.app.measure.sentences import SPLITTER_VERSION
+from backend.app.models import (
+    Competitor,
+    Conversation,
+    Message,
+    Project,
+    Run,
+    RunCitation,
+    RunEvent,
+    RunMention,
+    RunQuery,
+    RunRawOutput,
+    SourceObservation,
+)
+from backend.app.observe import targets
+from backend.app.observe.extract import EXTRACTOR_VERSION, Extracted, ExtractionError, extract
+
+logger = logging.getLogger(__name__)
+
+_EVENT_FOR_STATUS = {
+    "completed": "run.completed", "refused": "run.refused", "incomplete": "run.incomplete",
+    "cancelled": "run.cancelled", "failed": "run.failed", "interrupted": "run.interrupted",
+}
+
+
+@dataclass
+class Brand:
+    kind: str                       # "brand" | "competitor"
+    name: str
+    names: list[str]
+    domains: list[str]
+    competitor_id: uuid.UUID | None = None
+
+
+def first_mention(text: str, names: list[str]) -> int | None:
+    """Index of the earliest whole-word, case-insensitive match of any name."""
+    best: int | None = None
+    for name in names:
+        name = name.strip()
+        if not name:
+            continue
+        match = re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, re.IGNORECASE)
+        if match and (best is None or match.start() < best):
+            best = match.start()
+    return best
+
+
+def rank_mentions(text: str, brands: list[Brand]) -> list[tuple[Brand, int]]:
+    """Brands named in the text with their position: 1 = named first."""
+    found = [(first_mention(text, brand.names), brand) for brand in brands]
+    ordered = sorted(((index, brand) for index, brand in found if index is not None), key=lambda pair: pair[0])
+    return [(brand, position) for position, (_, brand) in enumerate(ordered, start=1)]
+
+
+def measure(extracted: Extracted, brands: list[Brand]) -> tuple[dict, list[tuple[int, int]], list[tuple[Brand, int]]]:
+    """Metrics of a live answer, its (source number, sentence index) citations and its mentions."""
+    registry = extracted.registry()
+    sentences = parse_answer(extracted.text)
+    shares = source_shares(sentences, set(registry))
+    citations = cited_numbers(extracted.text, registry)
+    own = next((b for b in brands if b.kind == "brand"), None)
+    rivals = [b for b in brands if b.kind == "competitor"]
+    own_numbers = {n for n, url in registry.items() if own and is_project_url(url, own.domains)}
+    rival_numbers = {n for n, url in registry.items() if any(is_project_url(url, r.domains) for r in rivals)}
+    cited = {number for number, _ in citations}
+    mentions = rank_mentions(extracted.text, brands)
+    position = next((p for b, p in mentions if b.kind == "brand"), None)
+    metrics = {
+        "visibility_share": sum(share for n, share in shares.items() if n in own_numbers),
+        "cited": bool(cited & own_numbers),
+        "mentioned": position is not None,
+        "mention_position": position,
+        "competitor_mentioned": any(b.kind == "competitor" for b, _ in mentions),
+        "competitor_cited": bool(cited & rival_numbers),
+        "searched": extracted.searched,
+        "searches": extracted.search_calls,
+        "opens": 0,
+        "failed_steps": extracted.failed_searches,
+        "sentences": len(sentences),
+        "splitter": SPLITTER_VERSION,
+        "extractor": EXTRACTOR_VERSION,
+    }
+    return metrics, citations, mentions
+
+
+def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) -> str:
+    from backend.app.adapters.runner import FINAL_STATUSES, Events
+
+    with session_scope() as db:
+        run = db.get(Run, run_id)
+        conv = db.get(Conversation, run.conversation_id) if run else None
+        project = db.get(Project, conv.project_id) if conv else None
+        if run is None or conv is None or project is None:
+            return "failed"
+        target = targets.get(run.engine_target or "")
+        question = db.scalar(select(Message.content).where(Message.run_id == run.id, Message.role == "user")) \
+            or str((run.config or {}).get("question") or "")
+        brands = [Brand("brand", project.name, [project.name, *(project.aliases or [])],
+                        [project.website_url, *(project.extra_domains or [])])]
+        for rival in db.scalars(select(Competitor).where(
+            Competitor.project_id == project.id, Competitor.archived_at.is_(None),
+        )):
+            brands.append(Brand("competitor", rival.name, [rival.name, *(rival.aliases or [])],
+                                list(rival.domains or []), rival.id))
+
+    events = Events(run_id)
+    raw: dict | None = None
+    extracted = Extracted(status="failed")
+    category: str | None = None
+
+    if target is None:
+        category = "unknown_engine_target"
+    elif not targets.configured(target):
+        category = "engine_target_not_configured"
+    elif should_cancel():
+        extracted.status = "cancelled"
+    else:
+        events.emit("run.started", {"status": "running", "engine_target": target.key})
+        try:
+            raw = targets.adapter_for(target).ask(question)
+            extracted = extract(target.provider, raw)
+        except EngineError as exc:
+            logger.warning("observation %s: provider failed: %s", run_id, exc)
+            category = exc.category
+        except ExtractionError as exc:
+            logger.warning("observation %s: unreadable response: %s", run_id, exc)
+            category = "unreadable_response"
+        except Exception:
+            logger.exception("observation %s failed", run_id)
+            category = "runner_error"
+
+    status = "failed" if category else extracted.status
+    metrics, citations, mentions = measure(extracted, brands)
+    metrics["engine_target"] = target.key if target else None
+    by_query: dict[str, list] = {}
+    for source in extracted.sources:
+        if source.retrieved and source.retrieved_by:
+            by_query.setdefault(source.retrieved_by, []).append(source)
+    first_sequence: dict[int, int] = {}
+    if status != "failed":
+        for index, query in enumerate(extracted.queries):
+            call_id = f"query-{index + 1}"
+            events.emit("search.started", {"call_id": call_id, "query": query})
+            rows = by_query.get(query, [])
+            sequence = events.emit("search.completed", {
+                "call_id": call_id, "query": query, "modified": False, "original": None,
+                "results": [
+                    {"position": position, "id": s.number, "url": s.url, "title": s.title or s.url,
+                     "snippet": "", "origin": "results"}
+                    for position, s in enumerate(rows, start=1)
+                ],
+                "result_count": len(rows), "source_count": len(rows),
+            })
+            for source in rows:
+                first_sequence.setdefault(source.number, sequence)
+        if extracted.text:
+            events.emit("answer.delta", {"text": extracted.text})
+
+    own = brands[0]
+    rivals = brands[1:]
+    cited = {number for number, _ in citations}
+    registry = extracted.registry()
+    model = target.model() if target else ""
+    cost = extracted.provider_cost
+    if cost is None and extracted.usage:
+        cost = cost_of(model, extracted.usage)
+
+    with session_scope() as db:
+        run = db.get(Run, run_id, with_for_update=True)
+        if run is None:
+            return "failed"
+        if run.status in FINAL_STATUSES:
+            status = run.status
+        run.status = status
+        run.error_category = category
+        run.usage = extracted.usage or None
+        run.cost = cost
+        run.metrics = metrics
+        run.citation_registry = [{"id": s.number, "url": s.url, "title": s.title} for s in extracted.sources]
+        run.heartbeat_at = datetime.now(UTC)
+        if raw is not None:
+            db.add(RunRawOutput(run_id=run_id, target=run.engine_target or "", raw=raw, extractor_version=EXTRACTOR_VERSION))
+        answer = db.scalar(select(Message).where(Message.run_id == run_id, Message.role == "assistant"))
+        if answer is not None:
+            answer.content = extracted.text
+        for position, query in enumerate(extracted.queries, start=1):
+            db.add(RunQuery(run_id=run_id, position=position, query=query))
+        for source in extracted.sources:
+            if is_project_url(source.url, own.domains):
+                domain_class = "own"
+            elif any(is_project_url(source.url, rival.domains) for rival in rivals):
+                domain_class = "competitor"
+            else:
+                domain_class = "third_party"
+            db.add(SourceObservation(
+                run_id=run_id, url=source.url, title=source.title, snippet="", turn=1,
+                sequence=first_sequence.get(source.number, 0), opened=False,
+                cited=source.number in cited, citation_number=source.number,
+                domain_class=domain_class, retrieved_by=source.retrieved_by,
+            ))
+        for number, sentence_index in citations:
+            db.add(RunCitation(run_id=run_id, citation_number=number, sentence_index=sentence_index, url=registry[number]))
+        for brand, position in mentions:
+            db.add(RunMention(run_id=run_id, kind=brand.kind, name=brand.name,
+                              competitor_id=brand.competitor_id, position=position))
+        db.add(RunEvent(
+            run_id=run_id, sequence=events.next_sequence(),
+            kind=_EVENT_FOR_STATUS.get(status, "run.failed"),
+            data={"status": status, "text": extracted.text, "error_type": category,
+                  "sources": run.citation_registry},
+        ))
+    return status

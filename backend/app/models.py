@@ -34,6 +34,12 @@ Conversation cluster
   RunCitation       one [n] marker in a run's answer
   PagePatchOutput   stored result of a page patch for one version of a page
 
+Observe cluster
+  Competitor        another brand the project is compared with
+  RunRawOutput      a provider's response exactly as received
+  RunQuery          one search query a run issued
+  RunMention        a brand named in a run's answer
+
 Experiment cluster
   Question            a customer question, entered by hand until Discover exists
   Experiment          the same Questions run N times in a baseline and a treatment world
@@ -135,6 +141,14 @@ class Project(Base):
     # Other names the brand goes by, and domains besides website_url that count as the project.
     aliases: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
     extra_domains: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    # Observe: which engine targets this project runs on (empty = every configured
+    # one), how many runs per question per batch, and the daily schedule.
+    engine_targets: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    observe_k: Mapped[int] = mapped_column(Integer, default=5, server_default=text("5"))
+    schedule_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    next_observation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Observation runs this project may queue per day; scheduled batches stop at it.
+    daily_run_cap: Mapped[int] = mapped_column(Integer, default=200, server_default=text("200"))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -443,6 +457,8 @@ class Run(Base):
     # Usage priced with settings.model_prices; NULL when the model has no price.
     cost: Mapped[float | None] = mapped_column(Numeric(12, 6))
     error_category: Mapped[str | None] = mapped_column(String(40))
+    # The real engine a "native" run asks, e.g. "chatgpt:openai-api"; NULL for simulated runs.
+    engine_target: Mapped[str | None] = mapped_column(String(60))
     # Experiment bookkeeping — all NULL for a run started from a chat.
     question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"), index=True)
     experiment_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("experiments.id"), index=True)
@@ -505,7 +521,7 @@ class SourceObservation(Base):
     cited: Mapped[bool] = mapped_column(Boolean, default=False)
     # The number the model used to cite this source ([n]); NULL if never delivered with one.
     citation_number: Mapped[int | None] = mapped_column(Integer)
-    # "own" | "third_party" (competitors arrive with Observe)
+    # "own" | "competitor" | "third_party"
     domain_class: Mapped[str | None] = mapped_column(String(20))
     # The search query that first delivered this URL; NULL when it was only opened.
     retrieved_by: Mapped[str | None] = mapped_column(Text)
@@ -674,4 +690,66 @@ class PagePatchOutput(Base):
     patch_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("page_patches.id"), index=True)
     content_hash: Mapped[str] = mapped_column(String(64))
     text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Observe
+# ─────────────────────────────────────────────────────────────────────────────
+
+class Competitor(Base):
+    """Another brand the project is compared with in answers and citations."""
+
+    __tablename__ = "competitors"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    aliases: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    domains: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RunRawOutput(Base):
+    """A provider's response exactly as received, for one observation run.
+
+    Never modified. Everything GeoRilla shows about the run is derived from it,
+    and `extractor_version` says which parser version derived what is stored.
+    """
+
+    __tablename__ = "run_raw_outputs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("runs.id"), unique=True)
+    target: Mapped[str] = mapped_column(String(60))
+    raw: Mapped[dict] = mapped_column(JSONB)
+    extractor_version: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RunQuery(Base):
+    """One search query a run issued, in order."""
+
+    __tablename__ = "run_queries"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("runs.id"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    query: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RunMention(Base):
+    """A brand named in a run's answer: the project itself or a competitor."""
+
+    __tablename__ = "run_mentions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("runs.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))       # "brand" | "competitor"
+    name: Mapped[str] = mapped_column(Text)
+    competitor_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("competitors.id"))
+    # 1 = named first among all brands in the answer
+    position: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

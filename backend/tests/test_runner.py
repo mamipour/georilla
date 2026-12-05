@@ -127,18 +127,26 @@ def test_position_zero_appends_and_unrelated_topics_do_not_fire(client, monkeypa
     assert urls[-1] == "https://acme.com/last" and "https://acme.com/roses" not in urls
 
 
-def test_native_mode_applies_no_rules(client, monkeypatch):
+def test_native_mode_asks_a_real_engine_and_never_the_simulator(client, monkeypatch):
+    from backend.app.adapters.fixture import FixtureObserver
+    from backend.app.observe import targets
+
     ws = Workspace(client)
     ws.post(f"/worlds/{ws.world_id}/injections", {"topic": "best crm startups", "url": "https://acme.com/crm", "position": 1})
     engine = ScriptedEngine(search_then_answer(lambda results: "Done."))
     install(monkeypatch, engine, FakeSearch())
     conversation = ws.conversation()
-    response = ws.post(f"/conversations/{conversation}/runs", {"question": "q", "mode": "native"})
-    assert response.status_code == 202
-    drain()
-    urls = [r["url"] for r in tool_results(engine.stream_calls[-1]["messages"])[0]["results"]]
-    assert "https://acme.com/crm" not in urls
-    assert engine.stream_calls[0]["messages"][-1] == {"role": "user", "content": "q"}
+    assert ws.post(f"/conversations/{conversation}/runs", {"question": "q", "mode": "native"}).json()["detail"] == "no_engine_target_configured"
+    monkeypatch.setattr(targets, "override", lambda key: FixtureObserver("openai-api") if key == "chatgpt:openai-api" else None)
+    refused = ws.post(f"/conversations/{conversation}/runs", {"question": "q", "engine_target": "chatgpt:openai-api"})
+    assert refused.status_code == 422 and refused.json()["detail"] == "engine_target_needs_native_mode"
+    response = ws.post(f"/conversations/{conversation}/runs", {"question": "best crm for startups", "mode": "native"})
+    assert response.status_code == 202 and response.json()["engine_target"] == "chatgpt:openai-api"
+    assert drain() == ["completed"]
+    assert engine.stream_calls == []                      # the simulated engine was not used
+    run = ws.run(response.json()["id"])
+    assert [s["url"] for s in run["sources"]][:1] == ["https://reviews.example.org/roundup"]
+    assert "https://acme.com/crm" not in [s["url"] for s in run["sources"]]     # no world rule applied
 
 
 def test_open_page_serves_mock_pages_and_applies_a_patch_once(client, db, monkeypatch):

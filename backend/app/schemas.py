@@ -51,6 +51,10 @@ class ProjectPatch(BaseModel):
     description: str | None = None
     aliases: list[str] | None = None
     extra_domains: list[str] | None = None
+    engine_targets: list[str] | None = None     # empty = every configured engine target
+    observe_k: int | None = None                # runs per question, per target, per batch
+    schedule_enabled: bool | None = None        # the daily observation batch
+    daily_run_cap: int | None = None            # observation runs the project may queue per day
     archived: bool | None = None    # false restores an archived project
 
 class ProjectOut(BaseModel):
@@ -60,6 +64,11 @@ class ProjectOut(BaseModel):
     description: str
     aliases: list[str] = []
     extra_domains: list[str] = []
+    engine_targets: list[str] = []
+    observe_k: int = 5
+    schedule_enabled: bool = False
+    daily_run_cap: int = 200
+    next_observation_at: datetime | None = None
     archived_at: datetime | None
     created_at: datetime
 
@@ -301,6 +310,7 @@ class RunIn(BaseModel):
     question: str
     model: str | None = None        # overrides conversation.model when set
     mode: str | None = None         # "instrumented" | "native"
+    engine_target: str | None = None  # for "native": which real engine; default the first configured
     objective: dict | None = None   # see checks.normalize_objective for shape
     baseline_run_id: uuid.UUID | None = None
 
@@ -319,6 +329,7 @@ class RunOut(BaseModel):
     experiment_id: uuid.UUID | None = None
     question_id: uuid.UUID | None = None
     condition: str | None = None
+    engine_target: str | None = None
     error_category: str | None
     last_sequence: int              # highest RunEvent.sequence seen (0 if none)
     created_at: datetime
@@ -403,6 +414,33 @@ class ExperimentOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Observe
+# ─────────────────────────────────────────────────────────────────────────────
+
+class CompetitorIn(BaseModel):
+    name: str
+    aliases: list[str] = []
+    domains: list[str] = []
+
+class CompetitorPatch(BaseModel):
+    name: str | None = None
+    aliases: list[str] | None = None
+    domains: list[str] | None = None
+
+class CompetitorOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    name: str
+    aliases: list[str]
+    domains: list[str]
+    created_at: datetime
+
+class ObserveIn(BaseModel):
+    targets: list[str] | None = None    # default: the project's engine targets
+    k: int | None = None                # default: the project's observe_k
 
 
 # ─────────────────────────────────────────────────────────────────────────────

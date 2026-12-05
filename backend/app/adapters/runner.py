@@ -275,7 +275,21 @@ def _throttled(check: Callable[[], bool], seconds: float = 1.0) -> Callable[[], 
 # ─── Public entry point ───────────────────────────────────────────────────────
 
 def execute(run_id: uuid.UUID, should_cancel: Callable[[], bool]) -> str:
-    """Run the research loop for *run_id* and return its terminal status."""
+    """Run *run_id* and return its terminal status.
+
+    A "native" run asks a real engine once (observe.runner); every other run
+    goes through the simulated engine's research loop below.
+    """
+    with session_scope() as db:
+        mode = db.scalar(select(Run.mode).where(Run.id == run_id))
+    if mode == "native":
+        from backend.app.observe.runner import execute_observation
+
+        try:
+            return execute_observation(run_id, should_cancel)
+        except Exception:
+            logger.exception("observation failed for run %s", run_id)
+            return _fail_bare(run_id, "runner_error")
     state = State()
     events: Events | None = None
     ctx: Context | None = None
@@ -351,17 +365,15 @@ def _load(run_id: uuid.UUID) -> Context | None:
             target_pages={normalize_url(u) for u in (experiment.target_pages if experiment else [])},
         )
 
-        # "native" runs see the web as it is: no rules. Engine-native search arrives with Observe.
-        if ctx.mode != "native":
-            frozen = (experiment.rule_ids or {}).get(run.condition or "") if experiment else None
-            ctx.injections = _rules(db, QueryInjection, conv.world_id, frozen, "injections")
-            ctx.overrides = _rules(db, ListingOverride, conv.world_id, frozen, "overrides")
-            ctx.patches = {
-                normalize_url(p.url): p for p in _rules(db, PagePatch, conv.world_id, frozen, "page_patches")
-            }
-            ctx.mocks = {
-                normalize_url(m.url): m for m in _rules(db, MockPage, conv.world_id, frozen, "mock_pages")
-            }
+        frozen = (experiment.rule_ids or {}).get(run.condition or "") if experiment else None
+        ctx.injections = _rules(db, QueryInjection, conv.world_id, frozen, "injections")
+        ctx.overrides = _rules(db, ListingOverride, conv.world_id, frozen, "overrides")
+        ctx.patches = {
+            normalize_url(p.url): p for p in _rules(db, PagePatch, conv.world_id, frozen, "page_patches")
+        }
+        ctx.mocks = {
+            normalize_url(m.url): m for m in _rules(db, MockPage, conv.world_id, frozen, "mock_pages")
+        }
 
         for entry in db.scalars(select(WorldSearchCache).where(WorldSearchCache.world_id == conv.world_id)):
             ctx.cache.setdefault(normalize_query(entry.query), [dict(r) for r in (entry.results or [])])

@@ -1,12 +1,13 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
 from backend.app.api.deps import DB, AuthedUser, CurrentUser
 from backend.app.models import Project, World
 from backend.app.schemas import Deleted, ProjectIn, ProjectOut, ProjectPatch
+from backend.app.services import observe
 from backend.app.services.ownership import owned_project
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -22,6 +23,9 @@ def _out(p: Project) -> ProjectOut:
         id=p.id, name=p.name, website_url=p.website_url,
         description=p.description, aliases=list(p.aliases or []),
         extra_domains=list(p.extra_domains or []),
+        engine_targets=list(p.engine_targets or []), observe_k=p.observe_k,
+        schedule_enabled=p.schedule_enabled, daily_run_cap=p.daily_run_cap,
+        next_observation_at=p.next_observation_at,
         archived_at=p.archived_at, created_at=p.created_at,
     )
 
@@ -75,6 +79,20 @@ def update_project(project_id: uuid.UUID, body: ProjectPatch, user: AuthedUser, 
         project.aliases = _clean(body.aliases)
     if body.extra_domains is not None:
         project.extra_domains = _clean(body.extra_domains)
+    if body.engine_targets is not None:
+        project.engine_targets = observe.check_targets(body.engine_targets)
+    if body.observe_k is not None:
+        if not 1 <= body.observe_k <= observe.MAX_K:
+            raise HTTPException(422, "k_out_of_range")
+        project.observe_k = body.observe_k
+    if body.daily_run_cap is not None:
+        if not 0 <= body.daily_run_cap <= 5000:
+            raise HTTPException(422, "daily_run_cap_out_of_range")
+        project.daily_run_cap = body.daily_run_cap
+    if body.schedule_enabled is not None:
+        project.schedule_enabled = body.schedule_enabled
+        if not body.schedule_enabled:
+            project.next_observation_at = None
     if body.archived is not None:
         project.archived_at = datetime.now(UTC) if body.archived else None
     db.flush()

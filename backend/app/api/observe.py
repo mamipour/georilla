@@ -1,0 +1,69 @@
+"""Observe: engine targets, competitors, observation batches and their results."""
+
+import uuid
+
+from fastapi import APIRouter
+
+from backend.app.api.deps import DB, AuthedUser, CurrentUser
+from backend.app.models import Competitor
+from backend.app.schemas import CompetitorIn, CompetitorOut, CompetitorPatch, Deleted, ObserveIn
+from backend.app.services import observe as svc
+
+router = APIRouter(tags=["observe"])
+
+
+def _competitor(c: Competitor) -> CompetitorOut:
+    return CompetitorOut(
+        id=c.id, project_id=c.project_id, name=c.name, aliases=list(c.aliases or []),
+        domains=list(c.domains or []), created_at=c.created_at,
+    )
+
+
+@router.get("/engine-targets")
+def engine_targets(user: CurrentUser) -> dict:
+    """Every engine GeoRilla can observe, whether it is configured, and what its responses expose."""
+    return {"targets": svc.list_targets()}
+
+
+@router.get("/projects/{project_id}/competitors")
+def list_competitors(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[CompetitorOut]]:
+    return {"competitors": [_competitor(c) for c in svc.list_competitors(db, user, project_id)]}
+
+
+@router.post("/projects/{project_id}/competitors", status_code=201)
+def create_competitor(project_id: uuid.UUID, body: CompetitorIn, user: AuthedUser, db: DB) -> CompetitorOut:
+    return _competitor(svc.create_competitor(db, user, project_id, body.name, body.aliases, body.domains))
+
+
+@router.patch("/competitors/{competitor_id}")
+def update_competitor(competitor_id: uuid.UUID, body: CompetitorPatch, user: AuthedUser, db: DB) -> CompetitorOut:
+    return _competitor(svc.update_competitor(db, user, competitor_id, body.model_dump(exclude_unset=True)))
+
+
+@router.delete("/competitors/{competitor_id}")
+def archive_competitor(competitor_id: uuid.UUID, user: AuthedUser, db: DB) -> Deleted:
+    return Deleted(id=svc.archive_competitor(db, user, competitor_id))
+
+
+@router.post("/questions/{question_id}/observe", status_code=202)
+def observe_question(question_id: uuid.UUID, body: ObserveIn, user: AuthedUser, db: DB) -> dict:
+    """Queue k runs of one Question on each engine target. 409 when the daily cap would be passed."""
+    return svc.observe_question(db, user, question_id, body.targets, body.k)
+
+
+@router.post("/projects/{project_id}/observe", status_code=202)
+def observe_project(project_id: uuid.UUID, body: ObserveIn, user: AuthedUser, db: DB) -> dict:
+    """Queue k runs of every accepted Question on each engine target."""
+    return svc.observe_project(db, user, project_id, body.targets, body.k)
+
+
+@router.get("/projects/{project_id}/question-stats")
+def question_stats(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """Per Question: mention rate, citation rate, visibility share and openness, overall and per target."""
+    return {"stats": svc.question_stats(db, user, project_id)}
+
+
+@router.get("/questions/{question_id}/observations")
+def question_observations(question_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """Per engine target: rates, the engine's queries, its sources, its runs and the calibration overlap."""
+    return svc.question_observations(db, user, question_id)

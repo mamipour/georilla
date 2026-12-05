@@ -79,6 +79,7 @@ def _run(run: Run, db=None) -> RunOut:
         usage=run.usage, cost=float(run.cost) if run.cost is not None else None,
         metrics=run.metrics, sources=run.citation_registry,
         experiment_id=run.experiment_id, question_id=run.question_id, condition=run.condition,
+        engine_target=run.engine_target,
         error_category=run.error_category,
         last_sequence=seq, created_at=run.created_at,
     )
@@ -195,6 +196,7 @@ def create_run(conversation_id: uuid.UUID, body: RunIn, user: AuthedUser, db: DB
         db, user, conversation_id,
         question=body.question, model=body.model, mode=body.mode,
         objective=body.objective, baseline_run_id=body.baseline_run_id,
+        engine_target=body.engine_target,
     ), db)
 
 

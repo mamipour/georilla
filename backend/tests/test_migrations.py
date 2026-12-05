@@ -9,7 +9,7 @@ from backend.app.db import Base, engine
 
 def test_empty_database_migrates_to_head(_schema):
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "c3a9e51f7d20"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "e7d2b4a91c35"
         assert conn.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).scalar() == 1
 
 

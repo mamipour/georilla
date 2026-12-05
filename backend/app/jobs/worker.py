@@ -33,6 +33,7 @@ from backend.app.models import Run, RunEvent
 logger = logging.getLogger(__name__)
 
 RECLAIM_EVERY_SECONDS = 30.0
+SCHEDULE_EVERY_SECONDS = 60.0
 HEARTBEAT_SECONDS = 15.0
 
 
@@ -159,8 +160,16 @@ def serve() -> None:
     signal.signal(signal.SIGINT, _on_signal)
 
     reclaimed_at = 0.0
+    scheduled_at = 0.0
     while not stop:
         try:
+            if time.monotonic() - scheduled_at >= SCHEDULE_EVERY_SECONDS:
+                scheduled_at = time.monotonic()
+                from backend.app.services import observe
+
+                queued = observe.run_due_schedules()
+                if queued:
+                    logger.info("queued %d scheduled observation run(s)", queued)
             if time.monotonic() - reclaimed_at >= RECLAIM_EVERY_SECONDS:
                 reclaimed_at = time.monotonic()
                 lost = reclaim_stale()

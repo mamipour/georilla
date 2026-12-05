@@ -7,7 +7,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
-from backend.app.api import auth, capabilities, conversations, experiments, health, projects, worlds
+from backend.app.api import (
+    auth,
+    capabilities,
+    conversations,
+    experiments,
+    health,
+    observe,
+    projects,
+    worlds,
+)
 from backend.app.config import settings
 from backend.app.services import embeddings
 
@@ -49,5 +58,6 @@ app.include_router(projects.router, prefix=PREFIX)
 app.include_router(worlds.router, prefix=PREFIX)
 app.include_router(conversations.router, prefix=PREFIX)
 app.include_router(experiments.router, prefix=PREFIX)
+app.include_router(observe.router, prefix=PREFIX)
 app.include_router(capabilities.router, prefix=PREFIX)
 app.include_router(health.router, prefix=PREFIX)

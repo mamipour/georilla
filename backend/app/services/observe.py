@@ -1,0 +1,368 @@
+"""Observation batches, competitors, and what the observations add up to."""
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.app.config import settings
+from backend.app.db import session_scope
+from backend.app.measure.identity import host_of
+from backend.app.models import (
+    Competitor,
+    Conversation,
+    Message,
+    Project,
+    Question,
+    Run,
+    RunQuery,
+    SourceObservation,
+    World,
+)
+from backend.app.observe import targets as registry
+from backend.app.services.ownership import owned_project, owned_question
+
+MAX_K = 20
+SCHEDULE_EVERY = timedelta(hours=24)
+
+
+# ── Engine targets ────────────────────────────────────────────────────────────
+
+def list_targets() -> list[dict]:
+    return [target.describe() for target in registry.TARGETS.values()]
+
+
+def project_targets(project: Project) -> list[str]:
+    """The targets a project observes on: its own choice, or every configured one."""
+    available = registry.configured_keys()
+    chosen = [key for key in (project.engine_targets or []) if key in available]
+    return chosen or available
+
+
+def check_targets(keys: list[str]) -> list[str]:
+    keys = list(dict.fromkeys(keys))
+    for key in keys:
+        target = registry.get(key)
+        if target is None:
+            raise HTTPException(422, "engine_target_unknown")
+        if not registry.configured(target):
+            raise HTTPException(422, "engine_target_not_configured")
+    return keys
+
+
+# ── Competitors ───────────────────────────────────────────────────────────────
+
+def _clean(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(v.strip() for v in values if v.strip()))
+
+
+def list_competitors(db: Session, user, project_id: uuid.UUID) -> list[Competitor]:
+    owned_project(db, project_id, user)
+    return list(db.scalars(
+        select(Competitor).where(Competitor.project_id == project_id, Competitor.archived_at.is_(None))
+        .order_by(Competitor.created_at, Competitor.id)
+    ))
+
+
+def create_competitor(db: Session, user, project_id: uuid.UUID, name: str, aliases: list[str], domains: list[str]) -> Competitor:
+    owned_project(db, project_id, user)
+    name = " ".join(name.split())
+    if not name:
+        raise HTTPException(422, "competitor_name_required")
+    row = Competitor(project_id=project_id, name=name[:200], aliases=_clean(aliases), domains=_clean(domains))
+    db.add(row)
+    db.flush()
+    return row
+
+
+def owned_competitor(db: Session, user, competitor_id: uuid.UUID) -> Competitor:
+    row = db.get(Competitor, competitor_id)
+    if row is None or row.archived_at is not None:
+        raise HTTPException(404, "not_found")
+    owned_project(db, row.project_id, user)
+    return row
+
+
+def update_competitor(db: Session, user, competitor_id: uuid.UUID, patch: dict) -> Competitor:
+    row = owned_competitor(db, user, competitor_id)
+    if patch.get("name") is not None:
+        name = " ".join(patch["name"].split())
+        if not name:
+            raise HTTPException(422, "competitor_name_required")
+        row.name = name[:200]
+    if patch.get("aliases") is not None:
+        row.aliases = _clean(patch["aliases"])
+    if patch.get("domains") is not None:
+        row.domains = _clean(patch["domains"])
+    db.flush()
+    return row
+
+
+def archive_competitor(db: Session, user, competitor_id: uuid.UUID) -> uuid.UUID:
+    row = owned_competitor(db, user, competitor_id)
+    row.archived_at = datetime.now(UTC)
+    db.flush()
+    return row.id
+
+
+# ── Queueing observations ─────────────────────────────────────────────────────
+
+def runs_queued_today(db: Session, project_id: uuid.UUID) -> int:
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return db.scalar(
+        select(func.count(Run.id)).join(Conversation, Conversation.id == Run.conversation_id)
+        .where(Conversation.project_id == project_id, Run.mode == "native", Run.created_at >= midnight)
+    ) or 0
+
+
+def _default_world(db: Session, project_id: uuid.UUID) -> World:
+    world = db.scalar(select(World).where(World.project_id == project_id, World.is_default)) or db.scalar(
+        select(World).where(World.project_id == project_id, World.archived_at.is_(None)).order_by(World.created_at)
+    )
+    if world is None:
+        raise HTTPException(409, "project_has_no_world")
+    return world
+
+
+def _queue(db: Session, project: Project, world: World, question: Question, target_key: str) -> Run:
+    """One observation run in its own single-turn system conversation."""
+    target = registry.TARGETS[target_key]
+    conversation = Conversation(
+        project_id=project.id, world_id=world.id, kind="system",
+        title=f"{target.engine}: {question.text}"[:200], model=target.model()[:80], effort="default",
+    )
+    db.add(conversation)
+    db.flush()
+    run = Run(
+        conversation_id=conversation.id, status="queued", mode="native", engine_target=target_key,
+        question_id=question.id, config={"question": question.text, "model": target.model(), "effort": "default"},
+    )
+    db.add(run)
+    db.flush()
+    db.add(Message(conversation_id=conversation.id, ordinal=1, role="user", content=question.text, run_id=run.id))
+    db.add(Message(conversation_id=conversation.id, ordinal=2, role="assistant", content="", run_id=run.id))
+    return run
+
+
+def queue_batch(
+    db: Session, project: Project, questions: list[Question], target_keys: list[str], k: int, *, partial: bool,
+) -> int:
+    """Queue k runs per question per target, within the project's daily cap.
+
+    With `partial`, a batch that does not fit is cut at the cap (the scheduler);
+    without it the whole batch is refused (a person asked for it and should
+    know it did not all happen).
+    """
+    wanted = len(questions) * len(target_keys) * k
+    room = max(0, project.daily_run_cap - runs_queued_today(db, project.id))
+    if wanted > room and not partial:
+        raise HTTPException(409, "daily_run_cap_reached")
+    world = _default_world(db, project.id)
+    queued = 0
+    for question in questions:
+        for target_key in target_keys:
+            for _ in range(k):
+                if queued >= room:
+                    db.flush()
+                    return queued
+                _queue(db, project, world, question, target_key)
+                queued += 1
+    db.flush()
+    return queued
+
+
+def observe_question(db: Session, user, question_id: uuid.UUID, target_keys: list[str] | None, k: int | None) -> dict:
+    question = owned_question(db, question_id, user)
+    project = owned_project(db, question.project_id, user)
+    return _observe(db, project, [question], target_keys, k)
+
+
+def observe_project(db: Session, user, project_id: uuid.UUID, target_keys: list[str] | None, k: int | None) -> dict:
+    project = owned_project(db, project_id, user)
+    return _observe(db, project, _accepted(db, project.id), target_keys, k)
+
+
+def _accepted(db: Session, project_id: uuid.UUID) -> list[Question]:
+    return list(db.scalars(
+        select(Question).where(
+            Question.project_id == project_id, Question.archived_at.is_(None), Question.status == "accepted",
+        ).order_by(Question.created_at, Question.id)
+    ))
+
+
+def _observe(db: Session, project: Project, questions: list[Question], target_keys: list[str] | None, k: int | None) -> dict:
+    keys = check_targets(target_keys) if target_keys else project_targets(project)
+    if not keys:
+        raise HTTPException(409, "no_engine_target_configured")
+    if not questions:
+        raise HTTPException(422, "questions_required")
+    runs = k if k is not None else project.observe_k
+    if not 1 <= runs <= MAX_K:
+        raise HTTPException(422, "k_out_of_range")
+    queued = queue_batch(db, project, questions, keys, runs, partial=False)
+    return {"queued": queued, "targets": keys, "k": runs, "questions": len(questions)}
+
+
+def run_due_schedules() -> int:
+    """Queue the daily batch of every project whose schedule is on and due. Called by the worker."""
+    total = 0
+    now = datetime.now(UTC)
+    with session_scope() as db:
+        due = list(db.scalars(
+            select(Project).where(
+                Project.schedule_enabled, Project.archived_at.is_(None),
+                (Project.next_observation_at.is_(None)) | (Project.next_observation_at <= now),
+            ).with_for_update(skip_locked=True)
+        ))
+        for project in due:
+            keys = project_targets(project)
+            questions = _accepted(db, project.id)
+            if keys and questions:
+                total += queue_batch(db, project, questions, keys, project.observe_k, partial=True)
+            project.next_observation_at = now + SCHEDULE_EVERY
+    return total
+
+
+# ── What the observations say ─────────────────────────────────────────────────
+
+def _rates(runs: list[Run]) -> dict:
+    done = [r for r in runs if r.status == "completed" and r.metrics]
+    count = len(done)
+
+    def share(key: str) -> float | None:
+        return sum(1 for r in done if r.metrics.get(key)) / count if count else None
+
+    rival = sum(1 for r in done if r.metrics.get("competitor_mentioned") or r.metrics.get("competitor_cited"))
+    return {
+        "runs": count,
+        "active": sum(1 for r in runs if r.status in ("queued", "running")),
+        "not_completed": sum(1 for r in runs if r.status not in ("queued", "running", "completed")),
+        "mention_rate": share("mentioned"),
+        "citation_rate": share("cited"),
+        "searched_rate": share("searched"),
+        "visibility_share": sum(float(r.metrics.get("visibility_share") or 0) for r in done) / count if count else None,
+        "openness": 1 - rival / count if count else None,
+    }
+
+
+def _native_runs(db: Session, *, project_id: uuid.UUID | None = None, question_id: uuid.UUID | None = None) -> list[Run]:
+    statement = select(Run).where(Run.mode == "native", Run.question_id.is_not(None))
+    if question_id is not None:
+        statement = statement.where(Run.question_id == question_id)
+    if project_id is not None:
+        statement = statement.join(Conversation, Conversation.id == Run.conversation_id).where(
+            Conversation.project_id == project_id
+        )
+    return list(db.scalars(statement.order_by(Run.created_at.desc(), Run.id)))
+
+
+def question_stats(db: Session, user, project_id: uuid.UUID) -> dict:
+    """Per question: rates over all its completed observations, and per engine target."""
+    owned_project(db, project_id, user)
+    grouped: dict[str, list[Run]] = {}
+    for run in _native_runs(db, project_id=project_id):
+        grouped.setdefault(str(run.question_id), []).append(run)
+    out = {}
+    for question_id, runs in grouped.items():
+        by_target: dict[str, list[Run]] = {}
+        for run in runs:
+            by_target.setdefault(run.engine_target or "", []).append(run)
+        out[question_id] = {**_rates(runs), "targets": {key: _rates(rows) for key, rows in by_target.items()}}
+    return out
+
+
+def _cited_hosts(db: Session, run_ids: list[uuid.UUID]) -> set[str]:
+    if not run_ids:
+        return set()
+    urls = db.scalars(select(SourceObservation.url).where(
+        SourceObservation.run_id.in_(run_ids), SourceObservation.cited,
+    ))
+    return {host_of(url) for url in urls} - {""}
+
+
+def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
+    """Everything observed for one Question, per engine target."""
+    question = owned_question(db, question_id, user)
+    runs = _native_runs(db, question_id=question.id)
+    simulated = list(db.scalars(select(Run.id).where(
+        Run.question_id == question.id, Run.mode != "native", Run.status == "completed",
+        (Run.condition.is_(None)) | (Run.condition == "baseline"),
+    )))
+    simulated_hosts = _cited_hosts(db, simulated)
+
+    by_target: dict[str, list[Run]] = {}
+    for run in runs:
+        by_target.setdefault(run.engine_target or "", []).append(run)
+
+    out = []
+    for key, rows in by_target.items():
+        done = [r for r in rows if r.status == "completed"]
+        ids = [r.id for r in done]
+        queries: dict[str, int] = {}
+        if ids:
+            for query, count in db.execute(
+                select(RunQuery.query, func.count(func.distinct(RunQuery.run_id)))
+                .where(RunQuery.run_id.in_(ids)).group_by(RunQuery.query)
+            ):
+                queries[query] = count
+        sources: dict[str, dict] = {}
+        if ids:
+            for observation in db.scalars(select(SourceObservation).where(SourceObservation.run_id.in_(ids))):
+                entry = sources.setdefault(observation.url, {
+                    "url": observation.url, "title": observation.title, "domain_class": observation.domain_class,
+                    "retrieved_runs": 0, "cited_runs": 0,
+                })
+                entry["retrieved_runs"] += 1
+                entry["cited_runs"] += 1 if observation.cited else 0
+        live_hosts = _cited_hosts(db, ids)
+        union = live_hosts | simulated_hosts
+        target = registry.get(key)
+        out.append({
+            "target": key,
+            "label": target.label if target else key,
+            "exposes": target.describe()["exposes"] if target else None,
+            "verified_live": target.verified_live if target else False,
+            **_rates(rows),
+            # Domains cited by both the simulated baseline and this engine, over domains cited by either.
+            "calibration_overlap": len(live_hosts & simulated_hosts) / len(union) if simulated and ids and union else None,
+            "queries": sorted(({"query": q, "runs": n} for q, n in queries.items()), key=lambda r: (-r["runs"], r["query"])),
+            "sources": sorted(sources.values(), key=lambda s: (-s["cited_runs"], -s["retrieved_runs"], s["url"]))[:50],
+            "run_list": [
+                {
+                    "id": str(r.id), "conversation_id": str(r.conversation_id), "status": r.status,
+                    "created_at": r.created_at, "error_category": r.error_category,
+                    "mentioned": (r.metrics or {}).get("mentioned"), "cited": (r.metrics or {}).get("cited"),
+                    "searched": (r.metrics or {}).get("searched"),
+                    "visibility_share": (r.metrics or {}).get("visibility_share"),
+                }
+                for r in rows[:40]
+            ],
+        })
+    out.sort(key=lambda row: row["target"])
+    return {
+        "question_id": str(question.id), "text": question.text,
+        "simulated_runs": len(simulated), "targets": out,
+        "queued_today": runs_queued_today(db, question.project_id),
+    }
+
+
+def default_target_for_run(engine_target: str | None) -> str:
+    """The target a single native run uses: the one named, or the first configured."""
+    if engine_target:
+        return check_targets([engine_target])[0]
+    keys = registry.configured_keys()
+    if not keys:
+        raise HTTPException(409, "no_engine_target_configured")
+    return keys[0]
+
+
+def settings_view(project: Project) -> dict:
+    return {
+        "engine_targets": list(project.engine_targets or []), "observe_k": project.observe_k,
+        "schedule_enabled": project.schedule_enabled, "daily_run_cap": project.daily_run_cap,
+        "next_observation_at": project.next_observation_at,
+        "defaults": {"k": settings.observe_default_k, "daily_run_cap": settings.observe_daily_run_cap},
+    }
