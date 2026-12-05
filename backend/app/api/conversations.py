@@ -75,7 +75,10 @@ def _run(run: Run, db=None) -> RunOut:
         status=run.status, mode=run.mode,
         config=run.config or {}, objective=run.objective,
         baseline_run_id=run.baseline_run_id,
-        usage=run.usage, error_category=run.error_category,
+        usage=run.usage, cost=float(run.cost) if run.cost is not None else None,
+        metrics=run.metrics, sources=run.citation_registry,
+        experiment_id=run.experiment_id, question_id=run.question_id, condition=run.condition,
+        error_category=run.error_category,
         last_sequence=seq, created_at=run.created_at,
     )
 
@@ -140,8 +143,7 @@ def list_messages(
     run_ids = {m.run_id for m in rows if m.run_id}
     runs: dict[uuid.UUID, Run] = {}
     if run_ids:
-        from sqlalchemy import select as _sel
-        for r in db.scalars(_sel(Run).where(Run.id.in_(run_ids))).all():
+        for r in db.scalars(select(Run).where(Run.id.in_(run_ids))).all():
             runs[r.id] = r
     return {"messages": [_msg(m, runs.get(m.run_id)) for m in rows], "next_cursor": next_cursor}
 
@@ -163,8 +165,8 @@ def submit_message(
         raise HTTPException(400, "idempotency_key_required")
     try:
         key = uuid.UUID(idempotency_key)
-    except ValueError:
-        raise HTTPException(400, "idempotency_key_invalid")
+    except ValueError as exc:
+        raise HTTPException(400, "idempotency_key_invalid") from exc
     run = svc.submit_message(
         db, user, conversation_id,
         content=body.content, origin=body.origin,
@@ -227,8 +229,8 @@ async def stream_events(
     raw_cursor = last_event_id if last_event_id not in (None, "") else after
     try:
         cursor = int(raw_cursor) if raw_cursor is not None else 0
-    except ValueError:
-        raise HTTPException(400, "bad_cursor")
+    except ValueError as exc:
+        raise HTTPException(400, "bad_cursor") from exc
     if cursor < 0:
         raise HTTPException(400, "bad_cursor")
 

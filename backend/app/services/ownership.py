@@ -11,7 +11,7 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from backend.app.models import Conversation, Project, Run, User, World
+from backend.app.models import Conversation, Experiment, Project, Question, Run, User, World
 
 
 def owned_project(
@@ -52,4 +52,20 @@ def owned_run(db: Session, run_id: uuid.UUID, user: User) -> Run:
     if row is None:
         raise HTTPException(404, "not_found")
     owned_conversation(db, row.conversation_id, user, include_archived=True)
+    return row
+
+
+def owned_question(db: Session, question_id: uuid.UUID, user: User) -> Question:
+    row = db.get(Question, question_id)
+    if row is None or row.archived_at is not None:
+        raise HTTPException(404, "not_found")
+    owned_project(db, row.project_id, user)
+    return row
+
+
+def owned_experiment(db: Session, experiment_id: uuid.UUID, user: User) -> Experiment:
+    row = db.get(Experiment, experiment_id)
+    if row is None:
+        raise HTTPException(404, "not_found")
+    owned_project(db, row.project_id, user)
     return row

@@ -1,0 +1,104 @@
+"""Questions and Experiments."""
+
+import uuid
+
+from fastapi import APIRouter
+
+from backend.app.api.deps import DB, AuthedUser, CurrentUser
+from backend.app.models import Experiment, Question
+from backend.app.schemas import (
+    Deleted,
+    ExperimentIn,
+    ExperimentOut,
+    ExperimentPatch,
+    ExperimentStopIn,
+    QuestionIn,
+    QuestionOut,
+    QuestionPatch,
+)
+from backend.app.services import experiments as svc
+from backend.app.services.ownership import owned_experiment
+
+router = APIRouter(tags=["experiments"])
+
+
+def _question(q: Question) -> QuestionOut:
+    return QuestionOut(
+        id=q.id, project_id=q.project_id, text=q.text, origin=q.origin, status=q.status,
+        tags=list(q.tags or []), created_at=q.created_at,
+    )
+
+
+def _experiment(db, e: Experiment, *, with_result: bool = False) -> ExperimentOut:
+    return ExperimentOut(
+        id=e.id, project_id=e.project_id, name=e.name, hypothesis=e.hypothesis, status=e.status,
+        stop_reason=e.stop_reason, baseline_world_id=e.baseline_world_id,
+        treatment_world_id=e.treatment_world_id, question_ids=[uuid.UUID(q) for q in e.question_ids],
+        target_pages=list(e.target_pages or []), n=e.n, model=e.model, effort=e.effort,
+        verdict=e.verdict, progress=svc.progress(db, e),
+        result=svc.current_result(db, e) if with_result else None,
+        created_at=e.created_at, started_at=e.started_at, finished_at=e.finished_at,
+    )
+
+
+# ── Questions ─────────────────────────────────────────────────────────────────
+
+@router.get("/projects/{project_id}/questions")
+def list_questions(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[QuestionOut]]:
+    return {"questions": [_question(q) for q in svc.list_questions(db, user, project_id)]}
+
+
+@router.post("/projects/{project_id}/questions", status_code=201)
+def create_question(project_id: uuid.UUID, body: QuestionIn, user: AuthedUser, db: DB) -> QuestionOut:
+    return _question(svc.create_question(db, user, project_id, body.text, body.tags))
+
+
+@router.patch("/questions/{question_id}")
+def update_question(question_id: uuid.UUID, body: QuestionPatch, user: AuthedUser, db: DB) -> QuestionOut:
+    return _question(svc.update_question(db, user, question_id, body.model_dump(exclude_unset=True)))
+
+
+@router.delete("/questions/{question_id}")
+def archive_question(question_id: uuid.UUID, user: AuthedUser, db: DB) -> Deleted:
+    return Deleted(id=svc.archive_question(db, user, question_id))
+
+
+# ── Experiments ───────────────────────────────────────────────────────────────
+
+@router.get("/projects/{project_id}/experiments")
+def list_experiments(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[ExperimentOut]]:
+    return {"experiments": [_experiment(db, e) for e in svc.list_experiments(db, user, project_id)]}
+
+
+@router.post("/projects/{project_id}/experiments", status_code=201)
+def create_experiment(project_id: uuid.UUID, body: ExperimentIn, user: AuthedUser, db: DB) -> ExperimentOut:
+    """Save a draft. Nothing runs until it is started."""
+    return _experiment(db, svc.create_experiment(db, user, project_id, body.model_dump()))
+
+
+@router.get("/experiments/{experiment_id}")
+def get_experiment(experiment_id: uuid.UUID, user: CurrentUser, db: DB) -> ExperimentOut:
+    """The Experiment with its result: stored once finished, live and partial while running."""
+    return _experiment(db, owned_experiment(db, experiment_id, user), with_result=True)
+
+
+@router.patch("/experiments/{experiment_id}")
+def update_experiment(experiment_id: uuid.UUID, body: ExperimentPatch, user: AuthedUser, db: DB) -> ExperimentOut:
+    return _experiment(db, svc.update_experiment(db, user, experiment_id, body.model_dump(exclude_unset=True)))
+
+
+@router.delete("/experiments/{experiment_id}")
+def delete_draft(experiment_id: uuid.UUID, user: AuthedUser, db: DB) -> Deleted:
+    """Delete a draft. A started Experiment is kept for the record."""
+    return Deleted(id=svc.delete_draft(db, user, experiment_id))
+
+
+@router.post("/experiments/{experiment_id}/start", status_code=202)
+def start_experiment(experiment_id: uuid.UUID, user: AuthedUser, db: DB) -> ExperimentOut:
+    """Record each world's live rules and queue every run."""
+    return _experiment(db, svc.start(db, user, experiment_id))
+
+
+@router.post("/experiments/{experiment_id}/stop", status_code=202)
+def stop_experiment(experiment_id: uuid.UUID, body: ExperimentStopIn, user: AuthedUser, db: DB) -> ExperimentOut:
+    return _experiment(db, svc.stop(db, user, experiment_id, body.reason), with_result=True)

@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
-from backend.app.api import auth, capabilities, conversations, health, projects, worlds
+from backend.app.api import auth, capabilities, conversations, experiments, health, projects, worlds
 from backend.app.config import settings
 from backend.app.services import embeddings
 
@@ -16,6 +16,7 @@ from backend.app.services import embeddings
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Warm the embedding model off the event loop so startup isn't blocked and
     # the first POST /injections doesn't pay the multi-second load cost.
+    settings.check()
     warm_task = None
     if settings.embedding_warm_on_startup:
         warm_task = asyncio.create_task(asyncio.to_thread(embeddings.warm))
@@ -47,5 +48,6 @@ app.include_router(auth.router, prefix=PREFIX)
 app.include_router(projects.router, prefix=PREFIX)
 app.include_router(worlds.router, prefix=PREFIX)
 app.include_router(conversations.router, prefix=PREFIX)
+app.include_router(experiments.router, prefix=PREFIX)
 app.include_router(capabilities.router, prefix=PREFIX)
 app.include_router(health.router, prefix=PREFIX)

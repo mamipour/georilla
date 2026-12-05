@@ -1,6 +1,11 @@
 import math
 
-from backend.app.measure.citations import cited_numbers, parse_answer, source_shares, visibility_share
+from backend.app.measure.citations import (
+    cited_numbers,
+    parse_answer,
+    source_shares,
+    visibility_share,
+)
 from backend.app.measure.identity import (
     host_matches,
     host_of,

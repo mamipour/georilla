@@ -74,7 +74,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.db import Base
 
-
 EMPTY_LIST = text("'[]'::jsonb")
 
 

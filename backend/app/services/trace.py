@@ -23,6 +23,8 @@ def trace_view(db: Session, run: Run) -> dict:
         "status": run.status,
         "mode": run.mode or "instrumented",
         "error_category": run.error_category,
+        "sources": run.citation_registry or [],
+        "metrics": run.metrics,
         "events": sse_events,
     }
 

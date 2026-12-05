@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from backend.app.config import settings
 from backend.app.models import (
     Conversation,
     Message,
@@ -30,7 +31,11 @@ def list_conversations(db: Session, user, project_id: uuid.UUID) -> list[Convers
     owned_project(db, project_id, user)
     return list(db.scalars(
         select(Conversation)
-        .where(Conversation.project_id == project_id, Conversation.archived_at.is_(None))
+        .where(
+            Conversation.project_id == project_id,
+            Conversation.archived_at.is_(None),
+            Conversation.kind == "explore",     # system conversations belong to Experiment runs
+        )
         .order_by(Conversation.created_at.desc())
     ))
 
@@ -44,6 +49,7 @@ def create_conversation(
     world = owned_world(db, world_id, user)
     if world.project_id != project_id:
         raise HTTPException(422, "world_not_in_project")
+    _check_model(model, effort)
     row = Conversation(
         project_id=project_id, world_id=world_id,
         title=title, model=model, effort=effort,
@@ -59,6 +65,7 @@ def get_conversation(db: Session, user, conversation_id: uuid.UUID) -> Conversat
 
 def update_conversation(db: Session, user, conversation_id: uuid.UUID, patch: dict) -> Conversation:
     conv = owned_conversation(db, conversation_id, user)
+    _check_model(patch.get("model"), patch.get("effort"))
     for field in ("title", "model", "effort"):
         if patch.get(field) is not None:
             setattr(conv, field, patch[field])
@@ -90,6 +97,48 @@ def list_messages(
     return rows, next_cursor
 
 
+def _check_model(model: str | None, effort: str | None) -> None:
+    if model is not None and model not in settings.models:
+        raise HTTPException(422, "model_not_allowed")
+    if effort is not None and effort not in settings.efforts:
+        raise HTTPException(422, "effort_not_allowed")
+
+
+def _queue_turn(
+    db: Session, conv: Conversation, content: str, *, role: str = "user",
+    mode: str = "instrumented", model: str | None = None,
+    objective: dict | None = None, baseline_run_id: uuid.UUID | None = None,
+) -> Run:
+    """Add a question to a conversation and queue the run that answers it.
+
+    Refuses while another run of the conversation is still active. Writes the
+    question, the run and an empty assistant message the runner fills in.
+    """
+    active = db.scalar(select(Run).where(Run.conversation_id == conv.id, Run.status.not_in(TERMINAL)))
+    if active is not None:
+        raise HTTPException(409, "run_active")
+
+    ordinal = (db.scalar(
+        select(func.max(Message.ordinal)).where(Message.conversation_id == conv.id)
+    ) or 0) + 1
+    question = Message(conversation_id=conv.id, ordinal=ordinal, role=role, content=content)
+    db.add(question)
+    db.flush()
+
+    run = Run(
+        conversation_id=conv.id, status="queued", mode=mode,
+        config={"question": content, "model": model or conv.model, "effort": conv.effort},
+        objective=objective, baseline_run_id=baseline_run_id,
+    )
+    db.add(run)
+    db.flush()
+    question.run_id = run.id
+    # The runner fills in the content; the placeholder lets the UI show the pending state.
+    db.add(Message(conversation_id=conv.id, ordinal=ordinal + 1, role="assistant", content="", run_id=run.id))
+    db.flush()
+    return run
+
+
 def submit_message(
     db: Session, user,
     conversation_id: uuid.UUID,
@@ -100,12 +149,8 @@ def submit_message(
     """Insert a user Message and queue a Run. Replaying the same key returns the same Run."""
     conv = owned_conversation(db, conversation_id, user)
 
-    # ── Idempotency ──────────────────────────────────────────────────────────
     existing = db.scalar(
-        select(SubmissionKey).where(
-            SubmissionKey.user_id == user.id,
-            SubmissionKey.key == idempotency_key,
-        )
+        select(SubmissionKey).where(SubmissionKey.user_id == user.id, SubmissionKey.key == idempotency_key)
     )
     if existing is not None:
         if existing.conversation_id != conv.id:
@@ -114,61 +159,11 @@ def submit_message(
         if run is not None:
             return run
 
-    # ── Active run guard ──────────────────────────────────────────────────────
-    active = db.scalar(
-        select(Run).where(
-            Run.conversation_id == conv.id,
-            Run.status.not_in(TERMINAL),
-        )
-    )
-    if active is not None:
-        raise HTTPException(409, "run_active")
-
-    # ── Insert message ────────────────────────────────────────────────────────
-    current_count = db.scalar(
-        select(func.count(Message.id)).where(Message.conversation_id == conv.id)
-    ) or 0
-    ordinal = current_count + 1
-    msg = Message(
-        conversation_id=conv.id,
-        ordinal=ordinal,
-        role=origin,
-        content=content,
-    )
-    db.add(msg)
+    if not content.strip():
+        raise HTTPException(422, "message_required")
+    run = _queue_turn(db, conv, content, role=origin)
+    db.add(SubmissionKey(user_id=user.id, conversation_id=conv.id, key=idempotency_key, run_id=run.id))
     db.flush()
-
-    # ── Queue run ─────────────────────────────────────────────────────────────
-    run = Run(
-        conversation_id=conv.id,
-        status="queued",
-        mode="instrumented",
-        config={"question": content, "model": conv.model, "effort": conv.effort},
-    )
-    db.add(run)
-    db.flush()
-
-    msg.run_id = run.id
-
-    # ── Assistant placeholder ─────────────────────────────────────────────────
-    # The runner fills in content; the placeholder lets the UI show the pending state.
-    db.add(Message(
-        conversation_id=conv.id,
-        ordinal=ordinal + 1,
-        role="assistant",
-        content="",
-        run_id=run.id,
-    ))
-
-    # ── Record idempotency key ────────────────────────────────────────────────
-    db.add(SubmissionKey(
-        user_id=user.id,
-        conversation_id=conv.id,
-        key=idempotency_key,
-        run_id=run.id,
-    ))
-    db.flush()
-
     return run
 
 
@@ -229,24 +224,28 @@ def create_run(
     objective: dict | None,
     baseline_run_id: uuid.UUID | None,
 ) -> Run:
+    """Queue a run directly. Same guards as a submitted message, plus a check
+    that the caller owns the baseline run it compares against."""
     conv = owned_conversation(db, conversation_id, user)
-    run = Run(
-        conversation_id=conv.id,
-        status="queued",
-        mode=mode or "instrumented",
-        config={"question": question, "model": model or conv.model, "effort": conv.effort},
-        objective=objective,
-        baseline_run_id=baseline_run_id,
+    if not question.strip():
+        raise HTTPException(422, "question_required")
+    if mode is not None and mode not in settings.modes:
+        raise HTTPException(422, "mode_not_allowed")
+    _check_model(model, None)
+    if baseline_run_id is not None:
+        owned_run(db, baseline_run_id, user)
+    return _queue_turn(
+        db, conv, question, mode=mode or "instrumented", model=model,
+        objective=objective, baseline_run_id=baseline_run_id,
     )
-    db.add(run)
-    db.flush()
-    return run
 
 
 def cancel_run(db: Session, user, run_id: uuid.UUID) -> dict:
     run = owned_run(db, run_id, user)
     if run.status in TERMINAL:
         raise HTTPException(409, "already_terminal")
+    # A queued run has no worker to settle it, so it is final here. A running
+    # run is settled by its worker, which sees this status and stops.
     run.status = "cancelled"
     db.flush()
     return {"id": str(run.id), "status": "cancelled"}

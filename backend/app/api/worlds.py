@@ -29,6 +29,7 @@ from backend.app.schemas import (
     QueryInjectionIn,
     QueryInjectionOut,
     QueryInjectionPatch,
+    WorldCopyIn,
     WorldIn,
     WorldOut,
     WorldPatch,
@@ -42,7 +43,7 @@ router = APIRouter(tags=["worlds"])
 
 def _world(w: World) -> WorldOut:
     return WorldOut(
-        id=w.id, project_id=w.project_id, name=w.name,
+        id=w.id, project_id=w.project_id, name=w.name, is_default=w.is_default,
         archived_at=w.archived_at, created_at=w.created_at,
     )
 
@@ -95,6 +96,12 @@ def create_world(project_id: uuid.UUID, body: WorldIn, user: AuthedUser, db: DB)
     return _world(svc.create_world(db, user, project_id, body.name))
 
 
+@router.post("/worlds/{world_id}/copy", status_code=201)
+def copy_world(world_id: uuid.UUID, body: WorldCopyIn, user: AuthedUser, db: DB) -> WorldOut:
+    """A new world with a copy of every live rule — the starting point for a treatment world."""
+    return _world(svc.copy_world(db, user, world_id, body.name))
+
+
 @router.get("/worlds/{world_id}")
 def get_world(world_id: uuid.UUID, user: CurrentUser, db: DB) -> WorldOut:
     return _world(svc.get_world(db, user, world_id))
@@ -107,7 +114,7 @@ def update_world(world_id: uuid.UUID, body: WorldPatch, user: AuthedUser, db: DB
 
 @router.delete("/worlds/{world_id}")
 def archive_world(world_id: uuid.UUID, user: AuthedUser, db: DB) -> Deleted:
-    """Soft-delete. 409 ``last_world`` if it is the project's only live world."""
+    """Soft-delete. 409 ``default_world`` for the project's default world, ``last_world`` for its only one."""
     return Deleted(id=svc.archive_world(db, user, world_id))
 
 

@@ -12,10 +12,17 @@ from backend.app.services.ownership import owned_project
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
+def _clean(values: list[str]) -> list[str]:
+    """Trim, drop blanks and duplicates, keep order."""
+    return list(dict.fromkeys(v.strip() for v in values if v.strip()))
+
+
 def _out(p: Project) -> ProjectOut:
     return ProjectOut(
         id=p.id, name=p.name, website_url=p.website_url,
-        description=p.description, archived_at=p.archived_at, created_at=p.created_at,
+        description=p.description, aliases=list(p.aliases or []),
+        extra_domains=list(p.extra_domains or []),
+        archived_at=p.archived_at, created_at=p.created_at,
     )
 
 
@@ -38,11 +45,12 @@ def create_project(body: ProjectIn, user: AuthedUser, db: DB) -> ProjectOut:
         name=body.name,
         website_url=body.website_url,
         description=body.description,
+        aliases=_clean(body.aliases), extra_domains=_clean(body.extra_domains),
     )
     db.add(project)
     db.flush()
     # Every project gets a default World so Conversation.world_id is never null.
-    db.add(World(project_id=project.id, name="Default"))
+    db.add(World(project_id=project.id, name="Default", is_default=True))
     db.flush()
     return _out(project)
 
@@ -63,6 +71,10 @@ def update_project(project_id: uuid.UUID, body: ProjectPatch, user: AuthedUser, 
         project.website_url = body.website_url
     if body.description is not None:
         project.description = body.description
+    if body.aliases is not None:
+        project.aliases = _clean(body.aliases)
+    if body.extra_domains is not None:
+        project.extra_domains = _clean(body.extra_domains)
     if body.archived is not None:
         project.archived_at = datetime.now(UTC) if body.archived else None
     db.flush()

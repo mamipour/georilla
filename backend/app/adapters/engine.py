@@ -169,3 +169,8 @@ factory: Callable[[], Engine] = OpenAIEngine
 
 def get_engine() -> Engine:
     return factory()
+
+
+def configured() -> bool:
+    """True when runs can reach a model: a key is set, or a test replaced the factory."""
+    return factory is not OpenAIEngine or bool(settings.openai_api_key.strip())

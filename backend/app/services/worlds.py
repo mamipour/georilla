@@ -39,10 +39,36 @@ def list_worlds(db: Session, user, project_id: uuid.UUID) -> list[World]:
 
 def create_world(db: Session, user, project_id: uuid.UUID, name: str) -> World:
     owned_project(db, project_id, user)
-    world = World(project_id=project_id, name=name)
+    name = " ".join(name.split())
+    if not name:
+        count = db.scalar(select(func.count(World.id)).where(World.project_id == project_id)) or 0
+        name = f"World {count + 1}"
+    world = World(project_id=project_id, name=name[:200])
     db.add(world)
     db.flush()
     return world
+
+
+def copy_world(db: Session, user, world_id: uuid.UUID, name: str) -> World:
+    """A new world holding a copy of every live rule of an existing one — the
+    starting point for a treatment world."""
+    source = owned_world(db, world_id, user)
+    copy = create_world(db, user, source.project_id, name or f"{source.name} (treatment)")
+    for rule in list_injections(db, user, source.id):
+        db.add(QueryInjection(
+            world_id=copy.id, topic=rule.topic, topic_embedding=rule.topic_embedding, url=rule.url,
+            title=rule.title, snippet=rule.snippet, position=rule.position,
+        ))
+    for rule in list_overrides(db, user, source.id):
+        db.add(ListingOverride(world_id=copy.id, url=rule.url, title=rule.title, snippet=rule.snippet))
+    for rule in list_page_patches(db, user, source.id):
+        db.add(PagePatch(world_id=copy.id, url=rule.url, prompt=rule.prompt))
+    for rule in list_mock_pages(db, user, source.id):
+        db.add(MockPage(world_id=copy.id, url=rule.url, title=rule.title, content=rule.content))
+    for entry in list_cache(db, user, source.id):
+        db.add(WorldSearchCache(world_id=copy.id, query=entry.query, results=entry.results, source=entry.source))
+    db.flush()
+    return copy
 
 
 def get_world(db: Session, user, world_id: uuid.UUID) -> World:
@@ -61,6 +87,8 @@ def archive_world(db: Session, user, world_id: uuid.UUID) -> uuid.UUID:
     """Soft-delete. Refuses to archive the project's last live world, since every
     conversation needs one."""
     world = owned_world(db, world_id, user)
+    if world.is_default:
+        raise HTTPException(409, "default_world")
     live_count = db.scalar(
         select(func.count(World.id)).where(
             World.project_id == world.project_id, World.archived_at.is_(None),

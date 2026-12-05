@@ -42,11 +42,15 @@ class ProjectIn(BaseModel):
     name: str
     website_url: str
     description: str = ""
+    aliases: list[str] = []           # other names the brand goes by
+    extra_domains: list[str] = []     # domains besides website_url that count as the project
 
 class ProjectPatch(BaseModel):
     name: str | None = None
     website_url: str | None = None
     description: str | None = None
+    aliases: list[str] | None = None
+    extra_domains: list[str] | None = None
     archived: bool | None = None    # false restores an archived project
 
 class ProjectOut(BaseModel):
@@ -54,6 +58,8 @@ class ProjectOut(BaseModel):
     name: str
     website_url: str
     description: str
+    aliases: list[str] = []
+    extra_domains: list[str] = []
     archived_at: datetime | None
     created_at: datetime
 
@@ -63,7 +69,10 @@ class ProjectOut(BaseModel):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class WorldIn(BaseModel):
-    name: str
+    name: str = ""      # blank gets "World N"
+
+class WorldCopyIn(BaseModel):
+    name: str = ""
 
 class WorldPatch(BaseModel):
     name: str | None = None
@@ -72,6 +81,7 @@ class WorldOut(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     name: str
+    is_default: bool = False
     archived_at: datetime | None
     created_at: datetime
 
@@ -301,6 +311,12 @@ class RunOut(BaseModel):
     objective: dict | None
     baseline_run_id: uuid.UUID | None
     usage: dict | None
+    cost: float | None = None
+    metrics: dict | None = None
+    sources: list[dict] | None = None   # citation registry: [{id, url, title}]
+    experiment_id: uuid.UUID | None = None
+    question_id: uuid.UUID | None = None
+    condition: str | None = None
     error_category: str | None
     last_sequence: int              # highest RunEvent.sequence seen (0 if none)
     created_at: datetime
@@ -317,6 +333,74 @@ class RunReviewOut(BaseModel):
     status: str
     checks: dict        # full output of checks.evaluate()
     created_at: datetime
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Questions and Experiments
+# ─────────────────────────────────────────────────────────────────────────────
+
+class QuestionIn(BaseModel):
+    text: str
+    tags: list[str] = []
+
+class QuestionPatch(BaseModel):
+    text: str | None = None
+    tags: list[str] | None = None
+
+class QuestionOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    text: str
+    origin: str
+    status: str
+    tags: list[str]
+    created_at: datetime
+
+class ExperimentIn(BaseModel):
+    name: str
+    hypothesis: str = ""
+    baseline_world_id: uuid.UUID
+    treatment_world_id: uuid.UUID
+    question_ids: list[uuid.UUID]
+    target_pages: list[str] = []
+    n: int = 5
+    model: str
+    effort: str = "default"
+
+class ExperimentPatch(BaseModel):
+    name: str | None = None
+    hypothesis: str | None = None
+    baseline_world_id: uuid.UUID | None = None
+    treatment_world_id: uuid.UUID | None = None
+    question_ids: list[uuid.UUID] | None = None
+    target_pages: list[str] | None = None
+    n: int | None = None
+    model: str | None = None
+    effort: str | None = None
+
+class ExperimentStopIn(BaseModel):
+    reason: str = ""
+
+class ExperimentOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    name: str
+    hypothesis: str
+    status: str                 # draft | running | finished | stopped
+    stop_reason: str | None
+    baseline_world_id: uuid.UUID
+    treatment_world_id: uuid.UUID
+    question_ids: list[uuid.UUID]
+    target_pages: list[str]
+    n: int
+    model: str
+    effort: str
+    verdict: str | None         # verdict on visibility share
+    progress: dict              # {total, completed, active, not_completed, expected}
+    result: dict | None = None  # only on GET /experiments/{id}
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
