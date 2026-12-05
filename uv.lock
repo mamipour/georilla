@@ -413,7 +413,7 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'backend'", specifier = ">=0.24" },
     { name = "python-dotenv", marker = "extra == 'backend'", specifier = ">=1.0" },
     { name = "sentence-transformers", marker = "extra == 'backend'", specifier = ">=3.0" },
-    { name = "sentry-sdk", marker = "extra == 'backend'", specifier = ">=2.0" },
+    { name = "sentry-sdk", marker = "extra == 'backend'", specifier = ">=3.0.2" },
     { name = "sqlalchemy", marker = "extra == 'backend'", specifier = ">=2.0" },
     { name = "uvicorn", marker = "extra == 'backend'", specifier = ">=0.32" },
 ]

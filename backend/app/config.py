@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # Unhandled and logged errors go to Sentry when this is set.
     sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.0
     observe_perplexity_effort: str = "low"      # a Perplexity Agent API preset
     observe_max_searches: int = 5
     observe_default_k: int = 5                  # runs per question, per engine target, per batch

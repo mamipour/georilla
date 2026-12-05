@@ -42,6 +42,45 @@ def test_configure_installs_one_handler_in_the_chosen_format(monkeypatch):
         root.setLevel(level)
 
 
+def test_error_tracking_starts_with_options_the_installed_sdk_accepts(monkeypatch):
+    import inspect
+
+    import sentry_sdk
+    from sentry_sdk.consts import ClientConstructor
+    from sentry_sdk.data_collection import _resolve
+
+    passed = {}
+    monkeypatch.setattr(sentry_sdk, "init", lambda **options: passed.update(options))
+    monkeypatch.setattr(sentry_sdk, "set_tag", lambda *args: None)
+    monkeypatch.setattr(settings, "sentry_dsn", "http://public@127.0.0.1:9/1")
+
+    logs._error_tracking("worker")
+
+    assert passed["dsn"] and passed["server_name"] == "worker"
+    assert set(passed) <= set(inspect.signature(ClientConstructor.__init__).parameters)
+    collect = _resolve(passed["data_collection"])     # raises on a value the SDK does not know
+    assert collect["http_bodies"] == [] and collect["stack_frame_variables"] is False
+    assert collect["gen_ai"] == {"inputs": False, "outputs": False}
+    assert collect["user_info"] is False and collect["database_query_data"] is False
+    assert passed["max_request_body_size"] == "never" and passed["traces_sample_rate"] == 0.0
+    logging_hook = passed["integrations"][0]
+    assert logging_hook._event_handler.level == logging.ERROR      # the worker's logged failures arrive
+    assert logging_hook._logs_handler is None and logging_hook._breadcrumb_handler is None
+
+
+def test_error_tracking_that_cannot_start_does_not_stop_the_service(monkeypatch, caplog):
+    import sentry_sdk
+
+    def refuse(**options):
+        raise ValueError("bad DSN")
+
+    monkeypatch.setattr(sentry_sdk, "init", refuse)
+    monkeypatch.setattr(settings, "sentry_dsn", "not-a-dsn")
+    with caplog.at_level(logging.ERROR, logger="backend.app.logs"):
+        logs._error_tracking("api")
+    assert "error tracking could not start" in caplog.text
+
+
 def test_every_response_carries_a_request_id_and_requests_are_logged(client, caplog):
     with caplog.at_level(logging.INFO, logger="georilla.request"):
         generated = client.get("/api/v1/projects")

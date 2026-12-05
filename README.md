@@ -157,5 +157,11 @@ Logs and errors:
   is logged with its status, duration and an id, which is also returned in the `X-Request-ID`
   header (an id sent by a proxy is kept). The worker logs each run and, every five minutes,
   the last hour's runs by status and failures by cause.
-- `SENTRY_DSN` sends unhandled and logged errors to Sentry. Request bodies and local variables
-  are left out, so questions, answers and provider responses stay on your server.
+- `SENTRY_DSN` sends unhandled errors and log lines at error level to Sentry. What is sent is the
+  error's type and message, the stack trace with the source lines around it, and the run or
+  request id. Request and response bodies, headers, cookies, query strings, the signed-in user,
+  model prompts and replies, SQL parameters and local variables are not sent. An error message
+  can still quote what a provider replied when it refused a request, so treat Sentry as holding
+  fragments of provider error text, not as holding none of your data.
+- `SENTRY_TRACES_SAMPLE_RATE` (0 to 1, default 0) also sends request timings for that share of
+  requests: paths, durations and SQL statements without their values.

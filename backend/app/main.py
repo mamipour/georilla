@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -30,7 +31,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Warm the embedding model off the event loop so startup isn't blocked and
     # the first POST /injections doesn't pay the multi-second load cost.
     settings.check()
-    logs.configure("api")
     warm_task = None
     if settings.embedding_warm_on_startup:
         warm_task = asyncio.create_task(asyncio.to_thread(embeddings.warm))
@@ -38,6 +38,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if warm_task is not None and not warm_task.done():
         warm_task.cancel()
 
+
+# Set up when the server imports this module, before it writes its first line, so that with
+# LOG_FORMAT=json every line of the process is JSON, the server's own start-up lines included.
+logs.configure("api")
 
 app = FastAPI(title="Georilla", version="0.1.0", lifespan=lifespan)
 
@@ -50,34 +54,54 @@ def integrity_error_handler(_: Request, exc: IntegrityError) -> JSONResponse:
     return JSONResponse(status_code=409, content={"detail": "conflict", "constraint": name})
 
 access_log = logging.getLogger("georilla.request")
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
-@app.middleware("http")
-async def request_log(request: Request, call_next):
-    """One log line per request, with an id that is also returned to the client."""
-    request_id = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex
-    started = time.perf_counter()
-    try:
-        response = await call_next(request)
-    except Exception:
-        access_log.exception("request failed", extra={
-            "request_id": request_id, "method": request.method, "path": request.url.path,
-            "duration_ms": round((time.perf_counter() - started) * 1000),
-        })
-        raise
-    response.headers["X-Request-ID"] = request_id
-    if not request.url.path.startswith("/api/v1/health"):
-        access_log.log(
-            logging.WARNING if response.status_code >= 500 else logging.INFO,
-            "%s %s %s", request.method, request.url.path, response.status_code,
-            extra={
-                "request_id": request_id, "method": request.method, "path": request.url.path,
-                "status": response.status_code, "duration_ms": round((time.perf_counter() - started) * 1000),
-            },
-        )
-    return response
+class RequestLog:
+    """One log line per request, with an id that is also returned to the client.
+
+    A plain ASGI wrapper, so a streamed response passes through untouched. The
+    line is written when the response starts, so a long event stream is logged
+    as it opens and `duration_ms` is the time to its first byte.
+    """
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.inner(scope, receive, send)
+            return
+        given = dict(scope.get("headers") or []).get(b"x-request-id", b"").decode("latin-1")
+        request_id = given if _REQUEST_ID.fullmatch(given) else uuid.uuid4().hex
+        method, path = scope.get("method", ""), scope.get("path", "")
+        started = time.perf_counter()
+
+        def fields(**extra) -> dict:
+            return {
+                "request_id": request_id, "method": method, "path": path,
+                "duration_ms": round((time.perf_counter() - started) * 1000), **extra,
+            }
+
+        async def tagged(message) -> None:
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), (b"x-request-id", request_id.encode())]}
+                status = message["status"]
+                if not path.startswith("/api/v1/health"):
+                    access_log.log(
+                        logging.WARNING if status >= 500 else logging.INFO,
+                        "%s %s %s", method, path, status, extra=fields(status=status),
+                    )
+            await send(message)
+
+        try:
+            await self.inner(scope, receive, tagged)
+        except Exception:
+            access_log.exception("%s %s failed", method, path, extra=fields())
+            raise
 
 
+app.add_middleware(RequestLog)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.allowed_origin],
