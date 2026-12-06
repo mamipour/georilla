@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { percent, signedPoints } from "@/features/experiments/types";
-import { dayText } from "@/features/validate/types";
+import { dayText, type TrendDay } from "@/features/validate/types";
 
-export type TrendDay = { date: string; value: number; runs: number };
+export type { TrendDay };
 
 type Props = {
   /** One point per day that has live answers. Days without any are gaps, not zeros. */

@@ -131,6 +131,7 @@ def outcomes_view(overview: dict) -> dict:
                 "prediction": row["prediction"], "supported_metrics": row["supported_metrics"],
                 "shipped_change": _pick(row["shipped_change"], ("url", "applied_on")) if row["shipped_change"] else None,
                 "reference_date": row["reference_date"],
+                "trend_start": row["trend_start"], "trend_end": row["trend_end"], "trend": row["trend"],
                 "cells": {key: [{k: cell.get(k) for k in _CELL if k in cell} for cell in cells] for key, cells in row["cells"].items()},
             }
             for row in overview["experiments"]
@@ -149,7 +150,11 @@ def open_link(db: Session, token: str) -> dict:
     project = db.get(Project, row.project_id)
     if project is None or project.archived_at is not None:
         raise HTTPException(404, "link_not_found")
-    out: dict = {"kind": row.kind, "project": project.name, "as_of": now, "expires_at": row.expires_at}
+    out: dict = {
+        "kind": row.kind, "project": project.name, "as_of": now, "expires_at": row.expires_at,
+        # A reader with no account must also be told when the answers behind a page are scripted.
+        "fixture": settings.fixture_mode,
+    }
     if row.kind == "experiment":
         experiment = db.get(Experiment, row.experiment_id)
         if experiment is None:

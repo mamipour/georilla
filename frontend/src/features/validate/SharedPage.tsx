@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { IntervalBar, scaleOf } from "@/features/experiments/IntervalBar";
+import { FixtureBanner } from "@/features/shell/Shell";
 import { percent, signedPoints, verdictLabel, verdictTone } from "@/features/experiments/types";
 import { HitRates, OutcomesTable } from "@/features/validate/OutcomesTable";
 import { dayText, tokenFromHash, type Shared, type SharedExperiment } from "@/features/validate/types";
@@ -66,6 +67,7 @@ export function SharedPage() {
           <p className="text-sm font-medium">GeoRilla <span className="muted font-normal">· read-only</span></p>
           {data ? <p className="muted text-xs">As of {dayText(data.as_of)} · link expires {dayText(data.expires_at)}</p> : null}
         </header>
+        <FixtureBanner show={!!data?.fixture} />
         {!token ? <Message title="This link is incomplete" text="Ask whoever sent it for the full link." /> : null}
         {token && shared.isPending ? <p className="muted text-sm" role="status">Loading…</p> : null}
         {status === 410 ? <Message title="This link has expired" text="Ask whoever sent it for a new one." /> : null}
@@ -84,7 +86,7 @@ export function SharedPage() {
             ) : (
               <>
                 <HitRates rates={data.outcomes.hit_rate} />
-                <section className="panel overflow-x-auto p-4" aria-label="Outcomes">
+                <section className="panel overflow-x-auto p-4" aria-label="Outcomes" tabIndex={0}>
                   <OutcomesTable data={data.outcomes} />
                   <p className="muted mt-3 text-xs">
                     A grade says the metric moved on that engine after the change, not that the change caused it. Days are counted in UTC.
@@ -145,7 +147,7 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
         <p className="muted text-sm">This experiment has no result yet.</p>
       )}
       {primary ? (
-        <section aria-label="Metrics" className="panel overflow-x-auto p-4">
+        <section aria-label="Metrics" className="panel overflow-x-auto p-4" tabIndex={0}>
           <table className="result-table">
             <thead>
               <tr>
@@ -171,7 +173,7 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
         </section>
       ) : null}
       {experiment.questions.length ? (
-        <section aria-label="By question" className="panel overflow-x-auto p-4">
+        <section aria-label="By question" className="panel overflow-x-auto p-4" tabIndex={0}>
           <table className="result-table">
             <thead>
               <tr><th scope="col">Question</th><th scope="col">Baseline</th><th scope="col">With the change</th><th scope="col">Difference</th></tr>

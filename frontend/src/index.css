@@ -1821,7 +1821,7 @@ mark.mention-competitor {
 .shared-page > div {
   display: grid;
   gap: 16px;
-  max-width: 1040px;
+  max-width: 1180px;
   margin: 0 auto;
 }
 
@@ -1943,4 +1943,18 @@ mark.mention-competitor {
   cursor: pointer;
   font-size: 12px;
   color: var(--muted);
+}
+
+.spark {
+  display: grid;
+  gap: 2px;
+  min-width: 140px;
+}
+
+.spark svg {
+  display: block;
+}
+
+.spark-line {
+  stroke-width: 1.5;
 }

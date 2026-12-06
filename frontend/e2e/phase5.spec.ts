@@ -80,6 +80,9 @@ test("a supported experiment is followed on real engines, graded, and shared rea
   await chart.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(chatgpt.getByRole("status").filter({ hasText: /15 answers/ })).toBeVisible();
+  await chart.hover({ position: { x: 420, y: 120 } });
+  await expect(chatgpt.getByRole("status").filter({ hasText: /15 answers/ })).toBeVisible();
+  if (process.env.E2E_SHOTS) await chatgpt.screenshot({ path: `${process.env.E2E_SHOTS}/chart-hover.png` });
   await chatgpt.getByText("Show as a table").click();
   await expect(chatgpt.getByRole("row", { name: /15/ }).first()).toBeVisible();
   const history = page.getByRole("region", { name: "History" });
@@ -97,6 +100,7 @@ test("a supported experiment is followed on real engines, graded, and shared rea
   const row = table.getByRole("row", { name: new RegExp(EXPERIMENT) });
   await expect(row.getByText(PAGE_URL)).toBeVisible();
   await expect(row.getByText("Verified")).toBeVisible();
+  await expect(row.getByRole("img", { name: /ChatGPT, visibility share per day: .*% before .*% since/ })).toBeVisible();
   const rates = page.getByRole("region", { name: "Simulator hit rate" });
   await expect(rates.getByText("No 28-day grade yet").first()).toBeVisible();
   await expect(rates.getByText("1 waiting for day 28").first()).toBeVisible();
@@ -116,6 +120,8 @@ test("a supported experiment is followed on real engines, graded, and shared rea
   await reader.goto(link);
   await expect(reader.getByRole("heading", { name: `${PROJECT}: outcomes`, level: 1 })).toBeVisible();
   await expect(reader.getByRole("row", { name: new RegExp(EXPERIMENT) }).getByText("Verified")).toBeVisible();
+  // The reader is told what the signed-in pages say: on this server the answers are scripted.
+  await expect(reader.getByText("Fixture mode. Answers on this server are scripted test data, not model output.")).toBeVisible();
   await expect(reader.getByRole("navigation")).toHaveCount(0);
   await expect(reader.getByRole("link")).toHaveCount(0);
   // The token rides after the # and in a header: it is in no address the browser asked for.

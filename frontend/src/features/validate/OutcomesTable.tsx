@@ -1,4 +1,6 @@
 import { Link } from "react-router";
+import { Sparkline } from "@/features/validate/Sparkline";
+import { axisTop } from "@/features/validate/TrendChart";
 import {
   cellNote,
   cellText,
@@ -66,12 +68,15 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
           <th scope="col">Shipped change</th>
           <th scope="col">Engine</th>
           {data.checkpoints.map((days) => <th key={days} scope="col">Day {days}</th>)}
+          <th scope="col" title="Live rate per day, from two weeks before the change to day 28">Live trend</th>
         </tr>
       </thead>
       <tbody>
         {data.experiments.map((row, index) => {
           const keys = Object.keys(row.cells);
           const span = Math.max(1, keys.length);
+          // One scale for every engine of an experiment, so their trends can be compared at a glance.
+          const top = axisTop(Math.max(0.1, ...Object.values(row.trend ?? {}).flat().map((point) => point.value)));
           const lead = (
             <>
               <th scope="rowgroup" rowSpan={span} className="min-w-[240px] align-top font-normal">
@@ -98,7 +103,7 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
             return (
               <tr key={row.id ?? index}>
                 {lead}
-                <td colSpan={1 + data.checkpoints.length} className="muted">No engine has answered these questions yet.</td>
+                <td colSpan={2 + data.checkpoints.length} className="muted">No engine has answered these questions yet.</td>
               </tr>
             );
           }
@@ -112,6 +117,13 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
               {data.checkpoints.map((days) => (
                 <td key={days} className="align-top"><GradeCell cell={row.cells[key].find((cell) => cell.days === days)} /></td>
               ))}
+              <td className="align-top">
+                <Sparkline
+                  points={row.trend?.[key] ?? []} top={top} start={row.trend_start ?? row.reference_date} end={row.trend_end ?? row.reference_date}
+                  reference={row.reference_date} engine={engines.get(key)?.engine ?? key}
+                  metric={METRIC_NAME[engines.get(key)?.metric ?? "citation_rate"]}
+                />
+              </td>
             </tr>
           ));
         })}

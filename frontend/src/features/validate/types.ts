@@ -67,6 +67,9 @@ export type Schedule = {
   runs_per_day: number;
 };
 
+/** One day of live answers on one engine: the rate over every answer of that day. */
+export type TrendDay = { date: string; value: number; runs: number };
+
 export type OutcomeRow = {
   id?: string;
   name: string;
@@ -77,6 +80,10 @@ export type OutcomeRow = {
   shipped_change: ShippedChange | null;
   reference_date: string;
   cells: Record<string, Cell[]>;
+  /** Live rate per day on the metric each engine is graded on, over the days the checkpoints read. */
+  trend?: Record<string, TrendDay[]>;
+  trend_start?: string;
+  trend_end?: string;
 };
 
 export type OutcomesSummary = {
@@ -173,7 +180,7 @@ export type SharedExperiment = {
   runs: { expected: number | null; completed: number | null };
 };
 
-export type Shared = { project: string; as_of: string; expires_at: string } & (
+export type Shared = { project: string; as_of: string; expires_at: string; fixture?: boolean } & (
   | { kind: "experiment"; experiment: SharedExperiment }
   | { kind: "outcomes"; outcomes: OutcomesSummary }
 );

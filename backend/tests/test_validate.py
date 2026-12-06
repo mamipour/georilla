@@ -305,6 +305,18 @@ def test_the_worker_grades_due_checkpoints_and_all_three_follow_with_time(client
     assert home["outcomes"] == {"tracked": 1, "awaiting": 0}
 
 
+def test_the_hit_rate_does_not_wait_for_an_engine_an_experiment_was_never_followed_on():
+    change = {"url": PAGE, "applied_on": day(-3).isoformat()}
+    waiting = [{"days": days, "state": "waiting"} for days in validate.CHECKPOINTS]
+    rows = [
+        # Followed on ChatGPT only. Claude is listed because the other Experiment was followed on it.
+        {"shipped_change": change, "supported_metrics": ["visibility_share"], "cells": {CHATGPT: waiting}},
+        {"shipped_change": change, "supported_metrics": ["visibility_share"], "cells": {CHATGPT: waiting, CLAUDE: waiting}},
+    ]
+    by_engine = {rate["key"]: rate["waiting"] for rate in validate.hit_rate(rows, [CHATGPT, CLAUDE])}
+    assert by_engine == {CHATGPT: 2, CLAUDE: 1}
+
+
 def test_the_hit_rate_counts_only_metrics_the_experiment_found_supported(client, db):
     ws = Workspace(client)
     asked = questions(ws)
@@ -489,6 +501,12 @@ def test_a_share_link_opens_one_result_read_only_without_an_account(client, db):
         assert first["shipped_change"] == {"url": PAGE, "applied_on": day(-8).isoformat()}
         assert first["cells"][CHATGPT][0]["grade"] == "unchanged" and "detail" not in first["cells"][CHATGPT][0]
         assert {k for k in _keys(summary) if k.endswith("_id") or k in ("id", "detail")} == set()
+        # The small trend beside the grades: the live rate per day, and nothing that names a run.
+        points = first["trend"][CHATGPT]
+        assert len(points) >= 14 and all(set(point) == {"date", "runs", "value"} for point in points)
+        assert first["trend_start"] == day(-22).isoformat() and points[0]["date"] == day(-22).isoformat()
+        # A reader with no account is told when the answers behind the page are scripted.
+        assert summary["fixture"] is settings.fixture_mode and body["fixture"] is settings.fixture_mode
 
         # Revoked: gone at once. Expired: says so.
         revoked = client.delete(f"/api/v1/share-links/{whole['id']}")

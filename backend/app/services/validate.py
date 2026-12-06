@@ -515,7 +515,9 @@ def hit_rate(rows: list[dict], keys: list[str]) -> list[dict]:
             if row["shipped_change"] is None or graded_metric(key) not in row["supported_metrics"]:
                 continue
             if key not in row["cells"]:
-                continue        # this engine never answered these Questions, so there is nothing to wait for
+                # The engine is listed because another Experiment was followed on it. This one never
+                # was, so it has no checkpoint there to wait for.
+                continue
             last = next((cell for cell in row["cells"].get(key, []) if cell["days"] == max(CHECKPOINTS)), None)
             if last is None or last["state"] != "graded":
                 waiting += 1
@@ -536,6 +538,15 @@ def overview(db: Session, user, project_id: uuid.UUID, now: datetime | None = No
 def _overview(db: Session, project: Project, now: datetime) -> dict:
     experiments = tracked(db, project.id)
     rows = [_row(db, project, experiment, now) for experiment in experiments]
+    for experiment, row in zip(experiments, rows, strict=True):
+        # The live rate per day on the metric each engine is graded on, for the small trend beside its grades.
+        start, end = _span(row["reference_date"])
+        found = answers(db, project, experiment, start, min(end, now.date() + timedelta(days=1)))
+        row["trend_start"], row["trend_end"] = start, end
+        row["trend"] = {
+            key: [{"date": p["date"], "runs": p["runs"], "value": p[graded_metric(key)]} for p in _trend(found, key, start, end)]
+            for key in row["targets"]
+        }
     keys = list(observe.project_targets(project))
     for row in rows:
         keys += [key for key in row["targets"] if key not in keys]
