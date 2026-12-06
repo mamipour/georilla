@@ -55,6 +55,8 @@ search results you seed by hand in a world's search cache.
 4. **Experiments**: pick the questions and the two worlds, save, then start. The result shows
    the difference in visibility share with a 95% interval and a verdict.
 5. **Explore**: ask a single question in a world and inspect every search and page it used.
+6. **Outcomes**: after a supported experiment, ship the change, record it, and see whether the
+   real engines moved. See "Checking outcomes" below.
 
 ## Observing real engines
 
@@ -183,6 +185,47 @@ fell out of the answer and what to test. Nothing on it calls a model except the 
 - **The list keeps itself current.** It is rebuilt from stored observations when you open the
   page and by an idle worker, never from a model. Dismissing a pathway survives a rebuild.
 
+## Checking outcomes
+
+Simulate predicts; Outcomes checks the prediction on the real engines. Every finished experiment
+whose effect on visibility share or citation rate was supported is followed, and graded from the
+daily observations. Grading reads stored answers and calls no model.
+
+- **It needs the daily schedule.** A grade compares live answers before and after a date, so the
+  questions of the experiment must be observed every day, starting at least two weeks before the
+  change ships. The schedule is off until you turn it on in Settings, and it costs
+  questions x engines x runs per question in paid runs each day; the Outcomes page shows that
+  number. Tracked questions are asked first, so the daily limit cuts other questions before them.
+- **Record the shipped change** on the experiment's outcome page: the page that changed and the
+  day it went live. The form shows, per engine, whether the 14 days before that day hold enough
+  answers to grade against.
+- **Three checkpoints: 7, 14 and 28 days after the change.** Each compares the 7 days before the
+  checkpoint with the 14 days before the change, per engine, on visibility share (citation rate
+  for an engine that does not expose citation positions). Days are UTC. A checkpoint waits up to
+  `VALIDATE_GRACE_HOURS` (6) for runs still in flight, then is graded without them.
+- **Four grades.** *Verified*: the metric rose, the 95% interval of the rise lies above zero, and
+  a shipped change is on record. *Resolved unattributed*: the same rise with no change on record;
+  checkpoints then count from the day the experiment finished. *Unchanged*: the engine answered
+  and the metric did not rise. *Unobservable*: a window holds too few answers, which means fewer
+  than `VALIDATE_MIN_RUNS` (3) per question or answers on fewer than `VALIDATE_MIN_DAYS` (3) days.
+  An unobservable checkpoint is never counted as a miss.
+- **A grade is not proof of cause.** It says the metric moved on that engine after the change.
+  Engines and the web change on their own, and nothing here rules that out. The interval
+  resamples whole days and questions, because answers given on one day move together.
+- **Only the tested pages count** when the experiment names target pages: live figures are
+  recomputed from the stored answers for those pages alone. Answers collected under the other
+  search setting are left out.
+- **Nothing is edited.** Shipped changes and grades are append-only, enforced by the database. A
+  correction or a withdrawal is a new record, the newest record is in force, and the checkpoints
+  start again from its day. Earlier grades stay in the history.
+- **Simulator hit rate**, per engine: of the experiments with a shipped change on record, how many
+  were verified at day 28, counting only metrics the experiment itself found supported. It is
+  shown as counts, with unobservable and waiting ones beside it.
+- **Share links** open one experiment result or the outcomes summary, read-only, for someone
+  without an account. A link is shown once; the server keeps only a digest of it. It lasts
+  `SHARE_LINK_DEFAULT_DAYS` (30) and can be revoked in Settings. The secret part travels after
+  the `#` of the address and in a request header, so it is not written to access logs.
+
 ## Trying it without keys
 
 Fixture mode replaces the model, the search provider and the embedding model with
@@ -197,6 +240,15 @@ uv run uvicorn backend.app.main:app --port 8001 &
 uv run python -m backend.app.jobs.worker &
 ./frontend.sh
 ```
+
+Outcomes needs weeks of daily answers around a shipped change. To see it without waiting, add a
+project of invented, back-dated observations to the same demo database:
+
+```bash
+uv run python -m backend.app.devtools.seed_validate --user demo   # refuses any database not named *_demo or *_test
+```
+
+Open "Validate demo", then Outcomes, and record a shipped change dated 12 days ago.
 
 ## Development
 

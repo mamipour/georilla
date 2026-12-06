@@ -16,6 +16,9 @@ import { HomePage } from "@/features/observe/HomePage";
 import { QuestionPage } from "@/features/observe/QuestionPage";
 import { SourcesPage } from "@/features/observe/SourcesPage";
 import { ProjectSettings } from "@/features/projects/ProjectSettings";
+import { OutcomePage } from "@/features/validate/OutcomePage";
+import { OutcomesPage } from "@/features/validate/OutcomesPage";
+import { SharedPage } from "@/features/validate/SharedPage";
 import { WorldPage } from "@/features/worlds/WorldPage";
 import { WorldsPage } from "@/features/worlds/WorldsPage";
 import { ProjectList } from "@/features/projects/ProjectHome";
@@ -27,6 +30,8 @@ installAppearance();
 
 const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  // Read-only, outside the app: no account, no navigation.
+  { path: "/shared", element: <SharedPage /> },
   {
     path: "/",
     element: <Shell />,
@@ -42,6 +47,8 @@ const router = createBrowserRouter([
       { path: "projects/:projectId/experiments", element: <ExperimentsPage /> },
       { path: "projects/:projectId/experiments/new", element: <ExperimentSetup /> },
       { path: "projects/:projectId/experiments/:experimentId", element: <ExperimentPage /> },
+      { path: "projects/:projectId/outcomes", element: <OutcomesPage /> },
+      { path: "projects/:projectId/outcomes/:experimentId", element: <OutcomePage /> },
       { path: "projects/:projectId/explore", element: <NewConversation /> },
       { path: "projects/:projectId/settings", element: <ProjectSettings /> },
       { path: "projects/:projectId/conversations", element: <ConversationsPage /> },

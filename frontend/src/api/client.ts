@@ -64,6 +64,19 @@ const MESSAGES: Record<string, string> = {
   competitor_name_required: "Give the competitor a name.",
   model_provider_not_configured: "Add OPENAI_API_KEY on the server before starting an experiment.",
   sentence_transformers_not_installed: "The embedding model is not installed on the server.",
+  experiment_not_supported: "Only an experiment Simulate found supported is followed on the real engines.",
+  url_invalid: "Give the full address of the page, starting with https://.",
+  date_in_future: "The day the change went live cannot be in the future.",
+  date_too_old: "The day the change went live cannot be more than a year ago.",
+  shipped_change_unchanged: "That is the change already on record.",
+  no_shipped_change: "There is no shipped change on record to withdraw.",
+  share_kind_unknown: "That cannot be shared.",
+  share_days_out_of_range: "A link can last between 1 and 365 days.",
+  experiment_required: "Choose the experiment to share.",
+  experiment_not_in_project: "That experiment belongs to another project.",
+  experiment_not_finished: "An experiment can be shared once it has finished.",
+  link_not_found: "This link is not available.",
+  link_expired: "This link has expired.",
 };
 
 type ValidationItem = { loc?: (string | number)[]; msg?: string };

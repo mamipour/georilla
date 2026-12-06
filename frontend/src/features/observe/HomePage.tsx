@@ -77,6 +77,12 @@ export function HomePage() {
             note={experiments.draft ? `${experiments.draft} draft${experiments.draft === 1 ? "" : "s"} not started` : "None waiting to start"}
           />
           <Count label="Experiments finished" value={experiments.finished} to={`${base}/experiments`} note="With a measured result" />
+          <Count
+            label="Outcomes awaiting a grade"
+            value={data.outcomes.awaiting}
+            to={`${base}/outcomes`}
+            note={data.outcomes.tracked ? `Of ${data.outcomes.tracked} followed on real engines` : "Supported experiments are followed on real engines"}
+          />
         </dl>
 
         <section className="panel grid gap-3 p-5" aria-label="Waiting for you">
@@ -178,6 +184,20 @@ function WaitingItem({ item, base }: { item: Waiting; base: string }) {
       return <>{item.count} observation run{item.count === 1 ? "" : "s"} failed today: {FAILURE[item.category] ?? item.category}.</>;
     case "start_experiment":
       return <><Link className="link" to={`${base}/experiments/${item.experiment_id}`}>{item.name}</Link> is a draft and has not been started.</>;
+    case "record_shipped_change":
+      return (
+        <>
+          <Link className="link" to={`${base}/outcomes/${item.experiment_id}`}>Record the shipped change</Link> for {item.name}:
+          its effect was supported, and a live rise can only be verified against a change on record.
+        </>
+      );
+    case "schedule_off_while_tracking":
+      return (
+        <>
+          {item.count} outcome{item.count === 1 ? " is" : "s are"} waiting for a grade and the daily schedule is off, so no live
+          answers are being collected to grade {item.count === 1 ? "it" : "them"} from. <Link className="link" to={`${base}/outcomes`}>See outcomes</Link>
+        </>
+      );
     case "read_result":
       return (
         <>

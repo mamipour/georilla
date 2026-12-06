@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { CompetitorSettings, EngineSettings } from "@/features/observe/ObserveSettings";
+import { ShareLinkSettings } from "@/features/validate/ShareLinks";
 
 type Project = {
   id: string;
@@ -91,6 +92,7 @@ export function ProjectSettings() {
         </form>
         <CompetitorSettings projectId={projectId} />
         <EngineSettings projectId={projectId} />
+        <ShareLinkSettings projectId={projectId} />
         <PasswordForm />
       </div>
     </div>

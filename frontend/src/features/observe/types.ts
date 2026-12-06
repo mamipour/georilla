@@ -119,7 +119,8 @@ export type Waiting =
   | { kind: "add_questions" | "no_engine_key" | "add_competitors" }
   | { kind: "observe_questions" | "observe_again" | "review_candidates"; count: number }
   | { kind: "observation_failures"; count: number; category: string }
-  | { kind: "start_experiment"; experiment_id: string; name: string }
+  | { kind: "start_experiment" | "record_shipped_change"; experiment_id: string; name: string }
+  | { kind: "schedule_off_while_tracking"; count: number }
   | { kind: "read_result"; experiment_id: string; name: string; verdict: string | null };
 
 export type ProjectHome = {
@@ -135,6 +136,7 @@ export type ProjectHome = {
   };
   pathways: number;
   experiments: { draft: number; running: number; finished: number };
+  outcomes: { tracked: number; awaiting: number };
   observation: {
     engines: string[];
     active_runs: number;

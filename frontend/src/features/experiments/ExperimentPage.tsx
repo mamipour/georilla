@@ -10,12 +10,13 @@ import {
   verdictTone,
   type Experiment,
   type ExperimentResult,
-  type MetricResult,
   type QuestionResult,
   type World,
 } from "@/features/experiments/types";
 import type { ExperimentCalibration } from "@/features/observe/types";
+import { IntervalBar, scaleOf } from "@/features/experiments/IntervalBar";
 import { WorldDiff } from "@/features/experiments/WorldDiff";
+import { ShareButton } from "@/features/validate/ShareLinks";
 
 const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
   { key: "visibility_share", label: "Visibility share", primary: true },
@@ -74,6 +75,10 @@ export function ExperimentPage() {
   const result = row.result;
   const settled = row.progress.total - row.progress.active;
   const runCount = row.question_ids.length * 2 * row.n;
+  // Followed on real engines when the simulated effect on visibility share or citation rate is supported.
+  const tracked =
+    row.status === "finished" &&
+    (result?.metrics.visibility_share?.verdict === "supported" || result?.metrics.citation_rate?.verdict === "supported");
 
   return (
     <div className="page">
@@ -133,7 +138,24 @@ export function ExperimentPage() {
           <p className="notice text-sm">Stopped{row.stop_reason ? `: ${row.stop_reason}` : ""}. Results below cover the runs that finished.</p>
         ) : null}
 
+        {tracked ? (
+          <section className="panel flex flex-wrap items-center justify-between gap-3 p-5" aria-label="Next step">
+            <p className="max-w-[64ch] text-sm">
+              The effect is supported in the simulated engine. Ship the change on your site, record it, and GeoRilla
+              checks 7, 14 and 28 days later whether the real engines moved.
+            </p>
+            <Link className="btn btn-primary" to={`/projects/${projectId}/outcomes/${row.id}`}>Record shipped change</Link>
+          </section>
+        ) : null}
+
         {result && row.status !== "draft" ? <Result experiment={row} result={result} projectId={projectId} /> : null}
+
+        {row.status === "finished" ? (
+          <section className="panel grid gap-3 p-5" aria-label="Share">
+            <h2 className="text-sm font-medium">Share this result</h2>
+            <ShareButton projectId={projectId} kind="experiment" experimentId={row.id} label="Make a read-only link" />
+          </section>
+        ) : null}
       </div>
     </div>
   );
@@ -304,32 +326,5 @@ function QuestionRow({ question, projectId }: { question: QuestionResult; projec
         </span>
       </td>
     </tr>
-  );
-}
-
-/** The widest value any interval reaches, so every row shares one scale. */
-function scaleOf(result: ExperimentResult): number {
-  const values = Object.values(result.metrics).flatMap((m) => [m.low, m.high, m.difference].map((v) => Math.abs(v ?? 0)));
-  return Math.max(0.05, ...values);
-}
-
-function IntervalBar({ value, scale }: { value: MetricResult; scale: number }) {
-  const width = 220, height = 20, middle = width / 2;
-  const x = (v: number) => middle + (v / scale) * (middle - 8);
-  const tone =
-    value.verdict === "supported" || (value.low !== null && value.low > 0) ? "var(--success)"
-    : value.verdict === "not_supported" || (value.high !== null && value.high < 0) ? "var(--destructive)"
-    : "var(--muted)";
-  const label = value.low !== null && value.high !== null
-    ? `Difference ${signedPoints(value.difference)}, interval ${signedPoints(value.low)} to ${signedPoints(value.high)}`
-    : `Difference ${signedPoints(value.difference)}, no interval yet`;
-  return (
-    <svg width={width} height={height} role="img" aria-label={label}>
-      <line x1={middle} x2={middle} y1="1" y2={height - 1} stroke="var(--muted)" strokeWidth="1" strokeDasharray="2 3" />
-      {value.low !== null && value.high !== null ? (
-        <line x1={x(value.low)} x2={x(value.high)} y1={height / 2} y2={height / 2} stroke={tone} strokeWidth="2.5" strokeLinecap="round" />
-      ) : null}
-      <circle cx={x(value.difference)} cy={height / 2} r="4" fill={tone} />
-    </svg>
   );
 }

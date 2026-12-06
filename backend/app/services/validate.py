@@ -514,6 +514,8 @@ def hit_rate(rows: list[dict], keys: list[str]) -> list[dict]:
         for row in rows:
             if row["shipped_change"] is None or graded_metric(key) not in row["supported_metrics"]:
                 continue
+            if key not in row["cells"]:
+                continue        # this engine never answered these Questions, so there is nothing to wait for
             last = next((cell for cell in row["cells"].get(key, []) if cell["days"] == max(CHECKPOINTS)), None)
             if last is None or last["state"] != "graded":
                 waiting += 1

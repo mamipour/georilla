@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Compass, FlaskConical, Folder, Globe, Waypoints, HelpCircle, House, LayoutGrid, Link2, LogOut, MessageSquare, Search, Settings } from "lucide-react";
+import { ClipboardCheck, Compass, FlaskConical, Folder, Globe, Waypoints, HelpCircle, House, LayoutGrid, Link2, LogOut, MessageSquare, Search, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useMatches } from "react-router";
 import { api, setCsrf } from "@/api/client";
@@ -90,6 +90,7 @@ export function Shell() {
           { id: "sources", label: "Sources", hint: "Workspace", to: `/projects/${projectId}/sources` },
           { id: "pathways", label: "Pathways", hint: "Workspace", to: `/projects/${projectId}/pathways` },
           { id: "experiments", label: "Experiments", hint: "Workspace", to: `/projects/${projectId}/experiments` },
+          { id: "outcomes", label: "Outcomes", hint: "Workspace", to: `/projects/${projectId}/outcomes` },
           {
             id: "new-experiment",
             label: "New experiment",
@@ -274,6 +275,7 @@ function ProjectSections({
     { to: "sources", label: "Sources", icon: <Link2 aria-hidden size={16} /> },
     { to: "pathways", label: "Pathways", icon: <Waypoints aria-hidden size={16} /> },
     { to: "experiments", label: "Experiments", icon: <FlaskConical aria-hidden size={16} /> },
+    { to: "outcomes", label: "Outcomes", icon: <ClipboardCheck aria-hidden size={16} /> },
     { to: "worlds", label: "Worlds", icon: <Globe aria-hidden size={16} /> },
     { to: "conversations", label: "Explore", icon: <MessageSquare aria-hidden size={16} /> },
     { to: "settings", label: "Settings", icon: <Settings aria-hidden size={16} /> },

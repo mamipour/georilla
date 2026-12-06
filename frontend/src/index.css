@@ -47,6 +47,9 @@
   --graph-source: #0f766e;
   --graph-page: #a16207;
   --graph-answer: #0f6b45;
+  /* Chart series. Checked with the dataviz palette validator against each surface. */
+  --chart-live: #1d4ed8;
+  --chart-simulated: #a16207;
   color: var(--foreground);
   background: var(--background);
   font-family: var(--font-sans);
@@ -76,6 +79,8 @@ html[data-theme="dark"] {
   --bubble: #2f2f2f;
   --bubble-text: #ececec;
   --line: #3a3a3a;
+  --chart-live: #5b8def;
+  --chart-simulated: #c08f1c;
   --composer-border: #3a3a3a;
   --composer-focus: #555555;
   --send: #ececec;
@@ -684,7 +689,8 @@ button[class*="3457d5"]:hover:not(:disabled) {
 
 .notice {
   border-radius: 14px;
-  background: #fff7ed;
+  /* Mixed from the theme's own colours, so the text keeps its contrast in dark mode too. */
+  background: color-mix(in srgb, var(--warning) 9%, var(--surface));
   color: var(--warning);
   padding: 12px 14px;
   font-size: 14px;
@@ -1757,4 +1763,184 @@ mark.mention-competitor {
 .directness-indirect {
   border-color: var(--primary);
   color: var(--primary);
+}
+
+/* ── Validate ────────────────────────────────────────────────────────────── */
+
+.grade {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.grade-verified {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.grade-resolved_unattributed {
+  border-color: var(--working);
+  color: var(--working);
+}
+
+.grade-unchanged {
+  color: var(--foreground);
+}
+
+.grade-unobservable,
+.grade-waiting {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.outcome-cell {
+  display: grid;
+  gap: 2px;
+  min-width: 132px;
+}
+
+.share-once {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.shared-page {
+  min-height: 100vh;
+  /* The same ground the app's own pages sit on, so badges keep the contrast they have there. */
+  background: var(--surface);
+  color: var(--foreground);
+  padding: 24px 16px 48px;
+}
+
+.shared-page > div {
+  display: grid;
+  gap: 16px;
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+.trend {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.trend-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trend-plot {
+  position: relative;
+  width: 100%;
+}
+
+.trend-plot svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.trend-plot svg:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.trend-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.trend-before {
+  fill: color-mix(in srgb, var(--muted) 9%, transparent);
+}
+
+.trend-reference {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.trend-crosshair {
+  stroke: var(--foreground);
+  stroke-width: 1;
+  opacity: 0.45;
+}
+
+.trend-axis {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.trend-label {
+  fill: var(--foreground);
+  font-size: 11px;
+}
+
+.trend-live {
+  fill: none;
+  stroke: var(--chart-live);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.trend-simulated {
+  fill: none;
+  stroke: var(--chart-simulated);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.trend-dot {
+  fill: var(--chart-live);
+}
+
+.trend-end {
+  fill: var(--chart-live);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.trend-tip {
+  position: absolute;
+  display: grid;
+  gap: 1px;
+  min-width: 150px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  padding: 6px 10px;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.trend-tip strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.trend-tip span {
+  color: var(--muted);
+}
+
+.trend-table summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
 }
