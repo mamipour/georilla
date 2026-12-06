@@ -175,7 +175,7 @@ export function Shell() {
             <img src="/georilla-mark.svg" alt="" width={20} height={25} />
           </span>
           <span className="rail-label grid leading-tight">
-            <span className="text-[15px] font-medium tracking-[-0.02em] text-white">GeoRilla</span>
+            <span className="text-[15px] font-medium tracking-[-0.02em] text-[var(--rail-strong)]">GeoRilla</span>
             <span className="text-[11px] text-[var(--rail-muted)]">Research workspace</span>
           </span>
         </div>
@@ -215,7 +215,7 @@ export function Shell() {
             <ProjectSections projectId={projectId} />
           ) : null}
         </nav>
-        <form method="dialog" className="border-t border-white/10 p-2">
+        <form method="dialog" className="border-t border-[var(--rail-edge)] p-2">
           <AppearanceMenu />
           <RailTip label="Sign out">
             <button type="button" className="rail-link" onClick={() => void signOut()}>

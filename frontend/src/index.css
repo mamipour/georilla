@@ -46,9 +46,14 @@
   --primary: #1d4ed8;
   --primary-press: #1a45c4;
   --primary-disabled: #b9c9f5;
-  --rail: #12151a;
-  --rail-text: #d7dee8;
-  --rail-muted: #8d97a6;
+  /* The navigation follows the theme: light beside a light page, dark beside a dark one. */
+  --rail: #f8f9fb;
+  --rail-text: #2a313c;
+  --rail-muted: #5e6876;
+  --rail-strong: #14181f;
+  --rail-hover: rgba(20, 24, 31, 0.05);
+  --rail-active: rgba(20, 24, 31, 0.09);
+  --rail-edge: #dfe3e9;
   --selected: #e8eefc;
   --success: #0f6b45;
   --warning: #8a4b08;
@@ -98,6 +103,13 @@
 }
 
 html[data-theme="dark"] {
+  --rail: #12151a;
+  --rail-text: #d7dee8;
+  --rail-muted: #8d97a6;
+  --rail-strong: #ffffff;
+  --rail-hover: rgba(255, 255, 255, 0.06);
+  --rail-active: rgba(255, 255, 255, 0.1);
+  --rail-edge: rgba(255, 255, 255, 0.08);
   color-scheme: dark;
   --background: #12151a;
   --surface: #1a1e25;
@@ -389,16 +401,16 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 .rail-collapse {
   background: var(--rail);
   color: var(--rail-text);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset -1px 0 0 var(--rail-edge);
 }
 
 .rail-collapse .rail-link:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--rail-hover);
 }
 
 .rail-active {
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
+  background: var(--rail-active);
+  color: var(--rail-strong);
 }
 
 .brand-mark {
@@ -1309,9 +1321,12 @@ a.step-result-row:hover {
   overflow-wrap: anywhere;
 }
 
-.verdict-good::before,
-.verdict-warn::before,
-.verdict-bad::before {
+/* The coloured edge belongs to the tile only. The same tone classes are also put on the small
+   verdict pill in the Experiments list, which is not a positioned box: unscoped, its edge was
+   drawn down the side of the whole window. */
+.verdict.verdict-good::before,
+.verdict.verdict-warn::before,
+.verdict.verdict-bad::before {
   position: absolute;
   inset: 0 auto 0 0;
   width: 4px;
@@ -1319,11 +1334,11 @@ a.step-result-row:hover {
   content: "";
 }
 
-.verdict-warn::before {
+.verdict.verdict-warn::before {
   background: var(--working);
 }
 
-.verdict-bad::before {
+.verdict.verdict-bad::before {
   background: var(--destructive);
 }
 
@@ -1526,8 +1541,9 @@ label:not(.sr-only) {
 .answer pre {
   overflow: auto;
   border-radius: 14px;
-  background: var(--rail);
-  color: var(--rail-text);
+  /* Code stays on a dark block in both themes. */
+  background: #12151a;
+  color: #d7dee8;
   padding: 14px 16px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
@@ -1614,6 +1630,18 @@ label:not(.sr-only) {
   padding: 2px 10px;
   font-size: 12px;
   white-space: nowrap;
+}
+
+.verdict-pill.verdict-good {
+  border-color: var(--success);
+}
+
+.verdict-pill.verdict-warn {
+  border-color: var(--working);
+}
+
+.verdict-pill.verdict-bad {
+  border-color: var(--destructive);
 }
 
 .result-table {
