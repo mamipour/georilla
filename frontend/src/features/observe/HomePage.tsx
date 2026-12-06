@@ -65,6 +65,12 @@ export function HomePage() {
             }
           />
           <Count
+            label="Pathways open"
+            value={data.pathways}
+            to={`${base}/pathways`}
+            note={data.pathways ? "Needs an engine answered without citing you" : "None in recent observations"}
+          />
+          <Count
             label="Experiments running"
             value={experiments.running}
             to={`${base}/experiments`}

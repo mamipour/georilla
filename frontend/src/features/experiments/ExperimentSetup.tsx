@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Select } from "@/components/Select";
+import { GAP_LABEL, ruleText, type FromPathway } from "@/features/bridge/types";
 import type { Experiment, Question, World } from "@/features/experiments/types";
 import { WorldDiff } from "@/features/experiments/WorldDiff";
 
@@ -27,11 +28,16 @@ export function ExperimentSetup() {
   const { projectId = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [name, setName] = useState("");
-  const [hypothesis, setHypothesis] = useState("");
-  const [baseline, setBaseline] = useState("");
-  const [treatment, setTreatment] = useState("");
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  // Opened from a Pathway: the treatment world and its drafted rule already exist.
+  const arrived = useLocation().state as FromPathway | null;
+  const from = arrived?.pathway ? arrived : null;
+  const [name, setName] = useState(from?.pathway.name ?? "");
+  const [hypothesis, setHypothesis] = useState(
+    from ? `Testing "${GAP_LABEL[from.pathway.gap_type].toLowerCase()}" for the need "${from.need}": with the drafted rule, answers cite us more often.` : "",
+  );
+  const [baseline, setBaseline] = useState(from?.pathway.baseline_world_id ?? "");
+  const [treatment, setTreatment] = useState(from?.pathway.world_id ?? "");
+  const [chosen, setChosen] = useState<Set<string>>(new Set(from?.pathway.question_ids ?? []));
   const [n, setN] = useState(5);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("default");
@@ -94,6 +100,7 @@ export function ExperimentSetup() {
           treatment_world_id: treatment,
           question_ids: questionList.filter((q) => chosen.has(q.id)).map((q) => q.id),
           target_pages: targetPages.split("\n").map((line) => line.trim()).filter(Boolean),
+          pathway_id: from?.pathway.pathway_id ?? null,
           n,
           model,
           effort,
@@ -128,6 +135,18 @@ export function ExperimentSetup() {
     <div className="page">
       <form className="page-narrow" onSubmit={onSubmit} aria-label="New experiment">
         <h1 className="page-title">New experiment</h1>
+        {from ? (
+          <section className="panel grid gap-2 p-5" aria-label="From a pathway">
+            <h2 className="text-sm font-medium">From the pathway “{from.need}”</h2>
+            <p className="muted text-sm">
+              A new world, {from.pathway.world_name}, was made from your default world with {from.pathway.rules.length === 1 ? "this rule" : "these rules"} drafted.
+              Read {from.pathway.rules.length === 1 ? "it" : "them"} before you start: a draft is a starting point.
+            </p>
+            <ul className="grid list-disc gap-1 pl-5 text-sm">
+              {from.pathway.rules.map((rule) => <li key={rule.id} className="break-words">{ruleText(rule)}</li>)}
+            </ul>
+          </section>
+        ) : null}
 
         <section className="panel grid gap-4 p-5" aria-label="What you are testing">
           <label className="text-[13px] font-medium" htmlFor="experiment-name">

@@ -1742,6 +1742,18 @@ mark.mention-competitor {
   color: var(--success);
 }
 
+/* Where the project falls out of an answer: the earlier the stage, the bigger the change to test. */
+.gap-no_page {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.gap-not_retrieved,
+.gap-retrieved_not_cited {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .directness-indirect {
   border-color: var(--primary);
   color: var(--primary);

@@ -133,6 +133,7 @@ export type ProjectHome = {
     open_ground: number | null;
     competitors: number;
   };
+  pathways: number;
   experiments: { draft: number; running: number; finished: number };
   observation: {
     engines: string[];

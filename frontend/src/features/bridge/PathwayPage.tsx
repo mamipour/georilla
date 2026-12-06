@@ -1,0 +1,232 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { api, ApiError } from "@/api/client";
+import { Select } from "@/components/Select";
+import {
+  GAP_HINT, GAP_LABEL, GAP_TEST, engineName, reachText, uncitedText,
+  type EngineEvidence, type FromPathway, type GapType, type Opened, type PathwayDetail, type PathwayEdge,
+} from "@/features/bridge/types";
+import { percent, STATUS_WORD, verdictLabel, type Experiment, type Verdict } from "@/features/experiments/types";
+import { CLASS_LABEL } from "@/features/observe/types";
+
+const BASIS: Record<string, string> = {
+  generated: "Written for this need",
+  assigned: "You set this need",
+  inherited: "Mined from a question with this need",
+};
+const PAGE_FROM: Record<string, string> = {
+  this_engine: "It was in this engine's search results.",
+  other_engine: "Another engine found it for the same question.",
+  offering: "You listed it on the offering.",
+};
+
+export function PathwayPage() {
+  const { projectId = "", pathwayId = "" } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [intervention, setIntervention] = useState<GapType | "">("");
+  const [error, setError] = useState("");
+
+  const pathway = useQuery({
+    queryKey: ["pathway", pathwayId],
+    queryFn: () => api<PathwayDetail>(`/api/v1/pathways/${pathwayId}`),
+  });
+  const data = pathway.data;
+  useEffect(() => {
+    if (data && !intervention) setIntervention(data.gap_type);
+  }, [data, intervention]);
+
+  const fail = (fallback: string) => (err: unknown) => setError(err instanceof ApiError ? err.message : fallback);
+  const setStatus = useMutation({
+    mutationFn: (status: "open" | "dismissed") =>
+      api<PathwayDetail>(`/api/v1/pathways/${pathwayId}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+    onSuccess: (next) => {
+      setError("");
+      queryClient.setQueryData(["pathway", pathwayId], next);
+      void queryClient.invalidateQueries({ queryKey: ["pathways", projectId] });
+    },
+    onError: fail("Could not change the pathway"),
+  });
+  const open = useMutation({
+    mutationFn: () =>
+      api<Opened>(`/api/v1/pathways/${pathwayId}/simulate`, { method: "POST", body: JSON.stringify({ intervention: intervention || null }) }),
+    onSuccess: (opened) => {
+      void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
+      const state: FromPathway = { pathway: opened, need: data?.need.text ?? "", offering: data?.offering.name ?? "" };
+      navigate(`/projects/${projectId}/experiments/new`, { state });
+    },
+    onError: fail("Could not open the pathway in Simulate"),
+  });
+
+  if (pathway.isPending) return <div className="page"><p className="muted text-sm">Loading…</p></div>;
+  if (!data) return <div className="page"><p role="alert" className="danger text-sm">This pathway could not be loaded.</p></div>;
+
+  const detail = data.detail;
+  const hasPage = detail.questions.some((q) => q.engines.some((e) => e.page_url));
+  const choices = (["no_page", "not_retrieved", "retrieved_not_cited"] as GapType[])
+    .filter((gap) => gap === "no_page" || hasPage)
+    .map((gap) => ({ value: gap, label: gap === data.gap_type ? `${GAP_LABEL[gap]} (what the evidence shows)` : GAP_LABEL[gap] }));
+  const chosen = (intervention || data.gap_type) as GapType;
+
+  return (
+    <div className="page">
+      <div className="page-wide">
+        <Link className="link text-sm" to={`/projects/${projectId}/pathways`}>All pathways</Link>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="page-title">{data.need.text}</h1>
+            <p className="muted mt-1 text-sm">
+              Offering: {data.offering.name}
+              {detail.link === "generated" ? ". The need was written from this offering in Discover." : ". You linked this need to the offering."}
+            </p>
+          </div>
+          <button type="button" className="btn" disabled={setStatus.isPending} onClick={() => setStatus.mutate(data.status === "open" ? "dismissed" : "open")}>
+            {data.status === "open" ? "Dismiss" : "Reopen"}
+          </button>
+        </div>
+        {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
+        {!data.active ? (
+          <p className="notice text-sm">The latest observations no longer support this pathway: every engine that answered its questions cited you, or the questions were not observed recently.</p>
+        ) : null}
+
+        <dl className="home-counts" aria-label="Scores">
+          <Score label="Relevance" value={percent(data.relevance)} note="How alike the need and the offering's description are" />
+          <Score
+            label="Openness"
+            value={data.openness === null ? "–" : percent(data.openness)}
+            note={data.openness === null ? "Needs at least one competitor in Settings" : `Share of the ${detail.runs} answer${detail.runs === 1 ? "" : "s"} with no competitor named or cited`}
+          />
+          <Score label="Reach" value={String(data.reach)} note={`${reachText(detail)} share its searches or the sources it cites`} />
+        </dl>
+        {detail.runs < 3 ? (
+          <p className="notice text-sm">
+            This rests on {detail.runs} answer{detail.runs === 1 ? "" : "s"}. Observe the question{detail.questions.length === 1 ? "" : "s"} a few more times before reading much into it.
+          </p>
+        ) : null}
+
+        <section className="panel grid gap-4 p-5" aria-label="What the engines did">
+          <div>
+            <h2 className="text-base font-medium">What the engines did</h2>
+            <p className="muted text-sm">
+              <span className={`class-pill gap-${data.gap_type}`}>{GAP_LABEL[data.gap_type]}</span> {GAP_HINT[data.gap_type]}
+            </p>
+          </div>
+          <ul className="grid gap-4">
+            {detail.questions.map((question) => (
+              <li key={question.id} className="grid gap-2 border-t border-[var(--line)] pt-3 first:border-t-0 first:pt-0">
+                <p className="text-sm">
+                  <Link className="font-medium hover:underline" to={`/projects/${projectId}/questions/${question.id}`}>{question.text}</Link>{" "}
+                  <span className="class-pill">{BASIS[question.basis] ?? question.basis}</span>
+                </p>
+                {question.engines.map((engine) => (
+                  <Engine key={engine.target} engine={engine} edges={data.edges.filter((e) => e.question_id === question.id && e.target === engine.target)} />
+                ))}
+                {detail.cited_elsewhere.filter((c) => c.question_id === question.id).map((c) => (
+                  <p key={c.target} className="muted text-[13px]">{uncitedText(c)} to the same question.</p>
+                ))}
+              </li>
+            ))}
+          </ul>
+          {detail.waiting_questions ? (
+            <p className="muted text-sm">
+              {detail.waiting_questions} more question{detail.waiting_questions === 1 ? "" : "s"} for this need {detail.waiting_questions === 1 ? "has" : "have"} not been observed.{" "}
+              <Link className="link" to={`/projects/${projectId}/questions`}>Observe questions</Link>
+            </p>
+          ) : null}
+        </section>
+
+        <section className="panel grid gap-3 p-5" aria-label="Test it">
+          <h2 className="text-base font-medium">Test it in Simulate</h2>
+          <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
+            <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="pathway-intervention">
+              Gap to test
+              <Select id="pathway-intervention" value={chosen} options={choices} onChange={(value) => setIntervention(value as GapType)} />
+            </label>
+            <p className="text-sm">{GAP_TEST[chosen]}.</p>
+          </div>
+          <p className="muted text-sm">
+            This copies your default world, adds the rule, and opens a new experiment with this pathway's question
+            {detail.questions.length === 1 ? "" : "s"} selected. No model is called and nothing runs until you start the experiment.
+          </p>
+          <div>
+            <button type="button" className="btn btn-primary" disabled={!data.active || open.isPending} onClick={() => open.mutate()}>Open in Simulate</button>
+          </div>
+          {data.experiment_list.length ? (
+            <div>
+              <h3 className="text-sm font-medium">Experiments on this pathway</h3>
+              <ul className="mt-1 grid gap-1 text-sm">
+                {data.experiment_list.map((experiment) => (
+                  <li key={experiment.id}>
+                    <Link className="link" to={`/projects/${projectId}/experiments/${experiment.id}`}>{experiment.name}</Link>{" "}
+                    <span className="muted">
+                      {STATUS_WORD[experiment.status as Experiment["status"]] ?? experiment.status}
+                      {experiment.verdict ? `, ${verdictLabel(experiment.verdict as Verdict).toLowerCase()}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Score({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="home-count">
+      <dt>{label}</dt>
+      <dd className="home-count-value">{value}</dd>
+      <dd className="muted text-xs">{note}</dd>
+    </div>
+  );
+}
+
+/** One engine's answers to one question: how often it cited the project, what it searched and what it cited instead. */
+function Engine({ engine, edges }: { engine: EngineEvidence; edges: PathwayEdge[] }) {
+  const cited = edges.filter((edge) => edge.kind === "answer_source");
+  return (
+    <div className="grid gap-1.5 rounded-lg border border-[var(--line)] p-3 text-[13px]">
+      <p>
+        <strong className="font-medium">{uncitedText(engine)}.</strong>{" "}
+        <span className={`class-pill gap-${engine.gap}`} title={GAP_HINT[engine.gap]}>{GAP_LABEL[engine.gap]}</span>
+        {engine.competitor_runs ? <span className="muted"> A competitor appeared in {engine.competitor_runs}.</span> : null}
+      </p>
+      {engine.page_url ? (
+        <p>
+          Your page: <a className="link break-all" href={engine.page_url} target="_blank" rel="noreferrer">{engine.page_url}</a>{" "}
+          <span className="muted">{engine.page_from ? PAGE_FROM[engine.page_from] : ""}</span>
+        </p>
+      ) : (
+        <p className="muted">No page of yours is known for this question.</p>
+      )}
+      {engine.queries.length ? (
+        <p>
+          <span className="muted">{engineName(engine.target)} searched for: </span>
+          {engine.queries.map((query, index) => <span key={query}>{index ? "; " : ""}“{query}”</span>)}
+        </p>
+      ) : (
+        <p className="muted">{engineName(engine.target)} did not search.</p>
+      )}
+      {cited.length ? (
+        <details>
+          <summary className="cursor-pointer">It cited {cited.length} other source{cited.length === 1 ? "" : "s"}</summary>
+          <ul className="mt-1.5 grid gap-1">
+            {cited.map((edge) => (
+              <li key={edge.to} className="min-w-0">
+                <a className="link break-all" href={edge.to} target="_blank" rel="noreferrer">{edge.title || edge.to}</a>{" "}
+                <span className="muted">
+                  {CLASS_LABEL[edge.owner ?? ""] ?? ""}{edge.owner ? ", " : ""}in {edge.runs} answer{edge.runs === 1 ? "" : "s"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : (
+        <p className="muted">It cited no source.</p>
+      )}
+    </div>
+  );
+}
