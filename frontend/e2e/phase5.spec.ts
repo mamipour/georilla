@@ -83,7 +83,7 @@ test("a supported experiment is followed on real engines, graded, and shared rea
   await chart.hover({ position: { x: 420, y: 120 } });
   await expect(chatgpt.getByRole("status").filter({ hasText: /15 answers/ })).toBeVisible();
   if (process.env.E2E_SHOTS) await chatgpt.screenshot({ path: `${process.env.E2E_SHOTS}/chart-hover.png` });
-  await chatgpt.getByText("Show as a table").click();
+  await chatgpt.getByRole("button", { name: "Table" }).click();
   await expect(chatgpt.getByRole("row", { name: /15/ }).first()).toBeVisible();
   const history = page.getByRole("region", { name: "History" });
   await expect(history.getByText("In force", { exact: true })).toBeVisible();

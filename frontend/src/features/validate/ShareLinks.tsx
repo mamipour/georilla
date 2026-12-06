@@ -1,9 +1,10 @@
+import { dateText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "@/api/client";
 import { shareUrl, type ShareLink } from "@/features/validate/types";
 
-const when = (value: string) => new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
+const when = (value: string) => dateText(value);
 
 /** Makes a read-only link and shows it once: the server keeps only a digest of it. */
 export function ShareButton({ projectId, kind, experimentId, label }: { projectId: string; kind: ShareLink["kind"]; experimentId?: string; label: string }) {

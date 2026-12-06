@@ -1,3 +1,4 @@
+import { momentText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -94,7 +95,7 @@ export function OutcomePage() {
           </div>
           <div className="verdict verdict-flat">
             <dt>Shipped change</dt>
-            <dd className="break-all font-medium">{change?.url ?? "Not recorded"}</dd>
+            <dd className={change ? "verdict-url" : "font-medium"}>{change?.url ?? "Not recorded"}</dd>
             <dd className="muted">
               {change ? `Applied ${dayText(change.applied_on)}` : "Until one is recorded, a rise cannot be tied to a change."}
             </dd>
@@ -117,7 +118,7 @@ export function OutcomePage() {
           </section>
         ) : null}
         {data.targets.map((target) => (
-          <section key={target.key} className="panel grid gap-4 overflow-x-auto p-4" aria-label={`${target.engine} live results`}>
+          <section key={target.key} className="panel grid grid-cols-1 gap-4 overflow-x-auto p-4" aria-label={`${target.engine} live results`} tabIndex={0}>
             <div>
               <h2 className="text-sm font-medium">{target.engine}</h2>
               <p className="muted text-xs">
@@ -168,7 +169,7 @@ export function OutcomePage() {
         </p>
 
         {data.ledger.length > 0 || data.earlier_grades.length > 0 ? (
-          <section className="panel grid gap-3 p-5" aria-label="History">
+          <section className="panel grid grid-cols-1 gap-3 p-5" aria-label="History">
             <h2 className="text-sm font-medium">History</h2>
             <p className="muted text-sm">Records and grades are never edited or deleted. A correction is a new record, and the newest one is in force.</p>
             {data.ledger.length > 0 ? (
@@ -178,7 +179,7 @@ export function OutcomePage() {
                     {row.kind === "withdrawn" ? "Withdrawn" : <>Shipped <span className="break-all">{row.url}</span>, applied {dayText(row.applied_on)}</>}
                     {index === 0 ? <span className="status-word ml-2">In force</span> : null}
                     <span className="muted block text-xs">
-                      Recorded {row.created_at ? new Date(row.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""}
+                      Recorded {row.created_at ? momentText(row.created_at) : ""}
                       {row.note ? ` · ${row.note}` : ""}
                     </span>
                   </li>
@@ -186,8 +187,10 @@ export function OutcomePage() {
               </ol>
             ) : null}
             {data.earlier_grades.length > 0 ? (
-              <table className="result-table">
-                <caption className="muted pb-2 text-left text-xs">Grades made against an earlier record. They no longer count.</caption>
+              <>
+              <p id="earlier-grades-note" className="muted text-xs">Grades made against an earlier record. They no longer count.</p>
+              <div className="table-scroll" role="region" aria-label="Earlier grades" tabIndex={0}>
+              <table className="result-table" aria-describedby="earlier-grades-note">
                 <thead>
                   <tr><th scope="col">Engine</th><th scope="col">Checkpoint</th><th scope="col">Counted from</th><th scope="col">Grade</th><th scope="col">Live change</th></tr>
                 </thead>
@@ -203,6 +206,8 @@ export function OutcomePage() {
                   ))}
                 </tbody>
               </table>
+              </div>
+              </>
             ) : null}
           </section>
         ) : null}

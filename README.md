@@ -55,6 +55,7 @@ search results you seed by hand in a world's search cache.
 4. **Experiments**: pick the questions and the two worlds, save, then start. The result shows
    the difference in visibility share with a 95% interval and a verdict.
 5. **Explore**: ask a single question in a world and inspect every search and page it used.
+   A new conversation starts in the default world unless you pick another.
 6. **Outcomes**: after a supported experiment, ship the change, record it, and see whether the
    real engines moved. See "Checking outcomes" below.
 
@@ -279,6 +280,18 @@ It rebuilds `georilla_e2e_test` every time.
 Tests refuse to run against a database whose name does not end in `_test`, and build their
 schema by migrating an empty database, so they also prove a clean install works. They never
 call a model or search provider.
+
+The web app builds its screens from one small set of parts in `frontend/src/components`:
+
+- `Select`, `Menu` and `Dialog` wrap Radix; the command palette (Ctrl K) uses cmdk. They bring the
+  keyboard handling, focus trapping and placement, and are styled in `src/index.css`.
+- Every chart is drawn with Recharts through `RateChart`, including the outcome trend and the
+  small trend in the Outcomes table. A measured line is always solid and a simulated level always
+  dashed, and each chart has a Table switch that shows the same figures. Pages import the chart
+  from `charts.tsx`, which fetches Recharts the first time a chart is shown instead of with the app.
+- `widgets.tsx` holds the figure tiles, the rate with its count and bar, and the share bar.
+- Dates are written one way, "5 Dec 2026", by the helpers in `src/lib/dates.ts`. Calendar days
+  from the server are shown as sent; moments are shown in the reader's own time zone.
 
 Other commands:
 

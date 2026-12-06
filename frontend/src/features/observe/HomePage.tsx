@@ -1,6 +1,9 @@
+import { momentText } from "@/lib/dates";
 import { useQuery } from "@tanstack/react-query";
+import { CircleHelp, ClipboardCheck, Flag, FlaskConical, Waypoints } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { api } from "@/api/client";
+import { StatCard } from "@/components/widgets";
 import { verdictLabel, type Verdict } from "@/features/experiments/types";
 import type { ProjectHome, Waiting } from "@/features/observe/types";
 
@@ -40,7 +43,8 @@ export function HomePage() {
         </div>
 
         <dl className="home-counts" aria-label="Progress">
-          <Count
+          <StatCard
+            icon={CircleHelp}
             label="Questions tracked"
             value={questions.tracked}
             to={`${base}/questions`}
@@ -52,7 +56,8 @@ export function HomePage() {
                   : `${questions.observed} observed on real engines`
             }
           />
-          <Count
+          <StatCard
+            icon={Flag}
             label="On open ground"
             value={questions.open_ground ?? "–"}
             to={`${base}/questions`}
@@ -64,20 +69,23 @@ export function HomePage() {
                   : "Observed questions where no competitor was named or cited"
             }
           />
-          <Count
+          <StatCard
+            icon={Waypoints}
             label="Pathways open"
             value={data.pathways}
             to={`${base}/pathways`}
             note={data.pathways ? "Needs an engine answered without citing you" : "None in recent observations"}
           />
-          <Count
+          <StatCard
+            icon={FlaskConical}
             label="Experiments running"
             value={experiments.running}
             to={`${base}/experiments`}
             note={experiments.draft ? `${experiments.draft} draft${experiments.draft === 1 ? "" : "s"} not started` : "None waiting to start"}
           />
-          <Count label="Experiments finished" value={experiments.finished} to={`${base}/experiments`} note="With a measured result" />
-          <Count
+          <StatCard icon={FlaskConical} label="Experiments finished" value={experiments.finished} to={`${base}/experiments`} note="With a measured result" />
+          <StatCard
+            icon={ClipboardCheck}
             label="Outcomes awaiting a grade"
             value={data.outcomes.awaiting}
             to={`${base}/outcomes`}
@@ -125,23 +133,13 @@ export function HomePage() {
           <p className="muted text-sm">
             Engines: {observation.engines.length ? observation.engines.join(", ") : "none has an API key"}.{" "}
             {observation.schedule_enabled
-              ? `Daily schedule on${observation.next_observation_at ? `; next batch ${new Date(observation.next_observation_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : ""}.`
+              ? `Daily schedule on${observation.next_observation_at ? `; next batch ${momentText(observation.next_observation_at)}` : ""}.`
               : "Daily schedule off."}{" "}
             {observation.search_forced ? "Every observation is made to search the web." : "Engines decide for themselves whether to search."}{" "}
             <Link className="link" to={`${base}/settings`}>Change in Settings</Link>
           </p>
         </section>
       </div>
-    </div>
-  );
-}
-
-function Count({ label, value, note, to }: { label: string; value: number | string; note: string; to: string }) {
-  return (
-    <div className="home-count">
-      <dt>{label}</dt>
-      <dd className="home-count-value"><Link to={to}>{value}</Link></dd>
-      <dd className="muted text-xs">{note}</dd>
     </div>
   );
 }

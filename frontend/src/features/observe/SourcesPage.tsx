@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "@/api/client";
+import { CountBar, ShareBar } from "@/components/widgets";
 import { CLASS_LABEL, type ProjectSources, type QuestionRef } from "@/features/observe/types";
 
 const RANGES: { label: string; days: number | null }[] = [
@@ -24,6 +25,7 @@ export function SourcesPage() {
   const data = sources.data;
   const rows = view === "domains" ? data?.domains ?? [] : data?.pages ?? [];
   const total = view === "domains" ? data?.domain_count ?? 0 : data?.page_count ?? 0;
+  const cited = data ? data.cited_domains_by_class.own + data.cited_domains_by_class.competitor + data.cited_domains_by_class.third_party : 0;
 
   return (
     <div className="page">
@@ -60,13 +62,25 @@ export function SourcesPage() {
             <p className="muted text-sm" role="status">
               From {data.runs} completed run{data.runs === 1 ? "" : "s"}
               {data.search_forced ? " in which a search was required" : ""}.
-              {data.runs
-                ? ` Cited domains: ${data.cited_domains_by_class.own} yours, ${data.cited_domains_by_class.competitor} competitor, ${data.cited_domains_by_class.third_party} third party.`
-                : ""}
               {data.other_mode_runs
                 ? ` ${data.other_mode_runs} run${data.other_mode_runs === 1 ? "" : "s"} made with the other search setting ${data.other_mode_runs === 1 ? "is" : "are"} not counted.`
                 : ""}
             </p>
+
+            {data.runs && rows.length ? (
+              <section className="panel grid gap-3 p-5" aria-label="Whose domains were cited">
+                <h2 className="text-sm font-medium">Whose domains the engines cited</h2>
+                <ShareBar
+                  label="Cited domains by owner"
+                  unit={`cited domain${cited === 1 ? "" : "s"}`}
+                  parts={[
+                    { key: "own", label: "yours", count: data.cited_domains_by_class.own },
+                    { key: "competitor", label: data.cited_domains_by_class.competitor === 1 ? "competitor's" : "competitors'", count: data.cited_domains_by_class.competitor },
+                    { key: "third_party", label: "third party", count: data.cited_domains_by_class.third_party },
+                  ]}
+                />
+              </section>
+            ) : null}
 
             {rows.length === 0 ? (
               <p className="panel p-6 text-sm">
@@ -79,7 +93,7 @@ export function SourcesPage() {
                   : "The engines retrieved and cited nothing in these runs: they answered from memory. Settings has an option to make every observation search the web."}
               </p>
             ) : (
-              <section className="panel overflow-x-auto p-4" aria-label={view === "domains" ? "Domains" : "Pages"}>
+              <section className="panel overflow-x-auto p-4" aria-label={view === "domains" ? "Domains" : "Pages"} tabIndex={0}>
                 <table className="result-table">
                   <thead>
                     <tr>
@@ -103,7 +117,7 @@ export function SourcesPage() {
                                 <span className="muted block break-all text-xs">{row.url}</span>
                               </>
                             ) : (
-                              <span className="break-all">{row.domain}</span>
+                              <span className="inline-block min-w-[9rem] [overflow-wrap:anywhere]">{row.domain}</span>
                             )}
                           </th>
                           <td>
@@ -111,8 +125,8 @@ export function SourcesPage() {
                               {CLASS_LABEL[row.domain_class ?? "third_party"]}
                             </span>
                           </td>
-                          <td>{row.cited_runs} of {data.runs} runs</td>
-                          <td>{row.retrieved_runs} of {data.runs} runs</td>
+                          <td><CountBar count={row.cited_runs} total={data.runs} unit="runs" /></td>
+                          <td><CountBar count={row.retrieved_runs} total={data.runs} unit="runs" /></td>
                           {"pages" in row ? <td>{row.pages}</td> : null}
                           <td className="max-w-[320px]"><QuestionLinks projectId={projectId} questions={row.questions} count={row.question_count} /></td>
                         </tr>

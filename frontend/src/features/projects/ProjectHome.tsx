@@ -53,14 +53,7 @@ export function ProjectList() {
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-10">
       <h1 className="mb-6 text-[2rem] leading-none font-medium tracking-[-0.03em]">Projects</h1>
-      <form onSubmit={onSubmit} className="panel mb-8 grid gap-4 p-6" aria-label="New project">
-        <label className="text-[13px] font-medium" htmlFor="project-name">Name<input id="project-name" className="mt-1.5 h-11 w-full rounded-xl border bg-[var(--surface)] px-3" value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label className="text-[13px] font-medium" htmlFor="website">Website<input id="website" className="mt-1.5 h-11 w-full rounded-xl border bg-[var(--surface)] px-3" value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="example.com" /></label>
-        <label className="text-[13px] font-medium" htmlFor="description">Description<textarea id="description" className="mt-1.5 w-full rounded-xl border bg-[var(--surface)] px-3 py-2" value={description} onChange={(event) => setDescription(event.target.value)} /></label>
-        {error && !editing ? <p role="alert" className="text-[var(--destructive)]">{error}</p> : null}
-        <button className="btn btn-primary w-fit" disabled={!name || !website || create.isPending} type="submit">Create project</button>
-      </form>
-      {projects.isSuccess && active.length === 0 ? <p className="muted text-sm">No active projects.</p> : null}
+      {projects.isSuccess && active.length === 0 ? <p className="muted text-sm">No projects yet. A project is one brand or site whose place in AI answers you want to study.</p> : null}
       <ul className="grid gap-3" aria-label="Active projects">
         {active.map((project) => (
           <ProjectRow
@@ -96,6 +89,14 @@ export function ProjectList() {
           ) : null}
         </section>
       ) : null}
+      <form onSubmit={onSubmit} className="panel mt-8 grid gap-4 p-6" aria-labelledby="new-project-title">
+        <h2 id="new-project-title" className="text-base font-medium">New project</h2>
+        <label className="text-[13px] font-medium" htmlFor="project-name">Name<input id="project-name" className="mt-1.5 h-11 w-full rounded-xl border bg-[var(--surface)] px-3" value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label className="text-[13px] font-medium" htmlFor="website">Website<input id="website" className="mt-1.5 h-11 w-full rounded-xl border bg-[var(--surface)] px-3" value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="example.com" /></label>
+        <label className="text-[13px] font-medium" htmlFor="description">Description<textarea id="description" className="mt-1.5 w-full rounded-xl border bg-[var(--surface)] px-3 py-2" value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+        {error && !editing ? <p role="alert" className="text-[var(--destructive)]">{error}</p> : null}
+        <button className="btn btn-primary w-fit" disabled={!name || !website || create.isPending} type="submit">Create project</button>
+      </form>
     </div>
   );
 }

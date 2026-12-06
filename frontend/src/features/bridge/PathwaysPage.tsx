@@ -1,3 +1,4 @@
+import { Bar } from "@/components/widgets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -107,7 +108,7 @@ export function PathwaysPage() {
         ) : null}
 
         {data ? (
-          <section className="panel overflow-x-auto p-4" aria-label="Pathways">
+          <section className="panel overflow-x-auto p-4" aria-label="Pathways" tabIndex={0}>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-medium">{shown === "open" ? "Open" : "Dismissed"} ({rows.length})</h2>
               {dismissed ? (
@@ -205,8 +206,12 @@ function Row({ row, projectId }: { row: PathwayRow; projectId: string }) {
         <span className="muted mt-1 block text-xs">Offering: {row.offering.name}</span>
       </th>
       <td><span className={`class-pill gap-${row.gap_type}`} title={GAP_HINT[row.gap_type]}>{GAP_LABEL[row.gap_type]}</span></td>
-      <td>{percent(row.relevance)}</td>
-      <td>{row.openness === null ? <span className="muted" title="Add a competitor in Settings to measure this">–</span> : percent(row.openness)}</td>
+      <td><span className="rate rate-slim"><span className="rate-value">{percent(row.relevance)}</span><Bar value={row.relevance} /></span></td>
+      <td>
+        {row.openness === null
+          ? <span className="muted" title="Add a competitor in Settings to measure this">–</span>
+          : <span className="rate rate-slim"><span className="rate-value">{percent(row.openness)}</span><Bar value={row.openness} /></span>}
+      </td>
       <td>{row.reach}</td>
       <td className="text-[13px]">{evidenceText(row)}</td>
       <td>{row.experiments ? `${row.experiments} experiment${row.experiments === 1 ? "" : "s"}` : <span className="muted">Not yet</span>}</td>

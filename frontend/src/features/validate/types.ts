@@ -1,3 +1,6 @@
+import { dayText } from "@/lib/dates";
+
+export { dayText };
 import { signedPoints, type Verdict } from "@/features/experiments/types";
 
 export type Grade = "verified" | "resolved_unattributed" | "unchanged" | "unobservable";
@@ -219,14 +222,6 @@ export function reasonText(reason: string | null | undefined): string {
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
-/** A date the server sends as YYYY-MM-DD, shown without shifting it into the reader's time zone. */
-export function dayText(day: string | null | undefined): string {
-  if (!day) return "–";
-  const parsed = new Date(`${day.slice(0, 10)}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return day;
-  return parsed.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-}
 
 /** What a checkpoint cell says in one line. */
 export function cellText(cell: Cell): string {

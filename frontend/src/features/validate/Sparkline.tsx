@@ -1,10 +1,11 @@
+import { Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
+import { fillDays, SeriesMark } from "@/components/RateChart";
 import { percent } from "@/features/experiments/types";
-import { levelBefore, segments } from "@/features/validate/TrendChart";
+import { levelBefore } from "@/features/validate/TrendChart";
 import { dayText, type TrendDay } from "@/features/validate/types";
 
 const WIDTH = 132;
 const HEIGHT = 32;
-const PAD = 4;
 
 const time = (day: string) => Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
 
@@ -24,10 +25,6 @@ export function Sparkline({ points, top, start, end, reference, engine, metric }
   metric: string;
 }) {
   if (points.length === 0) return <span className="muted text-xs">No live answers</span>;
-  const first = time(start);
-  const span = Math.max(86_400_000, time(end) - first);
-  const x = (day: string) => PAD + ((time(day) - first) / span) * (WIDTH - 2 * PAD);
-  const y = (value: number) => PAD + (1 - Math.min(1, value / top)) * (HEIGHT - 2 * PAD);
   const last = points[points.length - 1];
   const before = levelBefore(points, reference);
   const after = points.filter((point) => time(point.date) >= time(reference));
@@ -36,21 +33,33 @@ export function Sparkline({ points, top, start, end, reference, engine, metric }
   const words =
     `${before !== null ? `${percent(before, 1)} before ${dayText(reference)}` : `No answers before ${dayText(reference)}`}, ` +
     `${since !== null ? `${percent(since, 1)} since` : "none since"}`;
+  const rows = fillDays(points.map((point) => ({ date: point.date, runs: point.runs, values: { value: Math.min(top, point.value) } })))
+    .map((day) => ({ at: day.at, date: day.date, value: day.values.value ?? null }));
+  const alone = (index: number) => rows[index].value !== null && rows[index - 1]?.value == null && rows[index + 1]?.value == null;
   return (
     <span className="spark">
-      <svg width={WIDTH} height={HEIGHT} role="img" aria-label={`${engine}, ${metric.toLowerCase()} per day: ${words}. Last day ${dayText(last.date)}.`}>
-        <title>{`${metric} per day, up to ${percent(top)} · line marks ${dayText(reference)}`}</title>
-        <line className="trend-grid" x1={PAD} x2={WIDTH - PAD} y1={HEIGHT - PAD} y2={HEIGHT - PAD} />
-        <line className="trend-reference" x1={x(reference)} x2={x(reference)} y1={2} y2={HEIGHT - 2} />
-        {segments(points).map((run) =>
-          run.length === 1 ? (
-            <circle key={run[0].date} className="trend-dot" cx={x(run[0].date)} cy={y(run[0].value)} r="1.5" />
-          ) : (
-            <polyline key={run[0].date} className="trend-live spark-line" points={run.map((p) => `${x(p.date)},${y(p.value)}`).join(" ")} />
-          ),
-        )}
-        <circle className="trend-end" cx={x(last.date)} cy={y(last.value)} r="3.5" />
-      </svg>
+      <span
+        role="img" className="spark-plot"
+        aria-label={`${engine}, ${metric.toLowerCase()} per day: ${words}. Last day ${dayText(last.date)}.`}
+        title={`${metric} per day, up to ${percent(top)} · line marks ${dayText(reference)}`}
+      >
+        <LineChart width={WIDTH} height={HEIGHT} data={rows} margin={{ top: 5, right: 5, bottom: 4, left: 5 }} accessibilityLayer={false}>
+          <XAxis hide dataKey="at" type="number" scale="time" domain={[time(start), Math.max(time(end), time(start) + 86_400_000)]} />
+          <YAxis hide domain={[0, top]} />
+          <ReferenceLine y={0} stroke="var(--line)" strokeWidth={1} />
+          <ReferenceLine x={time(reference)} stroke="var(--muted)" strokeWidth={1} />
+          <Line
+            dataKey="value" type="linear" connectNulls={false} isAnimationActive={false}
+            stroke="var(--series-1)" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" activeDot={false}
+            dot={({ cx, cy, index }: { cx?: number; cy?: number; index?: number }) => {
+              if (typeof cx !== "number" || typeof cy !== "number" || typeof index !== "number") return <g key={index} />;
+              const latest = rows[index].date === last.date.slice(0, 10);
+              if (!latest && !alone(index)) return <g key={index} />;
+              return <SeriesMark key={index} index={0} cx={cx} cy={cy} size={latest ? 3.5 : 1.5} ring={latest} />;
+            }}
+          />
+        </LineChart>
+      </span>
       <span className="muted text-xs">{words}</span>
     </span>
   );

@@ -244,7 +244,7 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
         </ul>
       </section>
 
-      <section aria-label="Metrics" className="panel overflow-x-auto p-4">
+      <section aria-label="Metrics" className="panel overflow-x-auto p-4" tabIndex={0}>
         <table className="result-table">
           <thead>
             <tr>
@@ -278,7 +278,7 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
         </p>
       </section>
 
-      <section aria-label="By question" className="panel overflow-x-auto p-4">
+      <section aria-label="By question" className="panel overflow-x-auto p-4" tabIndex={0}>
         <h2 className="mb-2 text-sm font-medium">By question</h2>
         <table className="result-table">
           <thead>

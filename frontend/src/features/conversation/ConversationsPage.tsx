@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderRoot, GitBranch } from "lucide-react";
+import { FolderRoot, GitBranch, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
@@ -128,7 +128,14 @@ export function ConversationsPage() {
             })}
           </ul>
         ) : (
-          <p className="muted text-sm">No conversations yet.</p>
+          <div className="empty-state">
+            <MessageSquare aria-hidden size={22} />
+            <p className="font-medium">No conversations yet</p>
+            <p className="muted text-sm">
+              Ask the simulated engine a question and see every search it runs, every page it opens and what it cites.
+            </p>
+            <Link className="btn" to={`/projects/${projectId}/explore`}>Ask a first question</Link>
+          </div>
         )}
       </div>
     </div>

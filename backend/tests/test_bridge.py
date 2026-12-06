@@ -277,6 +277,10 @@ def test_a_pathway_opens_in_simulate_as_a_world_with_its_rule_drafted(client, db
     assert drafts._slug("Make everyday parenting challenges easier without nagging or conflict.") == (
         "make-everyday-parenting-challenges-easier-without-nagging"     # eight words would end on "or"
     )
+    assert drafts._slug("Create meaningful bonding moments with my child through reading.") == (
+        "create-meaningful-bonding-moments-with-my-child"               # not "...-child-through"
+    )
+    assert drafts._slug("Carry a child through") == "carry-a-child-through"   # nothing was cut, so nothing is trimmed
     page = client.get(f"/api/v1/worlds/{fresh['world_id']}/mock-pages").json()["mock_pages"][0]
     assert ASKED in page["content"] and "Outline" in page["content"]
 

@@ -1,3 +1,4 @@
+import { momentText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "@/api/client";
@@ -150,7 +151,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
             Each day this queues {k} run{k === 1 ? "" : "s"} per question on {active} engine{active === 1 ? "" : "s"}, and
             stops at the daily limit. Every run calls a paid API. A worker must be running.
             {project.data?.next_observation_at
-              ? ` Next batch: ${new Date(project.data.next_observation_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`
+              ? ` Next batch: ${momentText(project.data.next_observation_at)}.`
               : ""}
           </span>
         </span>
@@ -248,7 +249,7 @@ export function CompetitorSettings({ projectId }: { projectId: string }) {
                     Domains, comma separated
                     <input id={`competitor-domains-${row.id}`} className={INPUT} value={editing.domains} onChange={(e) => setEditing({ ...editing, domains: e.target.value })} placeholder="rival.com" />
                   </label>
-                  <div className="flex gap-2 sm:col-span-3">
+                  <div className="flex items-center gap-2 sm:col-span-3">
                     <button type="submit" className="btn" disabled={!editing.name.trim() || update.isPending}>Save</button>
                     <button type="button" className="btn-quiet" onClick={() => setEditing(null)}>Cancel</button>
                   </div>

@@ -146,7 +146,7 @@ export function WorldPage() {
 
         {/* Tabs */}
         <div
-          className="mb-6 flex gap-1 border-b border-[var(--line)]"
+          className="mb-6 flex gap-1 overflow-x-auto border-b border-[var(--line)]"
           role="tablist"
           aria-label="World settings"
         >
@@ -157,7 +157,7 @@ export function WorldPage() {
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
-              className={`border-b-2 px-3 pb-2 text-sm font-medium transition-colors ${
+              className={`shrink-0 border-b-2 px-3 pb-2 text-sm font-medium whitespace-nowrap transition-colors ${
                 tab === t.id
                   ? "border-[var(--primary)] text-[var(--primary)]"
                   : "border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
@@ -278,7 +278,7 @@ function InjectionsTab({ worldId }: { worldId: string }) {
       <ul className="grid gap-2">
         {rows.map((row) => (
           <li key={row.id} className="panel flex flex-wrap items-start gap-3 p-4">
-            <div className="min-w-0 flex-1 grid gap-0.5">
+            <div className="grid min-w-0 flex-1 basis-56 gap-0.5 [overflow-wrap:anywhere]">
               <p className="text-sm font-medium">
                 Topic: <span className="font-mono">{row.topic}</span>
               </p>
@@ -468,7 +468,7 @@ function OverridesTab({ worldId }: { worldId: string }) {
       <ul className="grid gap-2">
         {rows.map((row) => (
           <li key={row.id} className="panel flex flex-wrap items-start gap-3 p-4">
-            <div className="min-w-0 flex-1 grid gap-0.5">
+            <div className="grid min-w-0 flex-1 basis-56 gap-0.5 [overflow-wrap:anywhere]">
               <p className="text-sm font-medium">
                 <a href={row.url} className="link" target="_blank" rel="noreferrer">
                   {row.url}
@@ -631,7 +631,7 @@ function PagePatchesTab({ worldId }: { worldId: string }) {
       <ul className="grid gap-2">
         {rows.map((row) => (
           <li key={row.id} className="panel flex flex-wrap items-start gap-3 p-4">
-            <div className="min-w-0 flex-1 grid gap-0.5">
+            <div className="grid min-w-0 flex-1 basis-56 gap-0.5 [overflow-wrap:anywhere]">
               <p className="text-sm font-medium">
                 <a href={row.url} className="link" target="_blank" rel="noreferrer">
                   {row.url}
@@ -800,7 +800,7 @@ function MockPagesTab({ worldId }: { worldId: string }) {
       <ul className="grid gap-2">
         {rows.map((row) => (
           <li key={row.id} className="panel flex flex-wrap items-start gap-3 p-4">
-            <div className="min-w-0 flex-1 grid gap-0.5">
+            <div className="grid min-w-0 flex-1 basis-56 gap-0.5 [overflow-wrap:anywhere]">
               <p className="text-sm font-medium">
                 <a href={row.url} className="link" target="_blank" rel="noreferrer">
                   {row.title || row.url}

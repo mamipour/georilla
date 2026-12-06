@@ -48,7 +48,11 @@ def _short(text: str, limit: int = SNIPPET) -> str:
 
 _SLUG_WORDS = 8
 # Words an address should not end on when it is cut short.
-_DANGLING = frozenset("a an and as at by for from in into of on or the to with without".split())
+_DANGLING = frozenset(
+    "a about across after against along among an and around as at before behind between but by during for from "
+    "in into my nor of off on onto or our over per so than that the their through to toward towards under until "
+    "upon via while with within without your".split()
+)
 
 
 def _slug(text: str) -> str:

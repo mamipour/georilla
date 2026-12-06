@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, setCsrf } from "@/api/client";
 import { Select } from "@/components/Select";
+import { Dialog, DialogTitle } from "@/components/Dialog";
 import { AnswerMarks, AnswerText, type AnswerMark } from "@/features/conversation/AnswerText";
 import { ObservationPanel } from "@/features/observe/ObservationPanel";
 import type { RunObservation } from "@/features/observe/types";
@@ -77,6 +78,7 @@ type WorldSummary = {
   name: string;
   archived_at?: string | null;
   created_at: string;
+  is_default?: boolean;
 };
 
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
@@ -117,10 +119,10 @@ export function NewConversation() {
 
   const worldList = (worlds.data?.worlds ?? []).filter((w) => !w.archived_at);
 
-  // Auto-select first world
+  // Start in the default world: a question asked without choosing one should not meet another world's rules.
   useEffect(() => {
     if (worldList.length > 0 && selectedWorldId === null) {
-      setSelectedWorldId(worldList[worldList.length - 1].id);
+      setSelectedWorldId((worldList.find((w) => w.is_default) ?? worldList[0]).id);
     }
   }, [worldList, selectedWorldId]);
 
@@ -156,7 +158,7 @@ export function NewConversation() {
 
   const send = useMutation({
     mutationFn: async () => {
-      const worldId = selectedWorldId ?? worldList[worldList.length - 1]?.id;
+      const worldId = selectedWorldId ?? (worldList.find((w) => w.is_default) ?? worldList[0])?.id;
       if (!worldId) throw new Error("No world selected");
       const title = value.trim().slice(0, 80) || "New conversation";
       // 1. Create conversation
@@ -213,38 +215,26 @@ export function NewConversation() {
             options={capabilities?.efforts ?? [effort]}
             onChange={setEffort}
           />
-          <div className="flex items-center gap-1.5">
-            <label className="text-[11px] font-medium tracking-wide text-[var(--muted)] uppercase">
+          <div className="flex min-w-0 max-w-full items-center gap-2">
+            <label className="inline-flex min-w-0 items-center gap-2 text-[13px] leading-none" htmlFor="setting-world">
               World
-            </label>
-            <div className="flex gap-1">
-              <select
-                aria-label="World"
-                className="h-8 rounded-lg border bg-[var(--surface)] px-2 text-sm"
+              <Select
+                id="setting-world"
+                className="min-w-0 max-w-[280px] shrink"
                 value={selectedWorldId ?? ""}
-                onChange={(e) =>
-                  e.target.value === "__new__"
-                    ? createWorld.mutate()
-                    : setSelectedWorldId(e.target.value)
-                }
+                options={[...worldList.map((w) => ({ value: w.id, label: w.name })), { value: "__new__", label: "+ New world" }]}
+                onChange={(next) => (next === "__new__" ? createWorld.mutate() : setSelectedWorldId(next))}
+              />
+            </label>
+            {selectedWorld ? (
+              <Link
+                to={`/projects/${projectId}/worlds/${selectedWorld.id}`}
+                className="btn"
+                aria-label={`Edit ${selectedWorld.name}`}
               >
-                {worldList.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-                <option value="__new__">+ New world</option>
-              </select>
-              {selectedWorld ? (
-                <Link
-                  to={`/projects/${projectId}/worlds/${selectedWorld.id}`}
-                  className="btn h-8 px-2 text-sm"
-                  aria-label={`Edit ${selectedWorld.name}`}
-                >
-                  Edit
-                </Link>
-              ) : null}
-            </div>
+                Edit
+              </Link>
+            ) : null}
           </div>
         </div>
       </div>
@@ -535,7 +525,7 @@ export function ConversationPage() {
             {observation.data ? <ObservationPanel observation={observation.data} /> : null}
             {conv?.world_id && !running && !conv.engine_target ? (
               <p className="mx-auto w-full max-w-[800px] px-4 pb-4 text-sm">
-                <Link to={`/projects/${projectId}/worlds/${conv.world_id}`}>Edit the world this answer saw</Link>
+                <Link className="link" to={`/projects/${projectId}/worlds/${conv.world_id}`}>Edit the world this answer saw</Link>
               </p>
             ) : null}
             {!following ? (
@@ -819,24 +809,16 @@ function BranchDialog({
   const [draft, setDraft] = useState("");
 
   return (
-    <div
-      role="dialog"
-      aria-labelledby="branch-title"
-      className="fixed inset-0 z-30 grid place-items-center bg-[#12151a]/40 p-4"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
+    <Dialog open onClose={onClose} labelledBy="branch-title" className="max-w-[480px] p-6">
       <form
-        className="panel w-full max-w-[480px] p-6"
         onSubmit={(e) => {
           e.preventDefault();
           onCreate({ message_id: messageId, model: nextModel, effort: nextEffort, draft });
         }}
       >
-        <h2 id="branch-title" className="text-xl font-medium tracking-[-0.02em]">
+        <DialogTitle id="branch-title" className="text-xl font-medium tracking-[-0.02em]">
           Branch
-        </h2>
+        </DialogTitle>
         <p className="muted mt-2 text-sm">
           This copies the conversation up to the selected message and does not send a question.
         </p>
@@ -872,7 +854,7 @@ function BranchDialog({
           </button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }
 

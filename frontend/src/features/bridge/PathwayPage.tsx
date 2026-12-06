@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
+import { Flag, Target, Waypoints } from "lucide-react";
 import { Select } from "@/components/Select";
+import { Bar, StatCard } from "@/components/widgets";
 import {
   GAP_HINT, GAP_LABEL, GAP_TEST, engineName, reachText, rewriteText, uncitedText,
   type EngineEvidence, type FromPathway, type GapType, type Opened, type PathwayDetail, type PathwayEdge,
@@ -112,13 +114,17 @@ export function PathwayPage() {
         ) : null}
 
         <dl className="home-counts" aria-label="Scores">
-          <Score label="Relevance" value={percent(data.relevance)} note="How alike the need and the offering's description are" />
-          <Score
-            label="Openness"
+          <StatCard icon={Target} label="Relevance" value={percent(data.relevance)} note="How alike the need and the offering's description are">
+            <Bar value={data.relevance} />
+          </StatCard>
+          <StatCard
+            icon={Flag} label="Openness"
             value={data.openness === null ? "–" : percent(data.openness)}
             note={data.openness === null ? "Needs at least one competitor in Settings" : `Share of the ${detail.runs} answer${detail.runs === 1 ? "" : "s"} with no competitor named or cited`}
-          />
-          <Score label="Reach" value={String(data.reach)} note={`${reachText(detail)} share its searches or the sources it cites`} />
+          >
+            {data.openness === null ? null : <Bar value={data.openness} />}
+          </StatCard>
+          <StatCard icon={Waypoints} label="Reach" value={String(data.reach)} note={`${reachText(detail)} share its searches or the sources it cites`} />
         </dl>
         {detail.runs < 3 ? (
           <p className="notice text-sm">
@@ -220,16 +226,6 @@ export function PathwayPage() {
           ) : null}
         </section>
       </div>
-    </div>
-  );
-}
-
-function Score({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div className="home-count">
-      <dt>{label}</dt>
-      <dd className="home-count-value">{value}</dd>
-      <dd className="muted text-xs">{note}</dd>
     </div>
   );
 }

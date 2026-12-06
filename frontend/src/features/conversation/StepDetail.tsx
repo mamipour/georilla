@@ -1,3 +1,4 @@
+import { Select } from "@/components/Select";
 import { markdown } from "@codemirror/lang-markdown";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import CodeMirror from "@uiw/react-codemirror";
@@ -219,20 +220,19 @@ function SaveRules({
   return (
     <section aria-label="Save as rules" className="grid gap-2 rounded-lg border p-3">
       <p>{ready ? `This will create ${summary}.` : empty}</p>
-      <label className="grid gap-1 text-[13px] font-medium" htmlFor="rule-target-world">
-        Save into
-        <select
+      <div className="grid gap-1">
+        <label className="text-[13px] font-medium" htmlFor="rule-target-world">Save into</label>
+        <Select
           id="rule-target-world"
-          className="h-9 rounded-lg border bg-[var(--surface)] px-2 text-sm"
+          block
           value={target}
-          onChange={(event) => setChoice(event.target.value)}
-        >
-          <option value={COPY}>A new copy of this answer's world</option>
-          {list.map((world) => (
-            <option key={world.id} value={world.id}>{world.name}{world.is_default ? " (default)" : ""}</option>
-          ))}
-        </select>
-      </label>
+          options={[
+            { value: COPY, label: "A new copy of this answer's world" },
+            ...list.map((world) => ({ value: world.id, label: `${world.name}${world.is_default ? " (default)" : ""}` })),
+          ]}
+          onChange={setChoice}
+        />
+      </div>
       {list.find((world) => world.id === target)?.is_default ? (
         <p className="muted text-xs">Rules in the default world apply to every later run that uses it.</p>
       ) : null}

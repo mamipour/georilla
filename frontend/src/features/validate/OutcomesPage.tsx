@@ -83,7 +83,7 @@ export function OutcomesPage() {
           <>
             <ScheduleNotice schedule={data.schedule} projectId={projectId} />
             <HitRates rates={data.hit_rate} />
-            <section className="panel overflow-x-auto p-4" aria-label="Outcomes">
+            <section className="panel overflow-x-auto p-4" aria-label="Outcomes" tabIndex={0}>
               <OutcomesTable data={data} base={base} />
               <p className="muted mt-3 text-xs">
                 A grade says the metric moved on that engine after the change, not that the change caused it. Days are counted in UTC.

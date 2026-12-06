@@ -1,3 +1,4 @@
+import { momentText } from "@/lib/dates";
 import { unifiedMergeView } from "@codemirror/merge";
 import { EditorView } from "@codemirror/view";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +20,7 @@ export function Fired({ id, activity }: { id: string; activity: Activity | undef
   const found = activity[id];
   if (!found) return <p className="muted text-xs">Has not fired yet in this version.</p>;
   const when = found.last_fired_at
-    ? new Date(found.last_fired_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    ? momentText(found.last_fired_at)
     : "";
   return (
     <p className="text-xs" style={{ color: "var(--success)" }}>

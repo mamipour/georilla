@@ -1,5 +1,6 @@
+import { lazy, Suspense } from "react";
 import { Link } from "react-router";
-import { Sparkline } from "@/features/validate/Sparkline";
+import { ChartBoundary } from "@/components/charts";
 import { axisTop } from "@/features/validate/TrendChart";
 import {
   cellNote,
@@ -15,6 +16,9 @@ import {
   type OutcomeRow,
   type OutcomesSummary,
 } from "@/features/validate/types";
+
+// The chart library is fetched with the first sparkline, not with the app.
+const Sparkline = lazy(() => import("@/features/validate/Sparkline").then((module) => ({ default: module.Sparkline })));
 
 export function GradeCell({ cell }: { cell: Cell | undefined }) {
   if (!cell) return <span className="muted">–</span>;
@@ -64,8 +68,7 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
     <table className="result-table">
       <thead>
         <tr>
-          <th scope="col">Experiment and its prediction</th>
-          <th scope="col">Shipped change</th>
+          <th scope="col">Experiment, its prediction and the change</th>
           <th scope="col">Engine</th>
           {data.checkpoints.map((days) => <th key={days} scope="col">Day {days}</th>)}
           <th scope="col" title="Live rate per day, from two weeks before the change to day 28">Live trend</th>
@@ -78,26 +81,25 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
           // One scale for every engine of an experiment, so their trends can be compared at a glance.
           const top = axisTop(Math.max(0.1, ...Object.values(row.trend ?? {}).flat().map((point) => point.value)));
           const lead = (
-            <>
-              <th scope="rowgroup" rowSpan={span} className="min-w-[240px] align-top font-normal">
-                {base && row.id ? <Link className="hover:underline" to={`${base}/outcomes/${row.id}`}>{row.name}</Link> : row.name}
-                <Predicted row={row} />
-              </th>
-              <td rowSpan={span} className="min-w-[200px] align-top">
+            <th scope="rowgroup" rowSpan={span} className="outcome-lead align-top font-normal">
+              {base && row.id ? <Link className="font-medium hover:underline" to={`${base}/outcomes/${row.id}`}>{row.name}</Link> : <span className="font-medium">{row.name}</span>}
+              <Predicted row={row} />
+              <span className="outcome-shipped">
+                <span className="outcome-shipped-label">Shipped change</span>
                 {row.shipped_change ? (
                   <>
-                    <span className="block break-all text-[13px]">{row.shipped_change.url}</span>
-                    <span className="muted block text-xs">Applied {dayText(row.shipped_change.applied_on)}</span>
+                    <span className="block break-all">{row.shipped_change.url}</span>
+                    <span className="muted block">Applied {dayText(row.shipped_change.applied_on)}</span>
                   </>
                 ) : (
                   <>
-                    <span className="block text-[13px]">Not recorded</span>
-                    <span className="muted block text-xs">Counted from {dayText(row.reference_date)}, when the experiment finished</span>
-                    {base && row.id ? <Link className="link text-xs" to={`${base}/outcomes/${row.id}`}>Record shipped change</Link> : null}
+                    <span className="block">Not recorded</span>
+                    <span className="muted block">Counted from {dayText(row.reference_date)}, when the experiment finished</span>
+                    {base && row.id ? <Link className="link" to={`${base}/outcomes/${row.id}`}>Record shipped change</Link> : null}
                   </>
                 )}
-              </td>
-            </>
+              </span>
+            </th>
           );
           if (keys.length === 0) {
             return (
@@ -118,11 +120,15 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
                 <td key={days} className="align-top"><GradeCell cell={row.cells[key].find((cell) => cell.days === days)} /></td>
               ))}
               <td className="align-top">
-                <Sparkline
+                <ChartBoundary quiet>
+                <Suspense fallback={<span className="spark-loading" aria-hidden />}>
+                  <Sparkline
                   points={row.trend?.[key] ?? []} top={top} start={row.trend_start ?? row.reference_date} end={row.trend_end ?? row.reference_date}
                   reference={row.reference_date} engine={engines.get(key)?.engine ?? key}
                   metric={METRIC_NAME[engines.get(key)?.metric ?? "citation_rate"]}
                 />
+                </Suspense>
+                </ChartBoundary>
               </td>
             </tr>
           ));

@@ -1,3 +1,4 @@
+import { momentText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
@@ -59,7 +60,7 @@ export function WorldsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="page-title">Worlds</h1>
           <form
-            className="flex gap-2"
+            className="flex min-w-0 max-w-full gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               createWorld.mutate();
@@ -68,12 +69,12 @@ export function WorldsPage() {
             <label className="sr-only" htmlFor="new-world-name">New world name</label>
             <input
               id="new-world-name"
-              className="h-9 rounded-lg border bg-[var(--surface)] px-3 text-sm"
+              className="h-10 w-64 min-w-0 flex-1 rounded-lg border bg-[var(--surface)] px-3 text-sm"
               placeholder="Name, e.g. With comparison page"
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
             />
-            <button type="submit" className="btn btn-primary" disabled={createWorld.isPending}>
+            <button type="submit" className="btn btn-primary shrink-0 whitespace-nowrap" disabled={createWorld.isPending}>
               New world
             </button>
           </form>
@@ -94,16 +95,13 @@ export function WorldsPage() {
             <li key={world.id}>
               <div className="panel flex flex-wrap items-center gap-3 p-4">
                 <Link
-                  className="min-w-0 flex-1 font-medium hover:underline"
+                  className="min-w-0 flex-1 basis-full font-medium hover:underline sm:basis-0 [overflow-wrap:anywhere]"
                   to={`/projects/${projectId}/worlds/${world.id}`}
                 >
                   {world.name}
                 </Link>
                 <span className="muted text-sm">
-                  {new Date(world.created_at).toLocaleString(undefined, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
+                  {momentText(world.created_at)}
                 </span>
                 {world.is_default ? (
                   <span className="muted text-sm">Default</span>
@@ -135,7 +133,7 @@ export function WorldsPage() {
               <ul className="grid gap-2">
                 {archived.map((world) => (
                   <li key={world.id} className="panel flex flex-wrap items-center gap-3 p-4 opacity-70">
-                    <span className="min-w-0 flex-1 font-medium">{world.name}</span>
+                    <span className="min-w-0 flex-1 basis-full font-medium sm:basis-0 [overflow-wrap:anywhere]">{world.name}</span>
                     <span className="muted text-sm">archived</span>
                   </li>
                 ))}

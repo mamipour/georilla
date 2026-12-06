@@ -1,7 +1,10 @@
+import { dayText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
+import { RateChart } from "@/components/charts";
+import { Bar, CountBar, Rate } from "@/components/widgets";
 import { percent } from "@/features/experiments/types";
 import { CLASS_LABEL, rate, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
 
@@ -82,7 +85,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
   const runs = target.runs;
   const collecting = target.active > 0;
   return (
-    <section className="panel grid gap-4 p-5" aria-label={target.label}>
+    <section className="panel grid grid-cols-1 gap-4 p-5" aria-label={target.label}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-medium">{target.label}</h2>
         <span className="muted text-sm" role="status">
@@ -117,12 +120,12 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
           <dl className="stat-row">
             <div className="stat">
               <dt>Searched the web</dt>
-              <dd>{rate(target.searched_rate, runs)}</dd>
+              <dd><Rate value={target.searched_rate} runs={runs} /></dd>
               {target.searched_rate === 0 ? <dd className="stat-note">Answered from memory every time</dd> : null}
             </div>
             <div className="stat">
               <dt>Named you</dt>
-              <dd>{rate(target.mention_rate, runs)}</dd>
+              <dd><Rate value={target.mention_rate} runs={runs} /></dd>
               {target.not_found_mentions ? (
                 <dd className="stat-note">
                   In {target.not_found_mentions} of them the engine wrote your name only to say it could not find you
@@ -137,15 +140,20 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
             </div>
             <div className="stat">
               <dt>Cited you</dt>
-              <dd>{rate(target.citation_rate, runs)}</dd>
+              <dd><Rate value={target.citation_rate} runs={runs} /></dd>
             </div>
             <div className="stat">
               <dt>Your share of cited text</dt>
-              <dd>{percent(target.visibility_share, 1)}</dd>
+              <dd>
+                <span className="rate">
+                  <span className="rate-value">{percent(target.visibility_share, 1)}</span>
+                  {target.visibility_share === null ? null : <Bar value={target.visibility_share} />}
+                </span>
+              </dd>
             </div>
             <div className="stat">
               <dt>Open ground</dt>
-              <dd>{rate(target.openness, runs)}</dd>
+              <dd><Rate value={target.openness} runs={runs} /></dd>
               <dd className="stat-note">
                 {hasCompetitors ? "Runs with no competitor named or cited" : "Add a competitor in Settings to measure this"}
               </dd>
@@ -158,7 +166,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
                   ? "No figure: the engine cited no source in these runs"
                   : target.calibration_missing === "no_simulated_runs" || simulatedRuns === 0
                     ? "No simulated run of this question yet"
-                    : `Cited domains shared with the simulated baseline. The simulator cited ${Math.round((target.live_also_simulated ?? 0) * target.live_domains)} of this engine's ${target.live_domains} cited domain${target.live_domains === 1 ? "" : "s"}, and ${target.simulated_domains} in all`}
+                    : `The simulator cited ${Math.round((target.live_also_simulated ?? 0) * target.live_domains)} of this engine's ${target.live_domains} cited domain${target.live_domains === 1 ? "" : "s"}, and ${target.simulated_domains} in all`}
               </dd>
             </div>
           </dl>
@@ -185,17 +193,20 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
             </div>
             <div>
               <h3 className="mb-2 text-sm font-medium">Answers</h3>
-              <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                {target.run_list.map((run, index) => (
-                  <li key={run.id}>
-                    <Link className="link" to={`/projects/${projectId}/conversations/${run.conversation_id}`}>
-                      Answer {target.run_list.length - index}
-                    </Link>
-                    <span className="muted">
-                      {run.status !== "completed" ? ` ${run.status}${run.error_category ? ` (${run.error_category})` : ""}` : run.cited ? " cited you" : run.mentioned ? (run.not_found ? " could not find you" : " named you") : ""}
-                    </span>
-                  </li>
-                ))}
+              <ul className="answer-list">
+                {target.run_list.map((run, index) => {
+                  const note = run.status !== "completed"
+                    ? `${run.status}${run.error_category ? ` (${run.error_category})` : ""}`
+                    : run.cited ? "cited you" : run.mentioned ? (run.not_found ? "could not find you" : "named you") : "";
+                  return (
+                    <li key={run.id}>
+                      <Link className="link" to={`/projects/${projectId}/conversations/${run.conversation_id}`}>
+                        Answer {target.run_list.length - index}
+                      </Link>
+                      {note ? <span className="muted"> {note}</span> : null}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </div>
@@ -203,39 +214,54 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
           {target.trend.length > 1 ? (
             <div>
               <h3 className="mb-2 text-sm font-medium">By day</h3>
-              <div className="overflow-x-auto">
-                <table className="result-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Day</th>
-                      <th scope="col">Searched</th>
-                      <th scope="col">Named you</th>
-                      <th scope="col">Cited you</th>
-                      <th scope="col">Share of cited text</th>
-                      <th scope="col">Open ground</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {target.trend.map((day) => (
-                      <tr key={day.date}>
-                        <th scope="row" className="font-normal">{new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}</th>
-                        <td>{rate(day.searched_rate, day.runs)}</td>
-                        <td>{rate(day.mention_rate, day.runs)}</td>
-                        <td>{rate(day.citation_rate, day.runs)}</td>
-                        <td>{percent(day.visibility_share, 1)}</td>
-                        <td>{rate(day.openness, day.runs)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <RateChart
+                label={`${target.label}, rates per day`}
+                badge={<span className="badge-live">Live</span>}
+                series={[
+                  { key: "mention_rate", label: "Named you" },
+                  { key: "citation_rate", label: "Cited you" },
+                  ...(hasCompetitors ? [{ key: "openness", label: "Open ground" }] : []),
+                ]}
+                days={target.trend.map((day) => ({
+                  date: day.date, runs: day.runs,
+                  values: { mention_rate: day.mention_rate, citation_rate: day.citation_rate, openness: day.openness },
+                }))}
+                table={(
+                  <div>
+                    <table className="result-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Day</th>
+                          <th scope="col">Searched</th>
+                          <th scope="col">Named you</th>
+                          <th scope="col">Cited you</th>
+                          <th scope="col">Share of cited text</th>
+                          <th scope="col">Open ground</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {target.trend.map((day) => (
+                          <tr key={day.date}>
+                            <th scope="row" className="font-normal">{dayText(day.date)}</th>
+                            <td>{rate(day.searched_rate, day.runs)}</td>
+                            <td>{rate(day.mention_rate, day.runs)}</td>
+                            <td>{rate(day.citation_rate, day.runs)}</td>
+                            <td>{percent(day.visibility_share, 1)}</td>
+                            <td>{rate(day.openness, day.runs)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              />
             </div>
           ) : null}
 
           <div>
             <h3 className="mb-2 text-sm font-medium">Sources</h3>
             {target.sources.length ? (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" role="region" aria-label="Sources table" tabIndex={0}>
                 <table className="result-table">
                   <thead>
                     <tr>
@@ -249,15 +275,15 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
                     {target.sources.slice(0, 15).map((source) => (
                       <tr key={source.url}>
                         <th scope="row" className="max-w-[44ch] font-normal">
-                          <a className="link break-all" href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a>
+                          <a className="link inline-block min-w-[9rem] [overflow-wrap:anywhere]" href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a>
                         </th>
                         <td>
                           <span className={`class-pill class-pill-${source.domain_class ?? "third_party"}`}>
                             {CLASS_LABEL[source.domain_class ?? "third_party"]}
                           </span>
                         </td>
-                        <td>{source.cited_runs} of {runs}</td>
-                        <td>{source.retrieved_runs} of {runs}</td>
+                        <td><CountBar count={source.cited_runs} total={runs} /></td>
+                        <td><CountBar count={source.retrieved_runs} total={runs} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -291,7 +317,7 @@ function KeepQuery({ projectId, query }: { projectId: string; query: string }) {
   if (state === "exists") return <span className="muted shrink-0 text-xs" role="status">Already a question</span>;
   return (
     <button type="button" className="btn-quiet shrink-0" disabled={keep.isPending} aria-label={`Add as a question: ${query}`} onClick={() => keep.mutate()}>
-      {state === "failed" ? "Try again" : "Add as question"}
+      {state === "failed" ? "Try again" : "Add as a question"}
     </button>
   );
 }

@@ -1,3 +1,4 @@
+import { momentText } from "@/lib/dates";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/api/client";
@@ -83,7 +84,7 @@ export function ObservationPanel({ observation }: { observation: RunObservation 
         <details onToggle={(event) => setShowRaw((event.target as HTMLDetailsElement).open)}>
           <summary className="cursor-pointer font-medium">Raw response from the engine</summary>
           <p className="muted my-1 text-xs">
-            Stored exactly as it arrived{observation.received_at ? ` on ${new Date(observation.received_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : ""}.
+            Stored exactly as it arrived{observation.received_at ? ` on ${momentText(observation.received_at)}` : ""}.
             Everything above is derived from it (parser version {observation.extractor_version ?? "unknown"}).
           </p>
           {raw.isPending && showRaw ? <p className="muted">Loading…</p> : null}

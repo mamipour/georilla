@@ -4,7 +4,8 @@ import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { DIRECTNESS_HINT, DIRECTNESS_LABEL, ORIGIN_HINT, ORIGIN_LABEL, type DiscoverOverview } from "@/features/discover/types";
 import type { Question } from "@/features/experiments/types";
-import { rate, type EngineTarget, type QuestionStats } from "@/features/observe/types";
+import { Rate } from "@/components/widgets";
+import type { EngineTarget, QuestionStats } from "@/features/observe/types";
 
 type SortKey = "open" | "named" | "cited" | "text";
 
@@ -177,7 +178,7 @@ export function QuestionsPage() {
         {questions.isPending ? <p className="muted text-sm">Loading…</p> : null}
         {questions.isSuccess && rows.length === 0 ? <p className="muted text-sm">No questions yet.</p> : null}
         {rows.length ? (
-          <section className="panel overflow-x-auto p-4" aria-label="Questions">
+          <section className="panel overflow-x-auto p-4" aria-label="Questions" tabIndex={0}>
             <table className="result-table">
               <thead>
                 <tr>
@@ -236,9 +237,9 @@ export function QuestionsPage() {
                       </th>
                       {measured ? (
                         <>
-                          <td>{rate(observed.mention_rate, observed.runs)}</td>
-                          <td>{rate(observed.citation_rate, observed.runs)}</td>
-                          <td>{observed.openness === null ? <span className="muted" title="Add a competitor in Settings to measure this">–</span> : rate(observed.openness, observed.runs)}</td>
+                          <td><Rate value={observed.mention_rate} runs={observed.runs} /></td>
+                          <td><Rate value={observed.citation_rate} runs={observed.runs} /></td>
+                          <td>{observed.openness === null ? <span className="muted" title="Add a competitor in Settings to measure this">–</span> : <Rate value={observed.openness} runs={observed.runs} />}</td>
                         </>
                       ) : (
                         <td colSpan={3} className="muted">{waitingText(observed)}</td>
@@ -248,7 +249,7 @@ export function QuestionsPage() {
                         return (
                           <td key={target.key}>
                             {cell && cell.runs > 0
-                              ? rate(cell.citation_rate, cell.runs)
+                              ? <Rate value={cell.citation_rate} runs={cell.runs} />
                               : cell?.active
                                 ? <span className="muted">{cell.active} in progress</span>
                                 : <span className="muted">–</span>}

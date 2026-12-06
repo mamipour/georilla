@@ -7,6 +7,8 @@ const KIND_CLASS: Record<TraceStep["kind"], string> = {
   find: "step-find",
 };
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 export function Trace({
   steps,
   overrides,
@@ -21,10 +23,10 @@ export function Trace({
   const counts = traceCounts(steps);
   const unmatched = steps.filter((step) => overrideChip(step, overrides) === "no rule matched").length;
   const summary = [
-    `${counts.searches} searches`,
-    `${counts.opens} opens`,
-    counts.finds ? `${counts.finds} finds` : "",
-    counts.reads ? `${counts.reads} reads` : "",
+    count(counts.searches, "search", "searches"),
+    count(counts.opens, "page opened", "pages opened"),
+    counts.finds ? count(counts.finds, "find", "finds") : "",
+    counts.reads ? count(counts.reads, "read", "reads") : "",
     counts.modified ? `${counts.modified} modified` : "",
     unmatched ? `${unmatched} unmatched` : "",
   ].filter(Boolean).join(" · ");

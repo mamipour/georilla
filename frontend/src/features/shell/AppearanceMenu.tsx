@@ -1,5 +1,6 @@
 import { Check, SunMoon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/Menu";
 import { applyAppearance, readAppearance, type Appearance } from "@/features/shell/appearance";
 
 const OPTIONS: { id: Appearance; label: string }[] = [
@@ -10,30 +11,11 @@ const OPTIONS: { id: Appearance; label: string }[] = [
 
 export function AppearanceMenu({ variant = "rail" }: { variant?: "rail" | "list" }) {
   const [choice, setChoice] = useState<Appearance>(() => readAppearance());
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
   const current = OPTIONS.find((option) => option.id === choice)?.label ?? "System";
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointer(event: MouseEvent) {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   function choose(next: Appearance) {
     applyAppearance(next);
     setChoice(next);
-    setOpen(false);
   }
 
   if (variant === "list") {
@@ -51,22 +33,21 @@ export function AppearanceMenu({ variant = "rail" }: { variant?: "rail" | "list"
   }
 
   return (
-    <div ref={root} className="relative">
-      <button type="button" className="rail-link" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <SunMoon aria-hidden size={16} />
-        <span className="rail-label min-w-0 flex-1 truncate text-left">Appearance</span>
-        <span className="rail-label text-xs text-[var(--rail-muted)]">{current}</span>
-      </button>
-      {open ? (
-        <div role="menu" aria-label="Appearance" className="appearance-menu">
+    <Menu>
+      <MenuTrigger asChild>
+        <button type="button" className="rail-link">
+          <SunMoon aria-hidden size={16} />
+          <span className="rail-label min-w-0 flex-1 truncate text-left">Appearance</span>
+          <span className="rail-label text-xs text-[var(--rail-muted)]">{current}</span>
+        </button>
+      </MenuTrigger>
+      <MenuContent side="right" align="end" aria-label="Appearance" className="min-w-[160px]">
+        <MenuRadioGroup value={choice} onValueChange={(next) => choose(next as Appearance)}>
           {OPTIONS.map((option) => (
-            <button key={option.id} type="button" role="menuitemradio" aria-checked={choice === option.id} onClick={() => choose(option.id)}>
-              {option.label}
-              {choice === option.id ? <Check aria-hidden size={14} /> : null}
-            </button>
+            <MenuRadioItem key={option.id} value={option.id}>{option.label}</MenuRadioItem>
           ))}
-        </div>
-      ) : null}
-    </div>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 }
