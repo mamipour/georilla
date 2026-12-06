@@ -228,6 +228,13 @@ button[class*="3457d5"]:hover:not(:disabled) {
   background: var(--primary-press);
 }
 
+/* In dark mode the primary colour is a light blue: white text on it is too faint to read. */
+html[data-theme="dark"] .btn-primary:not(:disabled),
+html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
+  color: #0d1320;
+  box-shadow: none;
+}
+
 .btn:disabled {
   opacity: 0.45;
 }
@@ -539,9 +546,13 @@ button[class*="3457d5"]:hover:not(:disabled) {
   left: 0;
   z-index: 40;
   display: grid;
-  width: max(100%, 12rem);
+  /* As wide as its longest option, within reason; a longer option wraps instead of being cut off. */
+  width: max-content;
+  min-width: max(100%, 12rem);
+  max-width: min(30rem, calc(100vw - 1rem));
   max-height: 16rem;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   gap: 2px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -559,9 +570,10 @@ button[class*="3457d5"]:hover:not(:disabled) {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  padding: 0 10px;
+  padding: 7px 10px;
   color: inherit;
   font-size: 14px;
+  line-height: 1.35;
   text-align: left;
   width: 100%;
 }

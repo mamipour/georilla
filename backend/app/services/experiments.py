@@ -80,9 +80,12 @@ def create_question(
     """Add an accepted Question. Text that is already a candidate or was rejected is
     accepted in place, so the same Question never exists twice with different statuses."""
     from backend.app.discover import directness as rule
+    from backend.app.discover.mining import searched_for
 
     project = owned_project(db, project_id, user)
-    text = _clean_text(text)
+    # A search kept from an answer is kept the way mining proposes it: without the engine's
+    # "site:" operators and quotes, so it is the same Question as the candidate mined from it.
+    text = _clean_text(searched_for(text) if origin == "mined" else text)
     same = list(db.scalars(select(Question).where(
         Question.project_id == project_id, Question.archived_at.is_(None), func.lower(Question.text) == text.lower(),
     ).order_by(Question.created_at, Question.id)))

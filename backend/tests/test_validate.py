@@ -443,7 +443,9 @@ def test_the_schedule_asks_the_questions_being_validated_first(client, db, monke
     assert observe_service.run_due_schedules() == 2
     queued = db.scalars(select(Run.question_id).where(Run.mode == "native", Run.status == "queued")).all()
     assert {str(q) for q in queued} == {watched}
-    assert outcomes(ws)["schedule"]["runs_per_day"] == 2        # one tracked Question, one engine, two runs
+    schedule = outcomes(ws)["schedule"]
+    assert schedule["runs_per_day"] == 2        # one tracked Question, one engine, two runs
+    assert schedule["project_runs_per_day"] == 8        # what switching the schedule on asks for: all four Questions
 
 
 # ── Share links ───────────────────────────────────────────────────────────────

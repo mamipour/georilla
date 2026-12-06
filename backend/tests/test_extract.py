@@ -87,9 +87,42 @@ def test_anthropic_documented_shape_with_a_failed_search_and_a_resumed_turn():
     assert found.status == "completed" and found.search_calls == 2 and found.failed_searches == 1
     assert found.queries == ["claude shannon birth date", "shannon petoskey"]
     assert len(found.sources) == 1 and found.sources[0].cited and found.sources[0].retrieved_by == "claude shannon birth date"
-    assert found.text.endswith("in Petoskey, Michigan[1].")
+    # What Claude wrote before its searches is a working note, not part of the answer.
+    assert found.text == "Based on the search results, Claude Shannon was born on April 30, 1916, in Petoskey, Michigan[1]."
     assert found.usage == {"prompt_tokens": 6139, "completion_tokens": 941}
     assert extract_anthropic({"messages": [{"stop_reason": "refusal", "content": []}]}).status == "refused"
+
+
+def test_anthropic_notes_between_searches_are_not_the_answer_and_their_citations_do_not_count():
+    def search(call: str, query: str, url: str) -> list[dict]:
+        return [
+            {"type": "server_tool_use", "id": call, "name": "web_search", "input": {"query": query}},
+            {"type": "web_search_tool_result", "tool_use_id": call, "content": [
+                {"type": "web_search_result", "url": url, "title": "A page"}]},
+        ]
+
+    cite = [{"type": "web_search_result_location", "url": "https://first.example/a", "title": "A page"}]
+    raw = {"messages": [{"model": "claude-opus-5-5", "stop_reason": "end_turn", "usage": {}, "content": [
+        *search("s1", "acme stories", "https://first.example/a"),
+        {"type": "text", "text": "Nothing on Acme directly. ", "citations": cite},
+        {"type": "text", "text": "Try another search."},
+        *search("s2", "acme app", "https://second.example/b"),
+        {"type": "text", "text": "I couldn't find any product called Acme."},
+    ]}]}
+    found = extract_anthropic(raw)
+    assert found.text == "I couldn't find any product called Acme."
+    assert [(s.url, s.retrieved, s.cited) for s in found.sources] == [
+        ("https://first.example/a", True, False), ("https://second.example/b", True, False),
+    ]
+    assert found.queries == ["acme stories", "acme app"]
+
+    # A turn cut off after its last search has no answer after it: what was written is kept, so the run is not empty.
+    cut = {"messages": [{"model": "claude-opus-5-5", "stop_reason": "max_tokens", "usage": {}, "content": [
+        {"type": "text", "text": "Acme is a story app. ", "citations": cite},
+        *search("s1", "acme stories", "https://first.example/a"),
+    ]}]}
+    kept = extract_anthropic(cut)
+    assert kept.text == "Acme is a story app. [1]" and kept.status == "incomplete" and kept.sources[0].cited
 
 
 def test_perplexity_documented_shape_with_a_passage_citation_and_reported_cost():

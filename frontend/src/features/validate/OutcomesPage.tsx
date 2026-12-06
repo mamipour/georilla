@@ -4,18 +4,19 @@ import { Link, useParams } from "react-router";
 import { api } from "@/api/client";
 import { HitRates, OutcomesTable } from "@/features/validate/OutcomesTable";
 import { ShareButton } from "@/features/validate/ShareLinks";
-import type { OutcomesOverview, Schedule } from "@/features/validate/types";
+import { liveRuns, scheduleCost, type OutcomesOverview, type Schedule } from "@/features/validate/types";
 
 /** Grades are read from the daily answers, so say what tracking costs and whether it is running. */
 export function ScheduleNotice({ schedule, projectId, questions }: { schedule: Schedule; projectId: string; questions?: number }) {
-  const runs = `${schedule.runs_per_day} live run${schedule.runs_per_day === 1 ? "" : "s"} a day`;
+  const runs = liveRuns(schedule.runs_per_day);
+  const whole = scheduleCost(schedule);
   const settings = <Link className="link" to={`/projects/${projectId}/settings`}>Settings</Link>;
   if (!schedule.enabled) {
     return (
       <p className="notice text-sm">
         The daily schedule is off, so no new live answers are being collected and the checkpoints ahead will come out
         unobservable. Asking {questions ? `these ${questions} questions` : "the questions of these experiments"} every
-        day takes {runs} on the engines' paid APIs. You can turn it on in {settings}.
+        day takes {runs} on the engines' paid APIs.{whole} You can turn it on in {settings}.
       </p>
     );
   }
@@ -27,7 +28,7 @@ export function ScheduleNotice({ schedule, projectId, questions }: { schedule: S
       </p>
     );
   }
-  return <p className="muted text-sm">The daily schedule is on: asking these questions takes {runs}.</p>;
+  return <p className="muted text-sm">The daily schedule is on: asking these questions takes {runs}.{whole}</p>;
 }
 
 export function OutcomesPage() {

@@ -68,6 +68,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
   const available = targets.data?.targets ?? [];
   const usable = available.filter((target) => target.configured);
   const forcible = usable.filter((target) => target.can_force_search);
+  const unpriced = [...new Set(usable.filter((target) => target.priced === false).map((target) => target.model))];
   const active = chosen.size ? usable.filter((target) => chosen.has(target.key)).length : usable.length;
 
   function toggle(key: string) {
@@ -102,6 +103,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
                 <span className="block">{target.label}</span>
                 <span className="muted block text-xs">
                   {target.configured ? `Ready · ${target.model}` : "No API key on the server"}
+                  {target.configured && target.priced === false ? " · no price set, so its runs record no cost" : ""}
                   {target.verified_live ? "" : " · response format from documentation, not yet checked against a live answer"}
                 </span>
               </span>
@@ -109,6 +111,13 @@ export function EngineSettings({ projectId }: { projectId: string }) {
           </li>
         ))}
       </ul>
+      {unpriced.length ? (
+        <p className="muted text-xs">
+          Cost is worked out from a price per model. None is set for {unpriced.join(" or ")}, so those runs show
+          their tokens and no cost. Prices are set on the server, in MODEL_PRICES (see .env.example), and apply to
+          runs made after that.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-[13px] font-medium" htmlFor="observe-k">
           Runs per question, per engine
@@ -192,28 +201,77 @@ export function CompetitorSettings({ projectId }: { projectId: string }) {
     onSuccess: done,
     onError: fail("Could not remove the competitor"),
   });
+  const [editing, setEditing] = useState<{ id: string; name: string; aliases: string; domains: string } | null>(null);
+  const update = useMutation({
+    mutationFn: (row: { id: string; name: string; aliases: string; domains: string }) =>
+      api(`/api/v1/competitors/${row.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: row.name, aliases: list(row.aliases), domains: list(row.domains) }),
+      }),
+    onSuccess: () => {
+      setEditing(null);
+      done();
+    },
+    onError: fail("Could not save the competitor"),
+  });
   const rows = competitors.data?.competitors ?? [];
 
   return (
     <section className="panel grid gap-4 p-5" aria-label="Competitors">
       <h2 className="text-sm font-medium">Competitors</h2>
       <p className="muted text-sm">
-        An answer that names or cites one of these is not open ground. A change here applies to observations
-        made from now on.
+        An answer that names or cites one of these is not open ground. A change here is applied to the answers
+        already stored as well: they are measured again against the new list, with no engine call.
       </p>
       {rows.length ? (
         <ul className="grid gap-2" aria-label="Competitor list">
-          {rows.map((row) => (
-            <li key={row.id} className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">{row.name}</span>
-                <span className="muted block text-xs">
-                  {[row.aliases.length ? `Also: ${row.aliases.join(", ")}` : "", row.domains.join(", ")].filter(Boolean).join(" · ") || "No other names or domains"}
+          {rows.map((row) =>
+            editing?.id === row.id ? (
+              <li key={row.id} className="rounded-lg border p-3 text-sm">
+                <form
+                  className="grid gap-3 sm:grid-cols-3"
+                  aria-label={`Edit ${row.name}`}
+                  onSubmit={(event: FormEvent) => {
+                    event.preventDefault();
+                    update.mutate(editing);
+                  }}
+                >
+                  <label className="text-[13px] font-medium" htmlFor={`competitor-name-${row.id}`}>
+                    Name
+                    <input id={`competitor-name-${row.id}`} className={INPUT} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+                  </label>
+                  <label className="text-[13px] font-medium" htmlFor={`competitor-aliases-${row.id}`}>
+                    Other names, comma separated
+                    <input id={`competitor-aliases-${row.id}`} className={INPUT} value={editing.aliases} onChange={(e) => setEditing({ ...editing, aliases: e.target.value })} />
+                  </label>
+                  <label className="text-[13px] font-medium" htmlFor={`competitor-domains-${row.id}`}>
+                    Domains, comma separated
+                    <input id={`competitor-domains-${row.id}`} className={INPUT} value={editing.domains} onChange={(e) => setEditing({ ...editing, domains: e.target.value })} placeholder="rival.com" />
+                  </label>
+                  <div className="flex gap-2 sm:col-span-3">
+                    <button type="submit" className="btn" disabled={!editing.name.trim() || update.isPending}>Save</button>
+                    <button type="button" className="btn-quiet" onClick={() => setEditing(null)}>Cancel</button>
+                  </div>
+                </form>
+              </li>
+            ) : (
+              <li key={row.id} className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{row.name}</span>
+                  <span className="muted block text-xs">
+                    {[row.aliases.length ? `Also: ${row.aliases.join(", ")}` : "", row.domains.join(", ")].filter(Boolean).join(" · ") || "No other names or domains"}
+                  </span>
                 </span>
-              </span>
-              <button type="button" className="btn-quiet" aria-label={`Remove ${row.name}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>Remove</button>
-            </li>
-          ))}
+                <button
+                  type="button" className="btn-quiet" aria-label={`Edit ${row.name}`}
+                  onClick={() => setEditing({ id: row.id, name: row.name, aliases: row.aliases.join(", "), domains: row.domains.join(", ") })}
+                >
+                  Edit
+                </button>
+                <button type="button" className="btn-quiet" aria-label={`Remove ${row.name}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>Remove</button>
+              </li>
+            ),
+          )}
         </ul>
       ) : competitors.isSuccess ? (
         <p className="muted text-sm">No competitors yet, so every answer counts as open ground.</p>

@@ -162,6 +162,49 @@ def test_a_search_that_rewords_the_question_asked_is_not_a_new_question(client, 
     assert [(c["text"], c["parent"]["id"]) for c in candidates(ws)] == [(reworded, other)]
 
 
+def test_search_operators_and_quotes_are_not_part_of_what_was_searched_for():
+    assert mining.searched_for('site:example.org  "crm for startups"  pricing') == "crm for startups pricing"
+    assert mining.searched_for("crm -site:reddit.com filetype:pdf \u201cstartups\u201d") == "crm startups"
+    assert mining.searched_for("website: how to build one") == "website: how to build one"      # a word, not an operator
+    assert mining.searched_for(' site:example.org ') == ""
+
+
+def test_a_search_with_an_operator_is_the_same_candidate_as_the_search_without_it(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    monkeypatch.setattr(fixture, "follow_up", lambda question: f'site:reviews.example.org "{FOLLOW_UP}"')
+    ws = Workspace(client)
+    asked = question(ws)
+    ws.post(f"/questions/{asked}/observe", {"k": 1})
+    drain()
+    assert [c["text"] for c in candidates(ws)] == [FOLLOW_UP]
+    # What the engine typed is kept as it was; only the candidate is proposed without the operator.
+    assert db.scalar(select(RunQuery.query).where(RunQuery.query.like("site:%")).limit(1)).startswith("site:reviews.example.org")
+
+    monkeypatch.setattr(fixture, "follow_up", lambda question: FOLLOW_UP)
+    ws.post(f"/questions/{asked}/observe", {"k": 1})
+    drain()
+    assert [(c["text"], c["searched_in_runs"]) for c in candidates(ws)] == [(FOLLOW_UP, 2)]
+
+    # A search that is nothing but an operator proposes nothing.
+    monkeypatch.setattr(fixture, "follow_up", lambda question: "site:example.org")
+    ws.post(f"/questions/{asked}/observe", {"k": 1})
+    drain()
+    assert [c["text"] for c in candidates(ws)] == [FOLLOW_UP] and overview(ws)["unmined_searches"] == 0
+
+
+def test_questions_written_for_the_project_are_listed_before_engine_searches(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    ws = Workspace(client)
+    ws.post(f"/questions/{question(ws)}/observe", {"k": 1})
+    drain()
+    db.add(Question(project_id=ws.project_id, text="Which crm suits a two-person shop?", origin="seeded", status="candidate"))
+    db.commit()
+    assert [(c["origin"], c["searched_in_runs"]) for c in candidates(ws)] == [("seeded", 0), ("mined", 1)]
+    home = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
+    waiting = next(w for w in home["waiting"] if w["kind"] == "review_candidates")
+    assert (waiting["count"], waiting["searches"]) == (1, 1) and home["questions"]["candidates"] == 2
+
+
 def test_two_workers_mining_one_project_do_not_propose_the_same_candidate(client, db, monkeypatch):
     import threading
 
@@ -207,6 +250,26 @@ def test_keeping_a_search_that_is_already_a_candidate_accepts_it(client, monkeyp
     assert candidates(ws) == []
     again = ws.post(f"/projects/{ws.project_id}/questions", {"text": FOLLOW_UP, "origin": "mined"})
     assert again.status_code == 409 and again.json()["detail"] == "question_exists"
+
+
+def test_keeping_a_search_with_an_operator_keeps_the_candidate_mined_from_it(client, monkeypatch):
+    monkeypatch.setattr(settings, "fixture_mode", True)
+    typed = f'site:reviews.example.org "{FOLLOW_UP}"'
+    monkeypatch.setattr(fixture, "follow_up", lambda question: typed)
+    ws = Workspace(client)
+    ws.post(f"/questions/{question(ws)}/observe", {"k": 1})
+    drain()
+    mined = candidates(ws)[0]
+
+    # The question page offers the search as the engine typed it; it is the candidate already waiting.
+    kept = ws.post(f"/projects/{ws.project_id}/questions", {"text": typed, "origin": "mined"})
+    assert kept.status_code == 201 and kept.json()["id"] == mined["id"] and kept.json()["text"] == FOLLOW_UP
+    assert candidates(ws) == []
+    nothing = ws.post(f"/projects/{ws.project_id}/questions", {"text": "site:example.org", "origin": "mined"})
+    assert nothing.status_code == 422 and nothing.json()["detail"] == "question_text_required"
+    # A question a person types is kept as typed.
+    typed_by_hand = ws.post(f"/projects/{ws.project_id}/questions", {"text": 'What does "CRM" mean?'})
+    assert typed_by_hand.json()["text"] == 'What does "CRM" mean?'
 
 
 # ── Offerings ─────────────────────────────────────────────────────────────────

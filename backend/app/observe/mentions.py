@@ -90,6 +90,62 @@ def ambiguous_name(brand: Named, text: str, domain_cited: bool) -> str | None:
     return matched[0]
 
 
+# ── Named, but not found ──────────────────────────────────────────────────────
+#
+# "I couldn't find any product called Acme" writes the brand's name, and so counts
+# as a mention, but it says the engine knows nothing about the brand. That is told
+# apart from "I couldn't find independent reviews of Acme", where the engine found
+# the brand and missed something about it: the thing not found must be the brand
+# itself, with only filler words between the two.
+
+_NOT_FINDING = re.compile(
+    r"(?:\b(?:(?:could|can|did|do|was|were|am|have|has)(?:\s+not|\s?n['’]t)|cannot|unable\s+to|not\s+able\s+to|fail(?:ed)?\s+to)\s+"
+    r"(?:(?:been\s+)?able\s+to\s+)?(?:find|locate|identify|verify|confirm|see|have|turn\s+up|come\s+across)"
+    r"|\b(?:no|nothing|not\s+any|without\s+any)"
+    r"|\b(?:not|n['’]t)\s+(?:familiar|aware)(?:\s+(?:with|of))?"
+    r"|\bnever\s+heard(?:\s+of)?)\s*$",
+    re.IGNORECASE,
+)
+_FILLER = frozenset("""
+a an any anything all at much more reliable specific credible verifiable verified solid clear real existing known exact exactly
+information info details detail record records result results trace mention mentions evidence reference references data listing
+about on for of regarding called named titled such by the name that this is matching online specifically directly
+product company app service brand tool website site platform business startup software
+""".split())
+_NOT_EXISTING = re.compile(
+    r"^[\"”’')\],]*\s*(?:(?:does|do|did)(?:\s+not|\s?n['’]t)|may\s+not|might\s+not)\s+(?:appear\s+to\s+|seem\s+to\s+)?(?:exist|be\s+a\s+real)",
+    re.IGNORECASE,
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+_WORD = re.compile(r"[A-Za-z'’]+")
+MAX_FILLER_WORDS = 10
+
+
+def said_not_found(text: str, names: list[str]) -> bool:
+    """Whether the answer says it could not find the brand itself: its name is the thing not found."""
+    for sentence in _SENTENCE_END.split(text):
+        for name in names:
+            name = name.strip()
+            if not name:
+                continue
+            for match in re.finditer(rf"(?<![\w]){re.escape(name)}(?![\w])", sentence, re.IGNORECASE):
+                after = sentence[match.end():]
+                if re.match(r"['’]s\b", after):
+                    continue                # "couldn't find Acme's pricing": something about the brand, not the brand
+                if _NOT_EXISTING.match(after):
+                    return True
+                words = [(m.group(0).lower(), m.start()) for m in _WORD.finditer(sentence[:match.start()])]
+                # Walk back over filler words to the phrase that says nothing was found.
+                cut = match.start()
+                for word, start in reversed(words[-MAX_FILLER_WORDS:]):
+                    if word not in _FILLER:
+                        break
+                    cut = start
+                if _NOT_FINDING.search(sentence[:cut]):
+                    return True
+    return False
+
+
 def prior_checks(metrics: dict | None) -> dict[str, bool | None]:
     """Earlier verdicts of a run, so re-measuring it never asks the model again."""
     out: dict[str, bool | None] = {}

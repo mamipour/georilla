@@ -46,8 +46,22 @@ def _short(text: str, limit: int = SNIPPET) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+_SLUG_WORDS = 8
+# Words an address should not end on when it is cut short.
+_DANGLING = frozenset("a an and as at by for from in into of on or the to with without".split())
+
+
 def _slug(text: str) -> str:
-    return "-".join(re.findall(r"[a-z0-9]+", text.lower())[:8]) or "answer"
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    kept = words[:_SLUG_WORDS]
+    while len(kept) > 1 and len(words) > len(kept) and kept[-1] in _DANGLING:
+        kept.pop()
+    return "-".join(kept) or "answer"
+
+
+def _page_title(need: Need) -> str:
+    """The page answers every Question of the need, so it is titled by the need, not by one of the Questions."""
+    return " ".join(need.text.split()).rstrip(".") or "Answer"
 
 
 def _page(detail: dict, gap: str) -> dict | None:
@@ -74,7 +88,7 @@ def draft(db: Session, world_id: uuid.UUID, project: Project, need: Need, offeri
     if gap == NO_PAGE:
         host = host_of(project.website_url) or "example.com"
         url = f"https://{host}/answers/{_slug(need.text)}"
-        title = questions[0] if questions else need.text
+        title = _page_title(need)
         content = "\n".join([
             f"# {title}", "", "[Outline. Write the answer here before reading much into a result.]", "",
             *(f"## {text}" for text in questions), "", f"{offering.name}: {offering.summary}".strip(),

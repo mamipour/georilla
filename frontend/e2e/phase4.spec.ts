@@ -35,7 +35,7 @@ test("a need an engine answered without the project becomes a pathway and opens 
   expect(await seriousViolations(page)).toEqual([]);
 
   // Say which need the observed question expresses. The search mined from it takes the same need.
-  await loose.getByRole("button", { name: `Need for: ${OBSERVED}`, exact: true }).click();
+  await loose.getByRole("combobox", { name: `Need for: ${OBSERVED}`, exact: true }).click();
   await page.getByRole("option", { name: NEED }).click();
   await expect(loose.getByRole("heading", { name: "Questions with no need (4)" })).toBeVisible();
   const row = list.getByRole("row", { name: new RegExp(NEED) });
@@ -110,6 +110,6 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await page.getByRole("option", { name: "Care plan" }).click();
   await form.getByRole("button", { name: "Add need" }).click();
   await expect(form).toHaveCount(0);
-  await loose.getByRole("button", { name: "Need for: best crm for small teams", exact: true }).click();
+  await loose.getByRole("combobox", { name: "Need for: best crm for small teams", exact: true }).click();
   await expect(page.getByRole("option", { name: "Choosing a first CRM" })).toBeVisible();
 });

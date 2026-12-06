@@ -448,6 +448,9 @@ def _schedule(db: Session, project: Project, question_count: int) -> dict:
         "search_forced": bool(project.observe_force_search),
         # What tracking these Questions asks for each day while the schedule is on.
         "runs_per_day": question_count * len(keys) * project.observe_k,
+        # What the schedule queues each day once it is on: it asks every accepted Question,
+        # these first, so this is what switching it on spends.
+        "project_runs_per_day": len(observe.accepted_questions(db, project.id)) * len(keys) * project.observe_k,
     }
 
 

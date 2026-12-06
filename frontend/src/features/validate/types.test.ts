@@ -7,6 +7,7 @@ import {
   hitRateNote,
   hitRateText,
   predictionText,
+  scheduleCost,
   shareUrl,
   tokenFromHash,
   type Prediction,
@@ -59,5 +60,12 @@ describe("outcome wording", () => {
     expect(url).toBe("https://app.example/shared#abc-DEF_123");
     expect(tokenFromHash(new URL(url).hash)).toBe("abc-DEF_123");
     expect(tokenFromHash("")).toBe("");
+  });
+
+  it("says what switching the schedule on spends when the project tracks more questions than these", () => {
+    expect(scheduleCost({ runs_per_day: 30, project_runs_per_day: 30, daily_run_cap: 200 })).toBe("");
+    expect(scheduleCost({ runs_per_day: 30, project_runs_per_day: 78, daily_run_cap: 200 }))
+      .toBe(" The schedule asks every tracked question of the project, which comes to 78 live runs a day; these questions are asked first.");
+    expect(scheduleCost({ runs_per_day: 30, project_runs_per_day: 78, daily_run_cap: 50 })).toContain("78 live runs a day, cut to the daily limit of 50;");
   });
 });

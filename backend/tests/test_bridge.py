@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from backend.app.adapters import engine as engine_adapter
 from backend.app.adapters.engine import EngineError, Turn
-from backend.app.bridge import graph, rewrite
+from backend.app.bridge import drafts, graph, rewrite
 from backend.app.config import settings
 from backend.app.main import app
 from backend.app.models import (
@@ -272,6 +272,11 @@ def test_a_pathway_opens_in_simulate_as_a_world_with_its_rule_drafted(client, db
     assert [r["type"] for r in fresh["rules"]] == ["mock_page", "injection"]
     assert fresh["rules"][0]["url"] == "https://acme.com/answers/keep-a-workshop-quiet" == fresh["rules"][1]["url"]
     assert fresh["rules"][0]["outline"] is True
+    # The page answers the need, so it and its listing carry the need as their title, not one of the Questions.
+    assert fresh["rules"][0]["title"] == fresh["rules"][1]["title"] == "Keep a workshop quiet"
+    assert drafts._slug("Make everyday parenting challenges easier without nagging or conflict.") == (
+        "make-everyday-parenting-challenges-easier-without-nagging"     # eight words would end on "or"
+    )
     page = client.get(f"/api/v1/worlds/{fresh['world_id']}/mock-pages").json()["mock_pages"][0]
     assert ASKED in page["content"] and "Outline" in page["content"]
 

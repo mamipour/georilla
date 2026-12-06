@@ -27,12 +27,12 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await expect(page.getByRole("heading", { name: "Acme", level: 1 })).toBeVisible();
 
   // The scripted Perplexity ran a second search in each of its five runs. Home says it is waiting.
-  await page.getByRole("link", { name: "Review 1 candidate question" }).click();
+  await page.getByRole("link", { name: "Look through 1 search that engines ran" }).click();
   await expect(page.getByRole("heading", { name: "Discover", level: 1 })).toBeVisible();
   const candidates = page.getByRole("region", { name: "Candidates" });
   const list = candidates.getByRole("list", { name: "Candidate questions" });
   const mined = list.getByRole("listitem").filter({ hasText: MINED });
-  await expect(mined.getByText("From an engine's search")).toBeVisible();
+  await expect(mined.getByText("Engine search", { exact: true })).toBeVisible();
   await expect(mined.getByRole("link", { name: "best crm for startups" })).toBeVisible();
   await expect(mined.getByText("in 5 runs by Perplexity")).toBeVisible();
   await expect(candidates.getByText("cannot be told apart yet")).toBeVisible();
@@ -87,7 +87,7 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await expect(list.getByRole("listitem")).toHaveCount(4);
 
   // Accept the search the engine ran, by button.
-  await candidates.getByRole("button", { name: "From engine searches 1" }).click();
+  await candidates.getByRole("button", { name: "Engine searches 1" }).click();
   await list.getByRole("button", { name: `Accept: ${MINED}` }).click();
   await expect(candidates.getByText("No candidates from this source.")).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
@@ -97,7 +97,7 @@ test("discover proposes candidates from engine searches, the site and needs, and
   const table = page.getByRole("region", { name: "Questions" });
   await expect(table.getByRole("row")).toHaveCount(8);          // a header, five typed, two accepted
   const minedRow = table.getByRole("row", { name: new RegExp(MINED) });
-  await expect(minedRow.getByText("From an engine's search")).toBeVisible();
+  await expect(minedRow.getByText("Engine search", { exact: true })).toBeVisible();
   await expect(minedRow.getByText("Not observed on a real engine yet")).toBeVisible();
   await expect(table.getByRole("row", { name: /How do I stop small repairs/ }).getByText("Need: Losing weekends to small repairs")).toBeVisible();
   await expect(page.getByRole("link", { name: "8 candidate questions to review" })).toBeVisible();

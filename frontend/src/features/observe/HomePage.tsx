@@ -118,7 +118,7 @@ export function HomePage() {
             <p className="muted mt-1 text-xs">
               The limit counts runs, not money.
               {observation.runs_without_cost_today
-                ? ` ${observation.runs_without_cost_today} run${observation.runs_without_cost_today === 1 ? " has" : "s have"} no recorded cost because the model has no price configured.`
+                ? ` ${observation.runs_without_cost_today} run${observation.runs_without_cost_today === 1 ? " has" : "s have"} no recorded cost because no price is set for the model. Settings shows which.`
                 : ""}
             </p>
           </div>
@@ -155,13 +155,25 @@ function WaitingItem({ item, base }: { item: Waiting; base: string }) {
           Or let <Link className="link" to={`${base}/discover`}>Discover</Link> propose some.
         </>
       );
-    case "review_candidates":
+    case "review_candidates": {
+      const searches = item.searches ?? 0;
+      const ran = `${searches} search${searches === 1 ? "" : "es"} that engines ran`;
+      if (!item.count) {
+        return (
+          <>
+            <Link className="link" to={`${base}/discover`}>Look through {ran}</Link>{" "}
+            while answering. They are search words, not questions; accept one only to track it as it is.
+          </>
+        );
+      }
       return (
         <>
           <Link className="link" to={`${base}/discover`}>Review {item.count} candidate question{item.count === 1 ? "" : "s"}</Link>{" "}
           that Discover proposed. None is tracked until you accept it.
+          {searches ? ` ${ran[0].toUpperCase()}${ran.slice(1)} ${searches === 1 ? "is" : "are"} listed there too, apart from the questions.` : ""}
         </>
       );
+    }
     case "no_engine_key":
       return <>No AI engine has an API key on the server, so nothing can be observed. Add a key to <code>.env</code> and restart.</>;
     case "observe_questions":

@@ -3,6 +3,8 @@ export type Rates = {
   active: number;
   not_completed: number;
   unconfirmed_mentions: number;
+  /** Answers that name the brand only to say the engine could not find it. */
+  not_found_mentions?: number;
   mention_rate: number | null;
   citation_rate: number | null;
   searched_rate: number | null;
@@ -20,6 +22,8 @@ export type EngineTarget = {
   label: string;
   model: string;
   configured: boolean;
+  /** Whether the server has a price for this engine's model; without one, runs record no cost. */
+  priced?: boolean;
   verified_live: boolean;
   can_force_search: false | "required" | "asked";
   exposes: Exposes;
@@ -40,6 +44,7 @@ export type ObservedRun = {
   created_at: string;
   error_category: string | null;
   mentioned: boolean | null;
+  not_found?: boolean;
   cited: boolean | null;
   searched: boolean | null;
   visibility_share: number | null;
@@ -117,7 +122,9 @@ export type ProjectSources = {
 
 export type Waiting =
   | { kind: "add_questions" | "no_engine_key" | "add_competitors" }
-  | { kind: "observe_questions" | "observe_again" | "review_candidates"; count: number }
+  | { kind: "observe_questions" | "observe_again"; count: number }
+  // count: questions written for the project; searches: search words engines ran, kept apart.
+  | { kind: "review_candidates"; count: number; searches?: number }
   | { kind: "observation_failures"; count: number; category: string }
   | { kind: "start_experiment" | "record_shipped_change"; experiment_id: string; name: string }
   | { kind: "schedule_off_while_tracking"; count: number }

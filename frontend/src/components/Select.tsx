@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 
 export type SelectOption = { value: string; label: string; group?: string };
@@ -37,6 +37,48 @@ export function Select({
     document.addEventListener("mousedown", onPointer);
     return () => document.removeEventListener("mousedown", onPointer);
   }, [open, selectedIndex]);
+
+  // Where the open menu goes: it stays inside the window, opening upward when the trigger sits near
+  // the bottom, and lining up with the trigger's right edge, or moving left, when it would pass the
+  // right edge.
+  const menu = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ up: boolean; end: boolean; shift: number; maxHeight: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !root.current || !menu.current) {
+      setPlace(null);
+      return;
+    }
+    const trigger = root.current.getBoundingClientRect();
+    const below = window.innerHeight - trigger.bottom - 12;
+    const above = trigger.top - 12;
+    const up = below < 160 && above > below;
+    const width = menu.current.getBoundingClientRect().width;
+    const edge = document.documentElement.clientWidth - 8;
+    const fits = trigger.left + width <= edge;
+    const end = !fits && trigger.right - width >= 8;
+    setPlace({
+      up,
+      end,
+      // Too wide to line up with either side of the trigger: moved left just far enough to fit.
+      shift: fits || end ? 0 : Math.max(8, edge - width) - trigger.left,
+      maxHeight: Math.min(256, Math.max(96, up ? above : below)),
+    });
+  }, [open, options.length]);
+
+  // Moving through the options with the keyboard keeps the active one in view.
+  useEffect(() => {
+    if (!open) return;
+    const option = document.getElementById(`${listId}-${active}`);
+    if (option && typeof option.scrollIntoView === "function") option.scrollIntoView({ block: "nearest" });
+  }, [open, active, listId]);
+
+  const menuStyle: CSSProperties | undefined = place
+    ? {
+        maxHeight: place.maxHeight,
+        ...(place.up ? { top: "auto", bottom: "calc(100% + 4px)" } : {}),
+        ...(place.end ? { left: "auto", right: 0 } : place.shift ? { left: place.shift } : {}),
+      }
+    : undefined;
 
   function choose(index: number) {
     const option = options[index];
@@ -83,6 +125,7 @@ export function Select({
       <button
         id={id}
         type="button"
+        role="combobox"
         className="select-trigger"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -95,7 +138,7 @@ export function Select({
         <ChevronDown aria-hidden size={16} />
       </button>
       {open ? (
-        <div id={listId} role="listbox" className="select-menu" aria-label={selected?.label ?? placeholder}>
+        <div ref={menu} id={listId} role="listbox" className="select-menu" style={menuStyle} aria-label={selected?.label ?? placeholder}>
           {options.map((option, index) => (
             <div key={option.value} role="presentation">
               {option.group && option.group !== options[index - 1]?.group ? (
@@ -113,8 +156,8 @@ export function Select({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(index)}
               >
-                <span className="min-w-0 truncate">{option.label}</span>
-                {option.value === value ? <Check aria-hidden size={14} /> : <span className="w-3.5" />}
+                <span className="min-w-0">{option.label}</span>
+                {option.value === value ? <Check aria-hidden size={14} className="shrink-0" /> : <span className="w-3.5 shrink-0" />}
               </button>
             </div>
           ))}

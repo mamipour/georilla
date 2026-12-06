@@ -57,6 +57,24 @@ export function Shell() {
   });
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState(false);
+  // What the search finds inside the open project. Read only once the search is opened; the keys are
+  // the ones the pages themselves use, so a list already on screen is not fetched twice.
+  const searching = palette && Boolean(projectId);
+  const questions = useQuery({
+    queryKey: ["questions", projectId],
+    enabled: searching,
+    queryFn: () => api<{ questions: { id: string; text: string; status: string }[] }>(`/api/v1/projects/${projectId}/questions`),
+  });
+  const experiments = useQuery({
+    queryKey: ["experiments", projectId],
+    enabled: searching,
+    queryFn: () => api<{ experiments: { id: string; name: string }[] }>(`/api/v1/projects/${projectId}/experiments`),
+  });
+  const pathways = useQuery({
+    queryKey: ["pathways", projectId],
+    enabled: searching,
+    queryFn: () => api<{ pathways: { id: string; need: { text: string } }[] }>(`/api/v1/projects/${projectId}/pathways`),
+  });
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -125,6 +143,28 @@ export function Shell() {
       hint: "Conversation",
       to: `/projects/${projectId}/conversations/${conversation.id}`,
     })),
+    ...(projectId
+      ? [
+          ...(questions.data?.questions ?? []).filter((question) => question.status === "accepted").map((question) => ({
+            id: `question:${question.id}`,
+            label: question.text,
+            hint: "Question",
+            to: `/projects/${projectId}/questions/${question.id}`,
+          })),
+          ...(experiments.data?.experiments ?? []).map((experiment) => ({
+            id: `experiment:${experiment.id}`,
+            label: experiment.name,
+            hint: "Experiment",
+            to: `/projects/${projectId}/experiments/${experiment.id}`,
+          })),
+          ...(pathways.data?.pathways ?? []).map((pathway) => ({
+            id: `pathway:${pathway.id}`,
+            label: pathway.need.text,
+            hint: "Pathway",
+            to: `/projects/${projectId}/pathways/${pathway.id}`,
+          })),
+        ]
+      : []),
   ];
 
   return (

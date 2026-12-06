@@ -42,11 +42,15 @@ class Target:
     # Whether the adapter can make the engine search: "required" (the API enforces it),
     # "asked" (an instruction the model may ignore), or False.
     can_force_search: bool | str = False
+    # The provider states what each response cost, so no price per model is needed.
+    reports_cost: bool = False
 
     def describe(self) -> dict:
         return {
             "key": self.key, "engine": self.engine, "provider": self.provider, "label": self.label,
             "model": self.model(), "configured": configured(self), "verified_live": self.verified_live,
+            # Without a price for the model, a run records its tokens and no cost.
+            "priced": self.reports_cost or bool(settings.model_prices.get(self.model())),
             "can_force_search": self.can_force_search,
             "exposes": {
                 "queries": self.exposes_queries, "retrieved_sources": self.exposes_retrieved,
@@ -236,13 +240,15 @@ TARGETS: dict[str, Target] = {
             label="Claude (Anthropic API with web search)",
             model=lambda: settings.observe_claude_model,
             configured=_anthropic_configured, adapter=AnthropicObserver, can_force_search="asked",
+            # Checked in December 2026 against 42 live answers: every body parsed, with its searches, results and citations.
+            verified_live=True,
         ),
         Target(
             key="perplexity:perplexity-api", engine="Perplexity", provider="perplexity-api",
             label="Perplexity (Agent API with web search)",
             model=lambda: f"effort {settings.observe_perplexity_effort}",
             configured=lambda: bool(settings.perplexity_api_key.strip()),
-            adapter=PerplexityObserver, exposes_query_to_source="partial",
+            adapter=PerplexityObserver, exposes_query_to_source="partial", reports_cost=True,
         ),
     )
 }

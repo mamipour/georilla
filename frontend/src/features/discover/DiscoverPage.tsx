@@ -273,7 +273,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "seeded", label: "From your site" },
   { key: "generated", label: "From a need" },
-  { key: "mined", label: "From engine searches" },
+  { key: "mined", label: "Engine searches" },
 ];
 
 function Candidates({
@@ -362,6 +362,13 @@ function Candidates({
       {overview && !overview.has_offering_terms && all.length ? (
         <p className="notice rounded-lg text-sm">
           Direct, adjacent and indirect cannot be told apart yet: no offering has the words customers use for it.
+        </p>
+      ) : null}
+      {rows.some((row) => row.origin === "mined") ? (
+        <p className="muted text-sm">
+          {filter === "all" && rows.some((row) => row.origin !== "mined") ? "The questions written for you come first. After them come engine searches: " : "An engine search is "}
+          the words an engine typed into a search while answering, not a question a person asks. They show what the engines look for.
+          Accept one only if you want to track those words as they are.
         </p>
       ) : null}
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}

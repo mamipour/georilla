@@ -137,8 +137,9 @@ def list_candidates(db: Session, user, project_id: uuid.UUID, status: str = "can
         ).order_by(Question.created_at, Question.id)
     ))
     described = describe(db, rows)
-    # Searches many runs issued come first; the rest keep the order they were proposed in.
-    described.sort(key=lambda row: -row["searched_in_runs"])
+    # Questions written for the project come first, in the order they were proposed. The searches
+    # engines ran follow, the ones most runs issued first: they are search words, not questions.
+    described.sort(key=lambda row: (row["origin"] == "mined", -row["searched_in_runs"]))
     return described
 
 

@@ -291,6 +291,8 @@ def rates(runs: list[Run], *, rivals: bool = True) -> dict:
         "unconfirmed_mentions": sum(
             1 for r in done if any(c.get("confirmed") is None for c in r.metrics.get("mention_checks") or [])
         ),
+        # Runs that name the brand only to say the engine could not find it.
+        "not_found_mentions": sum(1 for r in done if r.metrics.get("mentioned") and r.metrics.get("not_found")),
         "not_completed": sum(1 for r in runs if r.status not in ("queued", "running", "completed")),
         "mention_rate": share("mentioned"),
         "citation_rate": share("cited"),
@@ -427,6 +429,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
                     "id": str(r.id), "conversation_id": str(r.conversation_id), "status": r.status,
                     "created_at": r.created_at, "error_category": r.error_category,
                     "mentioned": (r.metrics or {}).get("mentioned"), "cited": (r.metrics or {}).get("cited"),
+                    "not_found": bool((r.metrics or {}).get("not_found")),
                     "searched": (r.metrics or {}).get("searched"),
                     "visibility_share": (r.metrics or {}).get("visibility_share"),
                 }

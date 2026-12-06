@@ -82,7 +82,7 @@ export function CommandPalette({
           aria-autocomplete="list"
           aria-activedescendant={current ? `${listId}-${current.id}` : undefined}
           className="command-search-input"
-          placeholder="Search projects and pages"
+          placeholder="Search pages, questions, experiments and pathways"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -118,7 +118,7 @@ export function CommandPalette({
               onClick={() => choose(item)}
             >
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              <span className="muted text-xs">{item.hint}</span>
+              <span className="muted shrink-0 text-xs">{item.hint}</span>
             </button>
           ))}
         </div>

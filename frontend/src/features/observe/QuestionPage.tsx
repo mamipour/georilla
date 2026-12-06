@@ -123,6 +123,11 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
             <div className="stat">
               <dt>Named you</dt>
               <dd>{rate(target.mention_rate, runs)}</dd>
+              {target.not_found_mentions ? (
+                <dd className="stat-note">
+                  In {target.not_found_mentions} of them the engine wrote your name only to say it could not find you
+                </dd>
+              ) : null}
               {target.unconfirmed_mentions ? (
                 <dd className="stat-note">
                   In {target.unconfirmed_mentions} run{target.unconfirmed_mentions === 1 ? "" : "s"} a name matched that could be
@@ -187,7 +192,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
                       Answer {target.run_list.length - index}
                     </Link>
                     <span className="muted">
-                      {run.status !== "completed" ? ` ${run.status}${run.error_category ? ` (${run.error_category})` : ""}` : run.cited ? " cited you" : run.mentioned ? " named you" : ""}
+                      {run.status !== "completed" ? ` ${run.status}${run.error_category ? ` (${run.error_category})` : ""}` : run.cited ? " cited you" : run.mentioned ? (run.not_found ? " could not find you" : " named you") : ""}
                     </span>
                   </li>
                 ))}

@@ -17,7 +17,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from backend.app.measure.identity import normalize_url
 
-EXTRACTOR_VERSION = "1"
+EXTRACTOR_VERSION = "2"     # 2: a Claude answer no longer starts with what it wrote between searches
 
 _INLINE_LINK = re.compile(r"^\s*\(?\s*(?:\[[^\]]*\]\([^)]*\)\s*,?\s*)+\)?\s*$")
 _BARE_MARKER = re.compile(r"^\s*(?:\[\d+\]\s*)+$")
@@ -155,15 +155,27 @@ def extract_openai(raw: dict) -> Extracted:
 
 # ── Claude through the Anthropic Messages API ─────────────────────────────────
 
+_SEARCH_BLOCKS = ("server_tool_use", "web_search_tool_result")
+
+
 def extract_anthropic(raw: dict) -> Extracted:
     """`raw` is {"messages": [...]}: one Message per request of the turn (more
-    than one only when the API paused the turn and it was resumed)."""
+    than one only when the API paused the turn and it was resumed).
+
+    Claude writes short notes before and between its searches ("Nothing on that
+    yet. Let me try another search."). They are working notes, not the answer:
+    the answer is the text after the last search. When nothing follows the last
+    search (the turn was cut off), all the text is kept so the run is not empty.
+    """
     messages = raw.get("messages")
     if not isinstance(messages, list) or not messages:
         raise ExtractionError("no messages")
-    out, registry, parts = Extracted(), _Registry(), []
+    out, registry = Extracted(), _Registry()
     queries_by_call: dict[str, str] = {}
     prompt = completion = 0
+    texts: list[tuple[int, dict]] = []      # (position among all blocks, text block)
+    last_search = -1
+    position = 0
     for message in messages:
         out.model = str(message.get("model") or out.model)
         usage = message.get("usage") or {}
@@ -171,7 +183,10 @@ def extract_anthropic(raw: dict) -> Extracted:
             + int(usage.get("cache_creation_input_tokens") or 0)
         completion += int(usage.get("output_tokens") or 0)
         for block in message.get("content") or []:
+            position += 1
             kind = block.get("type")
+            if kind in _SEARCH_BLOCKS:
+                last_search = position
             if kind == "server_tool_use" and block.get("name") == "web_search":
                 query = str((block.get("input") or {}).get("query") or "")
                 queries_by_call[str(block.get("id"))] = query
@@ -188,15 +203,20 @@ def extract_anthropic(raw: dict) -> Extracted:
                 else:   # an error object, e.g. {"type": "web_search_tool_result_error", "error_code": ...}
                     out.failed_searches += 1
             elif kind == "text":
-                text = block.get("text") or ""
-                numbers: list[int] = []
-                for citation in block.get("citations") or []:
-                    if citation.get("url"):
-                        number = registry.add(citation["url"], citation.get("title") or "", cited=True).number
-                        if number not in numbers:
-                            numbers.append(number)
-                parts.append(text + "".join(f"[{n}]" for n in numbers))
-    out.text = "".join(parts)
+                texts.append((position, block))
+    answer = [block for at, block in texts if at > last_search]
+    if not "".join(block.get("text") or "" for block in answer).strip():
+        answer = [block for _, block in texts]
+    parts = []
+    for block in answer:
+        numbers: list[int] = []
+        for citation in block.get("citations") or []:
+            if citation.get("url"):
+                number = registry.add(citation["url"], citation.get("title") or "", cited=True).number
+                if number not in numbers:
+                    numbers.append(number)
+        parts.append((block.get("text") or "") + "".join(f"[{n}]" for n in numbers))
+    out.text = "".join(parts).lstrip()
     out.sources = registry.sources()
     out.usage = {"prompt_tokens": prompt, "completion_tokens": completion}
     stop = messages[-1].get("stop_reason")

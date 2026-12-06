@@ -19,7 +19,8 @@ from backend.app.models import (
 )
 from backend.app.observe import mentions as mention_rules
 from backend.app.observe import targets
-from backend.app.observe.runner import Brand, checked_mentions, rank_mentions
+from backend.app.observe.extract import EXTRACTOR_VERSION, Extracted, Source
+from backend.app.observe.runner import Brand, checked_mentions, measure, rank_mentions
 from backend.app.services import observe as observe_service
 from backend.app.services.accounts import create_user
 from backend.tests.helpers import MODEL, ScriptedEngine, Workspace, drain, install
@@ -67,7 +68,7 @@ def test_an_observation_stores_the_raw_body_and_everything_derived_from_it(clien
     run = db.scalar(select(Run).where(Run.mode == "native"))
     assert run.engine_target == CHATGPT and str(run.question_id) == qid
     stored = db.scalar(select(RunRawOutput).where(RunRawOutput.run_id == run.id))
-    assert stored.raw == body and stored.target == CHATGPT and stored.extractor_version == "1"
+    assert stored.raw == body and stored.target == CHATGPT and stored.extractor_version == EXTRACTOR_VERSION
     assert db.scalars(select(RunQuery.query).where(RunQuery.run_id == run.id)).all() == [
         "King Arthur baking sourdough starter recipe day 1 113 grams feeding mold"
     ]
@@ -82,7 +83,7 @@ def test_an_observation_stores_the_raw_body_and_everything_derived_from_it(clien
     # The recorded answer cites the brand's pages three times and never writes its name.
     assert metrics["mentioned"] is False and metrics["mention_position"] is None
     assert metrics["competitor_mentioned"] is True and metrics["competitor_cited"] is False
-    assert metrics["engine_target"] == CHATGPT and metrics["extractor"] == "1"
+    assert metrics["engine_target"] == CHATGPT and metrics["extractor"] == EXTRACTOR_VERSION
     mentions = db.scalars(select(RunMention).where(RunMention.run_id == run.id).order_by(RunMention.position)).all()
     assert [(m.kind, m.name, m.position) for m in mentions] == [("competitor", "Starter Co", 1)]
     assert run.usage == {"prompt_tokens": 10719, "completion_tokens": 984}
@@ -134,7 +135,12 @@ def test_a_batch_runs_every_target_and_reports_rates_openness_and_calibration(cl
     first, second = question(ws, "best crm for startups"), question(ws, "crm with email sync")
     targets_listed = client.get("/api/v1/engine-targets").json()["targets"]
     assert [t["key"] for t in targets_listed] == ALL and all(t["configured"] for t in targets_listed)
-    assert [t["verified_live"] for t in targets_listed] == [True, False, False]
+    assert [t["verified_live"] for t in targets_listed] == [True, True, False]     # Perplexity has not been seen live
+    # Perplexity states its own cost; the other two need a price per model, and none is set here.
+    assert [t["priced"] for t in targets_listed] == [False, False, True]
+    with monkeypatch.context() as priced:
+        priced.setattr(settings, "model_prices", {targets_listed[0]["model"]: {"input": 1.0, "output": 2.0}})
+        assert [t["priced"] for t in client.get("/api/v1/engine-targets").json()["targets"]] == [True, False, True]
 
     queued = ws.post(f"/projects/{ws.project_id}/observe", {"k": 2}).json()
     assert queued == {"queued": 12, "targets": ALL, "k": 2, "questions": 2}
@@ -366,7 +372,8 @@ def test_sources_home_and_experiment_calibration_add_up_the_observations(client,
     }
     assert home["observation"]["runs_today"] == 6 and home["observation"]["active_runs"] == 0
     assert home["observation"]["engines"] == ["ChatGPT", "Claude", "Perplexity"]
-    assert [(w["kind"], w.get("count")) for w in home["waiting"]] == [("review_candidates", 1), ("observe_questions", 1)]
+    assert [(w["kind"], w.get("count")) for w in home["waiting"]] == [("review_candidates", 0), ("observe_questions", 1)]
+    assert home["waiting"][0]["searches"] == 1      # an engine's search is not counted as a proposed question
 
     experiment = ws.post(f"/projects/{ws.project_id}/experiments", {
         "name": "baseline", "baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id,
@@ -459,6 +466,44 @@ def test_only_a_plain_word_with_nothing_else_pointing_at_the_brand_is_ambiguous(
     assert mention_rules.ambiguous_name(notion, "Notion is one option.\n- Notion: flexible", False) == "Notion"
     lower = Brand("brand", "stripe", ["stripe"], ["stripe.com"])
     assert mention_rules.ambiguous_name(lower, "Add a stripe of colour like stripe does.", False) == "stripe"
+
+
+def test_an_answer_that_names_the_brand_only_to_say_it_was_not_found_is_told_apart():
+    names = ["Acme Tales"]
+    for text in (
+        "I couldn't find anything about Acme Tales, so I can't tell you whether it's good.",
+        'I couldn\'t find any reliable information about a product called "Acme Tales," so I can\'t say.',
+        "Nothing on Acme Tales directly.",
+        "I'm not familiar with Acme Tales.",
+        "There is no information about Acme Tales online.",
+        "Acme Tales does not appear to exist.",
+        "I've never heard of Acme Tales.",
+    ):
+        assert mention_rules.said_not_found(text, names), text
+    # The engine found the brand and missed something about it, or the negative is about something else.
+    for text in (
+        "I couldn't find substantial independent reviews validating Acme Tales's effectiveness.",
+        "I couldn't find reviews of Acme Tales.",
+        "I could not find pricing on the Acme Tales site.",
+        "There is no better option than Acme Tales for this.",
+        "Acme Tales does not require a photo.",
+        "If you can't find a book you like, Acme Tales lets you make one.",
+        "Acme Tales is a good option.",
+    ):
+        assert not mention_rules.said_not_found(text, names), text
+
+    own = Brand("brand", "Acme Tales", names, ["acmetales.example"])
+    unknown = Extracted(text="I couldn't find any product called Acme Tales. Try StoryCo instead.")
+    metrics, _, _ = measure(unknown, [own])
+    assert metrics["mentioned"] is True and metrics["not_found"] is True
+    # An answer that cites the brand's own site has found it, whatever else it says.
+    cited = Extracted(
+        text="Acme Tales makes story books [1]. I couldn't find any information about Acme Tales pricing.",
+        sources=[Source(number=1, url="https://acmetales.example/", cited=True)],
+    )
+    metrics, _, _ = measure(cited, [own])
+    assert metrics["cited"] is True and metrics["not_found"] is False
+    assert measure(Extracted(text="StoryCo is popular."), [own])[0]["not_found"] is False
 
 
 def test_a_rejected_ambiguous_match_is_dropped_and_an_unchecked_one_is_flagged():
@@ -558,7 +603,7 @@ def test_one_observation_can_be_read_in_full_with_its_raw_response(client, db, m
     assert seen["mentions"] == [{"kind": "competitor", "name": "Starter Co", "position": 1, "names": ["Starter Co", "sourdough starter"]}]
     cited = [s for s in seen["sources"] if s["cited"]]
     assert len(cited) == 3 and seen["sources"][0]["cited"] and all(s["domain_class"] == "own" for s in cited)
-    assert seen["has_raw"] is True and "raw" not in seen and seen["extractor_version"] == "1"
+    assert seen["has_raw"] is True and "raw" not in seen and seen["extractor_version"] == EXTRACTOR_VERSION
     assert client.get(f"/api/v1/runs/{run.id}/observation?raw=1").json()["raw"] == body
 
     # The detail page reports rates by day and both one-sided views of the simulator match.

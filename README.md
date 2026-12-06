@@ -104,7 +104,14 @@ Things to know:
   recorded on the run, and it does not count towards the daily limit. A rejected match is not
   counted; one that could not be checked is counted and flagged.
 - **Changing your names, domains or competitors re-measures what is stored.** Mentions, owner
-  classes and rates are rebuilt from the saved responses; nothing is asked again.
+  classes and rates are rebuilt from the saved responses; nothing is asked again. A competitor
+  can be edited in place in Settings.
+- **Being named is not always being found.** When the only thing an answer says about you is
+  that it could not find you, the run still counts as naming you, and the question page says in
+  how many runs that was the case.
+- **Cost needs a price.** A run's cost is worked out from `MODEL_PRICES` (see `.env.example`),
+  per million tokens for each model. Without a price for a model its runs record tokens and no
+  cost; Settings says which models have none. Perplexity reports its own cost.
 - An API with web search is not the consumer app. Results describe what the provider's API
   returns, which may differ from what a signed-in person sees.
 
@@ -144,7 +151,10 @@ Things to know:
   engine, cut to `DISCOVER_SITE_TEXT_LIMIT` characters. The page text and your description are
   sent to the model provider.
 - **A search is often not a question.** Mined candidates are kept as the engine wrote them
-  ("sourdough bulk fermentation final proof overnight"), because that is what was searched.
+  ("sourdough bulk fermentation final proof overnight"), because that is what was searched;
+  only search operators (`site:example.com`) and the quotes around a phrase are left out.
+  They are listed after the questions written for the project, under "Engine searches", and
+  Home counts them apart from the candidate questions.
 - **One generation at a time per project.** It waits its turn behind runs in progress. A job
   whose worker died is marked failed after fifteen minutes and can be started again.
 - **Several workers are safe.** Proposing questions for a project takes a lock on it, so two
@@ -193,9 +203,11 @@ daily observations. Grading reads stored answers and calls no model.
 
 - **It needs the daily schedule.** A grade compares live answers before and after a date, so the
   questions of the experiment must be observed every day, starting at least two weeks before the
-  change ships. The schedule is off until you turn it on in Settings, and it costs
-  questions x engines x runs per question in paid runs each day; the Outcomes page shows that
-  number. Tracked questions are asked first, so the daily limit cuts other questions before them.
+  change ships. The schedule is off until you turn it on in Settings. Once on, it asks every
+  accepted question of the project, not only the experiment's: questions x engines x runs per
+  question in paid runs each day. The Outcomes page shows both numbers, for the experiments'
+  questions and for the whole project. The experiments' questions are asked first, so the daily
+  limit cuts other questions before them.
 - **Record the shipped change** on the experiment's outcome page: the page that changed and the
   day it went live. The form shows, per engine, whether the 14 days before that day hold enough
   answers to grade against.

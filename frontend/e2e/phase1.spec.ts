@@ -49,7 +49,23 @@ test("a question is observed on real engines and an experiment measures a treatm
   await competitorForm.locator("#competitor-name").fill("Example Reviews");
   await competitorForm.locator("#competitor-domains").fill("reviews.example.org");
   await competitorForm.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("list", { name: "Competitor list" }).getByText("Example Reviews")).toBeVisible();
+  const competitorList = page.getByRole("list", { name: "Competitor list" });
+  await expect(competitorList.getByText("Example Reviews")).toBeVisible();
+  // A competitor can be corrected in place: another name it goes by is added without removing it.
+  await competitorList.getByRole("button", { name: "Edit Example Reviews" }).click();
+  const competitorEdit = page.getByRole("form", { name: "Edit Example Reviews" });
+  await competitorEdit.getByLabel("Other names, comma separated").fill("ExRev");
+  await competitorEdit.getByRole("button", { name: "Save" }).click();
+  await expect(competitorList.getByText("Also: ExRev · reviews.example.org")).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // Search finds a question by its words, not only the pages.
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog").filter({ has: page.getByRole("combobox") });
+  await palette.getByRole("combobox").fill("small teams");
+  await expect(palette.getByRole("option", { name: /best crm for small teams/ })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: QUESTIONS[1], level: 1 })).toBeVisible();
   await page.goto(`${projectUrl}/questions`);
 
   // Observe one question on the real engines (scripted in fixture mode): three targets, five runs each.

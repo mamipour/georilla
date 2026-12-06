@@ -39,7 +39,14 @@ from backend.app.models import (
 )
 from backend.app.observe import targets
 from backend.app.observe.extract import EXTRACTOR_VERSION, Extracted, ExtractionError, extract
-from backend.app.observe.mentions import Check, Judge, ambiguous_name, model_judge, prior_checks
+from backend.app.observe.mentions import (
+    Check,
+    Judge,
+    ambiguous_name,
+    model_judge,
+    prior_checks,
+    said_not_found,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +137,10 @@ def measure(
         "cited": bool(cited & own_numbers),
         "mentioned": position is not None,
         "mention_position": position,
+        # Named, but only to say the engine could not find the brand: a mention that is not recognition.
+        "not_found": bool(
+            own and position is not None and not (cited & own_numbers) and said_not_found(extracted.text, own.names)
+        ),
         "competitor_mentioned": any(b.kind == "competitor" for b, _ in mentions),
         "competitor_cited": bool(cited & rival_numbers),
         # Ambiguous name matches and what the check said: true, false, or null when it could not run.

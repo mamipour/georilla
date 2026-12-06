@@ -65,6 +65,8 @@ export type Schedule = {
   daily_run_cap: number;
   search_forced: boolean;
   runs_per_day: number;
+  /** Runs the schedule queues each day for every tracked question of the project, before the daily limit. */
+  project_runs_per_day: number;
 };
 
 /** One day of live answers on one engine: the rate over every answer of that day. */
@@ -268,6 +270,16 @@ export function coverageText(coverage: Coverage, beforeDays: number): string {
   if (!coverage.runs) return `No answers in the ${beforeDays} days before: a change dated here cannot be graded.`;
   if (coverage.questions_short) return `${seen}, and ${plural(coverage.questions_short, "question")} with too few: a change dated here cannot be graded.`;
   return `${seen}: too few days to grade against.`;
+}
+
+export const liveRuns = (count: number) => `${count} live run${count === 1 ? "" : "s"} a day`;
+
+/** What switching the schedule on spends: it asks every tracked question of the project, not only these. */
+export function scheduleCost(schedule: Pick<Schedule, "runs_per_day" | "project_runs_per_day" | "daily_run_cap">): string {
+  const all = Math.max(schedule.project_runs_per_day ?? 0, schedule.runs_per_day);
+  if (all <= schedule.runs_per_day) return "";
+  const capped = schedule.daily_run_cap < all ? `, cut to the daily limit of ${schedule.daily_run_cap}` : "";
+  return ` The schedule asks every tracked question of the project, which comes to ${liveRuns(all)}${capped}; these questions are asked first.`;
 }
 
 /** The token rides in the part of the address after #, which browsers never send to a server. */
