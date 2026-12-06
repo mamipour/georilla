@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 RECLAIM_EVERY_SECONDS = 30.0
 SCHEDULE_EVERY_SECONDS = 60.0
 BRIDGE_EVERY_SECONDS = 60.0     # how often an idle worker looks for a graph to rebuild
+GRADE_EVERY_SECONDS = 300.0     # how often due Validate checkpoints are graded
 COUNT_EVERY_SECONDS = 300.0      # how often run counts are written to the log
 HEARTBEAT_SECONDS = 15.0
 
@@ -161,6 +162,7 @@ def serve() -> None:
     reclaimed_at = 0.0
     scheduled_at = 0.0
     bridged_at = 0.0
+    graded_at = 0.0
     counted_at = time.monotonic()
     while not stop:
         try:
@@ -171,6 +173,13 @@ def serve() -> None:
                 queued = observe.run_due_schedules()
                 if queued:
                     logger.info("queued %d scheduled observation run(s)", queued)
+            if time.monotonic() - graded_at >= GRADE_EVERY_SECONDS:
+                graded_at = time.monotonic()
+                from backend.app.services import validate
+
+                graded = validate.grade_due()
+                if graded:
+                    logger.info("graded %d checkpoint(s)", graded, extra={"event": "checkpoints_graded", "count": graded})
             if time.monotonic() - counted_at >= COUNT_EVERY_SECONDS:
                 counted_at = time.monotonic()
                 from backend.app.services.overview import run_counts

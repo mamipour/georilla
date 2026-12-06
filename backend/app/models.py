@@ -57,11 +57,12 @@ WorldEffect.rule_id therefore always points at the exact content a run saw.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -886,3 +887,87 @@ class RunMention(Base):
     # 1 = named first among all brands in the answer
     position: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Validate
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ShippedChange(Base):
+    """What a person says they published for an Experiment, and when.
+
+    Append-only: the database refuses to change or delete a row. A correction is a new
+    row, and taking a record back is a row of kind "withdrawn". The newest row for an
+    Experiment is the one in force.
+    """
+
+    __tablename__ = "shipped_changes"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("experiments.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="shipped")       # "shipped" | "withdrawn"
+    url: Mapped[str | None] = mapped_column(Text)
+    applied_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Outcome(Base):
+    """The grade of one Experiment on one engine target at one checkpoint.
+
+    `track` names the reference date the checkpoint is counted from: "completion" (the day
+    the Experiment finished) or "shipped:<id>" (the date of that shipped change). Recording
+    or correcting a shipped change starts a new track; grades of an earlier track stay.
+    Append-only, like shipped changes.
+    """
+
+    __tablename__ = "outcomes"
+    __table_args__ = (
+        UniqueConstraint("experiment_id", "engine_target", "checkpoint_days", "track", name="uq_outcome_checkpoint"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("experiments.id"), index=True)
+    engine_target: Mapped[str] = mapped_column(String(60))
+    checkpoint_days: Mapped[int] = mapped_column(Integer)                   # 7 | 14 | 28
+    track: Mapped[str] = mapped_column(String(60))
+    shipped_change_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("shipped_changes.id"))
+    reference_date: Mapped[date] = mapped_column(Date)
+    metric: Mapped[str] = mapped_column(String(20))                         # visibility_share | citation_rate
+    # Whether the Experiment itself found this metric supported, so the grade tests a prediction.
+    predicted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    grade: Mapped[str] = mapped_column(String(24))     # verified | resolved_unattributed | unchanged | unobservable
+    reason: Mapped[str | None] = mapped_column(String(40))                  # why it is unobservable
+    direction: Mapped[str | None] = mapped_column(String(8))                # up | down | flat
+    before_rate: Mapped[float | None] = mapped_column(Float)
+    after_rate: Mapped[float | None] = mapped_column(Float)
+    difference: Mapped[float | None] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    before_runs: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    after_runs: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Windows, days with answers, answers per Question, the search setting and any narrowing to pages.
+    detail: Mapped[dict | None] = mapped_column(JSONB)
+    graded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ShareLink(Base):
+    """A read-only link to one Experiment result or to the Outcomes summary, for someone
+    without an account. Only a digest of the token is stored, so a link is shown once."""
+
+    __tablename__ = "share_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))                           # "experiment" | "outcomes"
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("experiments.id"))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    opened_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    last_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

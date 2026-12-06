@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -508,6 +508,26 @@ class CompetitorOut(BaseModel):
 class ObserveIn(BaseModel):
     targets: list[str] | None = None    # default: the project's engine targets
     k: int | None = None                # default: the project's observe_k
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Validate
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ShippedChangeIn(BaseModel):
+    url: str
+    applied_on: date
+    note: str = ""
+
+
+class WithdrawIn(BaseModel):
+    note: str = ""
+
+
+class ShareLinkIn(BaseModel):
+    kind: str                               # "experiment" | "outcomes"
+    experiment_id: uuid.UUID | None = None
+    days: int | None = None                 # default: SHARE_LINK_DEFAULT_DAYS
 
 
 # ─────────────────────────────────────────────────────────────────────────────

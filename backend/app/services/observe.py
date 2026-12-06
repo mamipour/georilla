@@ -232,6 +232,12 @@ def run_due_schedules() -> int:
         for project in due:
             keys = project_targets(project)
             questions = accepted_questions(db, project.id)
+            # Questions of an Experiment being validated go first: when the daily limit cuts the
+            # batch, it cuts the others before it cuts a before-and-after comparison in progress.
+            from backend.app.services import validate
+
+            first = validate.tracked_question_ids(db, project.id, now)
+            questions.sort(key=lambda question: str(question.id) not in first)
             if keys and questions:
                 total += queue_batch(db, project, questions, keys, project.observe_k, partial=True)
             project.next_observation_at = now + SCHEDULE_EVERY

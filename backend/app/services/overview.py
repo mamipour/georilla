@@ -179,6 +179,15 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
                 experiment.finished_at >= datetime.now(UTC) - timedelta(days=14):
             wait("read_result", experiment_id=str(experiment.id), name=experiment.name, verdict=experiment.verdict)
 
+    from backend.app.services import validate
+
+    outcomes = validate.awaiting(db, project, datetime.now(UTC))
+    for row in outcomes["unrecorded"]:
+        wait("record_shipped_change", experiment_id=row["experiment_id"], name=row["name"])
+    if outcomes["awaiting"] and not project.schedule_enabled:
+        # Grades are read from daily observations; with the schedule off there will be none to read.
+        wait("schedule_off_while_tracking", count=outcomes["awaiting"])
+
     return {
         "project_id": str(project.id), "name": project.name,
         "questions": {
@@ -189,6 +198,7 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
         },
         "pathways": db.scalar(select(func.count(Pathway.id)).where(
             Pathway.project_id == project.id, Pathway.active, Pathway.status == "open")) or 0,
+        "outcomes": {"tracked": outcomes["tracked"], "awaiting": outcomes["awaiting"]},
         "experiments": {
             "draft": by_status.get("draft", 0), "running": by_status.get("running", 0),
             "finished": by_status.get("finished", 0) + by_status.get("stopped", 0),

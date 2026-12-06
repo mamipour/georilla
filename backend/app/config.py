@@ -62,6 +62,17 @@ class Settings(BaseSettings):
     bridge_window_days: int = 30
     bridge_rewrite_text_limit: int = 12000      # characters of a page given to the model to rewrite
 
+    # ── Validate ─────────────────────────────────────────────────────────────
+    # A checkpoint is graded only when each window has answers on at least this many days,
+    # and every Question has at least this many answers in each window. Below that the
+    # grade is "unobservable": an interval drawn from one or two days says nothing.
+    validate_min_days: int = 3
+    validate_min_runs: int = 3
+    # A checkpoint waits this long for answers that were queued inside its window, then is graded without them.
+    validate_grace_hours: int = 6
+    share_link_default_days: int = 30
+    share_link_max_days: int = 365
+
     # "json" writes one JSON object per log line; anything else writes plain lines.
     log_format: str = "plain"
     log_level: str = "INFO"

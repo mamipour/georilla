@@ -22,6 +22,7 @@ from backend.app.api import (
     health,
     observe,
     projects,
+    validate,
     worlds,
 )
 from backend.app.config import settings
@@ -132,5 +133,6 @@ app.include_router(experiments.router, prefix=PREFIX)
 app.include_router(observe.router, prefix=PREFIX)
 app.include_router(discover.router, prefix=PREFIX)
 app.include_router(bridge.router, prefix=PREFIX)
+app.include_router(validate.router, prefix=PREFIX)
 app.include_router(capabilities.router, prefix=PREFIX)
 app.include_router(health.router, prefix=PREFIX)
