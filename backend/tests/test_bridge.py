@@ -112,8 +112,15 @@ def test_a_question_one_engine_answers_without_the_project_becomes_a_pathway(cli
         ("question_query", "why widgets rattle"),
     ]
     assert {e["run_id"] for e in detail["edges"]} == {claude_run} and not any(e["simulated"] for e in detail["edges"])
-    need_side = {e.kind: e.basis for e in db.scalars(select(GraphEdge).where(GraphEdge.kind.in_(("need_offering", "need_question"))))}
+    # The same holds for the whole stored graph, not only the edges this Pathway shows: an
+    # edge is either evidence with its Observation, or a need-side link with how it was made.
+    stored = db.scalars(select(GraphEdge)).all()
+    evidence = [e for e in stored if e.kind in ("question_query", "query_source", "answer_source")]
+    assert evidence and all(e.run_id is not None and e.runs >= 1 and e.engine_target for e in evidence)
+    need_side = {e.kind: e.basis for e in stored if e.kind in ("need_offering", "need_question")}
     assert need_side == {"need_offering": "manual", "need_question": "assigned"}
+    assert len(evidence) + len(need_side) == len(stored)
+    assert all(e.run_id is None for e in stored if e.kind in need_side)
 
     # Building again changes nothing, and the Pathway keeps its id.
     assert rebuild(ws)["pathways"] == 1 and pathways(ws)["pathways"][0]["id"] == row["id"]
