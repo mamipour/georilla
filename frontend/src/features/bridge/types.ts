@@ -82,6 +82,23 @@ export type PathwayDetail = PathwayRow & {
   offering_pages: string[];
   experiment_list: { id: string; name: string; status: string; verdict: string | null }[];
   world_ids: string[];
+  rewrites: Rewrite[];
+  rewrite_model: string;
+  model_configured: boolean;
+};
+
+export type Rewrite = {
+  id: string;
+  status: "queued" | "running" | "done" | "failed";
+  error: string | null;
+  world_id: string | null;
+  url: string | null;
+  result: {
+    kept?: boolean;
+    model_calls?: number;
+    page_error?: string | null;
+    checks?: { ok: boolean; numbers_missing: string[]; numbers_added: string[]; links_missing: string[]; links_added: string[]; names_added: string[] };
+  } | null;
 };
 
 export type DraftedRule =
@@ -165,4 +182,33 @@ export function ruleText(rule: DraftedRule): string {
     case "page_patch":
       return `Rewrite ${rule.url} when the engine opens it, to answer the questions directly with nothing new added.`;
   }
+}
+
+const REWRITE_FAILURE: Record<string, string> = {
+  page_unreadable: "your page could not be read",
+  provider_auth: "the model provider rejected the API key",
+  provider_rate_limit: "the model provider's rate limit was reached",
+  provider_timeout: "the model took too long",
+  provider_unreachable: "the model provider could not be reached",
+  provider_rejected: "the model provider refused the request",
+  model_not_configured: "no model API key is set on the server",
+  interrupted: "the worker stopped before it finished",
+  job_error: "something went wrong on the server",
+};
+
+/** What became of one drafted rewrite: kept, or what it added or lost that kept it out. */
+export function rewriteText(rewrite: Rewrite): string {
+  if (rewrite.status === "queued" || rewrite.status === "running") return "Drafting the rewrite…";
+  if (rewrite.status === "failed") return `Not drafted: ${REWRITE_FAILURE[rewrite.error ?? ""] ?? rewrite.error ?? "it did not finish"}.`;
+  const checks = rewrite.result?.checks;
+  if (rewrite.result?.kept) return "The rewrite kept every number and link and added none. It is now the text the engine reads for your page in that world.";
+  if (!checks) return "The rewrite was not added.";
+  const found = [
+    checks.numbers_added.length ? `added the number${checks.numbers_added.length === 1 ? "" : "s"} ${checks.numbers_added.join(", ")}` : "",
+    checks.numbers_missing.length ? `dropped the number${checks.numbers_missing.length === 1 ? "" : "s"} ${checks.numbers_missing.join(", ")}` : "",
+    checks.links_added.length ? `added ${count(checks.links_added.length, "link")}` : "",
+    checks.links_missing.length ? `dropped ${count(checks.links_missing.length, "link")}` : "",
+    checks.names_added.length ? `added the name${checks.names_added.length === 1 ? "" : "s"} ${checks.names_added.join(", ")}` : "",
+  ].filter(Boolean);
+  return `The rewrite was not added: it ${found.length ? found.join("; ") : "came back empty"}.`;
 }

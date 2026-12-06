@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     # ── Bridge ───────────────────────────────────────────────────────────────
     # Observations older than this are not evidence of what engines do today.
     bridge_window_days: int = 30
+    bridge_rewrite_text_limit: int = 12000      # characters of a page given to the model to rewrite
 
     # "json" writes one JSON object per log line; anything else writes plain lines.
     log_format: str = "plain"

@@ -67,6 +67,15 @@ class FixtureEngine:
         system = str(messages[0].get("content") or "")
         if system.startswith(CHECK_MARKER):
             return Turn(text="yes", usage={"prompt_tokens": 200, "completion_tokens": 1})
+        from backend.app.bridge.rewrite import REWRITE_MARKER
+
+        if system.startswith(REWRITE_MARKER):
+            # The page as it was, with each question as a heading above it: nothing added, nothing lost.
+            task = str(messages[-1].get("content") or "")
+            body = task.split("--- page text ---", 1)[-1].split("--- end of page text ---", 1)[0].strip()
+            asked = [line[2:] for line in task.split("\n\n", 1)[0].splitlines() if line.startswith("- ")]
+            return Turn(text="\n\n".join([*(f"## {question}" for question in asked), body]),
+                        usage={"prompt_tokens": 1500, "completion_tokens": 400})
         reply = _discover_reply(system, str(messages[-1].get("content") or ""))
         if reply is not None:
             return Turn(text=json.dumps(reply), usage={"prompt_tokens": 1200, "completion_tokens": 300})

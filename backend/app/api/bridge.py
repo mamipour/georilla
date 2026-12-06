@@ -4,7 +4,7 @@ import uuid
 from fastapi import APIRouter
 
 from backend.app.api.deps import DB, AuthedUser, CurrentUser
-from backend.app.schemas import NeedIn, PathwayPatch, PathwaySimulateIn
+from backend.app.schemas import NeedIn, PathwayPatch, PathwayRewriteIn, PathwaySimulateIn
 from backend.app.services import bridge
 
 router = APIRouter()
@@ -33,6 +33,12 @@ def update_pathway(pathway_id: uuid.UUID, body: PathwayPatch, user: AuthedUser, 
 @router.post("/pathways/{pathway_id}/simulate", status_code=201)
 def simulate_pathway(pathway_id: uuid.UUID, body: PathwaySimulateIn, user: AuthedUser, db: DB) -> dict:
     return bridge.simulate(db, user, pathway_id, body.intervention)
+
+
+@router.post("/pathways/{pathway_id}/rewrites", status_code=202)
+def start_rewrite(pathway_id: uuid.UUID, body: PathwayRewriteIn, user: AuthedUser, db: DB) -> dict:
+    """Queue one model call that rewrites the Pathway's page. It is kept only if it passes the fidelity checks."""
+    return bridge.start_rewrite(db, user, pathway_id, body.world_id)
 
 
 @router.get("/projects/{project_id}/needs")

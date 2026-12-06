@@ -374,6 +374,9 @@ class NeedIn(BaseModel):
 class PathwayPatch(BaseModel):
     status: Literal["open", "dismissed"]
 
+class PathwayRewriteIn(BaseModel):
+    world_id: uuid.UUID     # a world that was opened from this Pathway
+
 class PathwaySimulateIn(BaseModel):
     # Test a different gap than the one the evidence names; empty keeps the Pathway's own.
     intervention: Literal["no_page", "not_retrieved", "retrieved_not_cited"] | None = None

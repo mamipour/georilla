@@ -7,12 +7,15 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.app.bridge import drafts, graph
+from backend.app.adapters import engine as engines
+from backend.app.bridge import drafts, graph, rewrite
 from backend.app.config import settings
+from backend.app.discover import generate
 from backend.app.models import (
     Competitor,
     Experiment,
     GraphEdge,
+    Job,
     Need,
     NeedOffering,
     Offering,
@@ -104,7 +107,47 @@ def get_pathway(db: Session, user, pathway_id: uuid.UUID) -> dict:
         **_row(pathway, need, offering, len(experiments)), "detail": pathway.detail or {}, "edges": edges,
         "offering_summary": offering.summary, "offering_pages": list(offering.page_urls or []),
         "experiment_list": experiments, "world_ids": list(pathway.world_ids or []),
+        "rewrites": [_rewrite(job) for job in _rewrites(db, pathway.id)],
+        "rewrite_model": generate.model(), "model_configured": engines.configured(),
     }
+
+
+def _rewrites(db: Session, pathway_id: uuid.UUID, *, active_only: bool = False) -> list[Job]:
+    query = select(Job).where(Job.kind == rewrite.KIND, Job.payload["pathway_id"].astext == str(pathway_id))
+    if active_only:
+        query = query.where(Job.status.in_(("queued", "running")))
+    return list(db.scalars(query.order_by(Job.created_at.desc(), Job.id).limit(5)))
+
+
+def _rewrite(job: Job) -> dict:
+    return {"id": str(job.id), "status": job.status, "error": job.error, "world_id": (job.payload or {}).get("world_id"),
+            "url": (job.payload or {}).get("url"), "result": job.result, "created_at": job.created_at}
+
+
+def start_rewrite(db: Session, user, pathway_id: uuid.UUID, world_id: uuid.UUID) -> dict:
+    """Queue one model call that rewrites the Pathway's page for a world opened from it."""
+    pathway = owned_pathway(db, pathway_id, user)
+    if str(world_id) not in (pathway.world_ids or []):
+        raise HTTPException(422, "world_not_from_pathway")
+    world = worlds.get_world(db, user, world_id)
+    if world.archived_at is not None:
+        raise HTTPException(422, "world_not_from_pathway")
+    detail = pathway.detail or {}
+    page = detail.get("page_url") or next(
+        (e["page_url"] for q in detail.get("questions", []) for e in q["engines"] if e.get("page_url")), None)
+    if not page:
+        raise HTTPException(422, "page_required")
+    if not engines.configured():
+        raise HTTPException(409, "model_not_configured")
+    if _rewrites(db, pathway.id, active_only=True):
+        raise HTTPException(409, "rewrite_running")
+    job = Job(kind=rewrite.KIND, status="queued", owner_id=user.id, project_id=pathway.project_id, payload={
+        "pathway_id": str(pathway.id), "world_id": str(world_id), "url": page,
+        "questions": [q["text"] for q in detail.get("questions", [])],
+    })
+    db.add(job)
+    db.flush()
+    return _rewrite(job)
 
 
 def set_status(db: Session, user, pathway_id: uuid.UUID, status: str) -> dict:

@@ -4,10 +4,10 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Select } from "@/components/Select";
 import {
-  GAP_HINT, GAP_LABEL, GAP_TEST, engineName, reachText, uncitedText,
+  GAP_HINT, GAP_LABEL, GAP_TEST, engineName, reachText, rewriteText, uncitedText,
   type EngineEvidence, type FromPathway, type GapType, type Opened, type PathwayDetail, type PathwayEdge,
 } from "@/features/bridge/types";
-import { percent, STATUS_WORD, verdictLabel, type Experiment, type Verdict } from "@/features/experiments/types";
+import { percent, STATUS_WORD, verdictLabel, type Experiment, type Verdict, type World } from "@/features/experiments/types";
 import { CLASS_LABEL } from "@/features/observe/types";
 
 const BASIS: Record<string, string> = {
@@ -28,9 +28,16 @@ export function PathwayPage() {
   const [intervention, setIntervention] = useState<GapType | "">("");
   const [error, setError] = useState("");
 
+  const [rewriteWorld, setRewriteWorld] = useState("");
   const pathway = useQuery({
     queryKey: ["pathway", pathwayId],
     queryFn: () => api<PathwayDetail>(`/api/v1/pathways/${pathwayId}`),
+    // While a rewrite is being drafted, look again every two seconds.
+    refetchInterval: (query) => (query.state.data?.rewrites.some((r) => r.status === "queued" || r.status === "running") ? 2000 : false),
+  });
+  const worlds = useQuery({
+    queryKey: ["worlds", projectId],
+    queryFn: () => api<{ worlds: World[] }>(`/api/v1/projects/${projectId}/worlds`),
   });
   const data = pathway.data;
   useEffect(() => {
@@ -59,6 +66,16 @@ export function PathwayPage() {
     onError: fail("Could not open the pathway in Simulate"),
   });
 
+  const draft = useMutation({
+    mutationFn: (world: string) =>
+      api(`/api/v1/pathways/${pathwayId}/rewrites`, { method: "POST", body: JSON.stringify({ world_id: world }) }),
+    onSuccess: () => {
+      setError("");
+      void queryClient.invalidateQueries({ queryKey: ["pathway", pathwayId] });
+    },
+    onError: fail("Could not start the rewrite"),
+  });
+
   if (pathway.isPending) return <div className="page"><p className="muted text-sm">Loading…</p></div>;
   if (!data) return <div className="page"><p role="alert" className="danger text-sm">This pathway could not be loaded.</p></div>;
 
@@ -68,6 +85,10 @@ export function PathwayPage() {
     .filter((gap) => gap === "no_page" || hasPage)
     .map((gap) => ({ value: gap, label: gap === data.gap_type ? `${GAP_LABEL[gap]} (what the evidence shows)` : GAP_LABEL[gap] }));
   const chosen = (intervention || data.gap_type) as GapType;
+  const opened = (worlds.data?.worlds ?? []).filter((world) => data.world_ids.includes(world.id));
+  const world = rewriteWorld || opened[opened.length - 1]?.id || "";
+  const drafting = data.rewrites.some((r) => r.status === "queued" || r.status === "running");
+  const pageUrl = detail.page_url ?? detail.questions.flatMap((q) => q.engines).find((e) => e.page_url)?.page_url ?? null;
 
   return (
     <div className="page">
@@ -152,6 +173,35 @@ export function PathwayPage() {
           <div>
             <button type="button" className="btn btn-primary" disabled={!data.active || open.isPending} onClick={() => open.mutate()}>Open in Simulate</button>
           </div>
+          {pageUrl && opened.length ? (
+            <div className="grid gap-2 border-t border-[var(--line)] pt-3" role="group" aria-label="Draft a rewrite">
+              <h3 className="text-sm font-medium">Draft a rewrite of your page</h3>
+              <p className="muted text-sm">
+                One model call on {data.rewrite_model}. It rewrites <span className="break-all">{pageUrl}</span> to answer the
+                question{detail.questions.length === 1 ? "" : "s"} directly. The rewrite is added to the world only if it keeps every number
+                and link on the page and adds no number, link or name. Read it before you rely on it: the check cannot tell
+                whether a sentence says something your page does not.
+              </p>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="rewrite-world">
+                  World to add it to
+                  <Select id="rewrite-world" value={world} options={opened.map((w) => ({ value: w.id, label: w.name }))} onChange={setRewriteWorld} />
+                </label>
+                <button type="button" className="btn" disabled={!world || drafting || draft.isPending || !data.model_configured} onClick={() => draft.mutate(world)}>
+                  Draft a rewrite
+                </button>
+              </div>
+              {!data.model_configured ? <p className="notice text-sm">Add a model API key on the server to draft a rewrite.</p> : null}
+              {data.rewrites.length ? (
+                <p className="text-sm" role="status">
+                  {rewriteText(data.rewrites[0])}{" "}
+                  {data.rewrites[0].result?.kept && data.rewrites[0].world_id ? (
+                    <Link className="link" to={`/projects/${projectId}/worlds/${data.rewrites[0].world_id}`}>Read it in the world</Link>
+                  ) : null}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {data.experiment_list.length ? (
             <div>
               <h3 className="text-sm font-medium">Experiments on this pathway</h3>

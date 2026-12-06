@@ -155,7 +155,7 @@ function Offerings({
     queryKey: key,
     queryFn: () => api<{ offerings: Offering[] }>(`/api/v1/projects/${projectId}/offerings`),
   });
-  const blank = { id: "", name: "", summary: "", terms: "" };
+  const blank = { id: "", name: "", summary: "", terms: "", pages: "" };
   const [form, setForm] = useState<typeof blank | null>(null);
   const [error, setError] = useState("");
   const done = () => {
@@ -164,6 +164,7 @@ function Offerings({
     void queryClient.invalidateQueries({ queryKey: key });
     // Directness of every question depends on the terms.
     void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
+    void queryClient.invalidateQueries({ queryKey: ["pathways", projectId] });
     onChanged();
   };
   const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : "Could not save the offering");
@@ -171,7 +172,10 @@ function Offerings({
     mutationFn: (row: typeof blank) =>
       api(row.id ? `/api/v1/offerings/${row.id}` : `/api/v1/projects/${projectId}/offerings`, {
         method: row.id ? "PATCH" : "POST",
-        body: JSON.stringify({ name: row.name, summary: row.summary, terms: list(row.terms) }),
+        body: JSON.stringify({
+          name: row.name, summary: row.summary, terms: list(row.terms),
+          page_urls: row.pages.split("\n").map((line) => line.trim()).filter(Boolean),
+        }),
       }),
     onSuccess: done,
     onError: fail,
@@ -223,10 +227,11 @@ function Offerings({
                     ? row.terms.map((term) => <span key={term} className="class-pill">{term}</span>)
                     : <span className="muted">no words yet</span>}
                 </p>
+                {row.page_urls.length ? <p className="muted mt-1 break-all text-xs">Pages: {row.page_urls.join(", ")}</p> : null}
               </div>
               <div className="whitespace-nowrap">
                 <button type="button" className="btn-quiet" aria-label={`Edit offering: ${row.name}`}
-                  onClick={() => setForm({ id: row.id, name: row.name, summary: row.summary, terms: row.terms.join(", ") })}>Edit</button>
+                  onClick={() => setForm({ id: row.id, name: row.name, summary: row.summary, terms: row.terms.join(", "), pages: row.page_urls.join("\n") })}>Edit</button>
                 <button type="button" className="btn-quiet" aria-label={`Remove offering: ${row.name}`} disabled={remove.isPending}
                   onClick={() => remove.mutate(row.id)}>Remove</button>
               </div>
@@ -247,6 +252,11 @@ function Offerings({
           <label className="text-[13px] font-medium">
             What customers call this kind of thing, separated by commas
             <input className={INPUT} value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} placeholder="bread flour, flour" />
+          </label>
+          <label className="text-[13px] font-medium">
+            Pages on your site about it, one URL per line (optional)
+            <textarea className="mt-1.5 min-h-16 w-full rounded-lg border bg-[var(--surface)] px-3 py-2 text-sm" value={form.pages}
+              onChange={(event) => setForm({ ...form, pages: event.target.value })} placeholder="https://example.com/bread-flour" />
           </label>
           <div className="flex gap-2">
             <button type="submit" className="btn btn-primary" disabled={!form.name.trim() || save.isPending}>{form.id ? "Save offering" : "Add offering"}</button>

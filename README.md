@@ -148,6 +148,41 @@ Things to know:
 - **Several workers are safe.** Proposing questions for a project takes a lock on it, so two
   observations that finish together do not propose the same candidate.
 
+## Finding pathways
+
+A pathway is a customer need one of your offerings could answer, where a real engine answered a
+question about it without citing you. The Pathways page lists them and says, for each, where you
+fell out of the answer and what to test. Nothing on it calls a model except the optional rewrite.
+
+- **A question joins a pathway through its need.** Questions written in Discover have one. For a
+  question you typed, choose its need on the Pathways page, or add a need and the offering that
+  answers it. A search mined from a question takes that question's need.
+- **Only recent observations count.** A question is on a pathway when at least one engine cited
+  you in none of its answers over the last `BRIDGE_WINDOW_DAYS` days (30), under the project's
+  current search setting. Engines are judged one at a time: a question ChatGPT always cites you
+  for can still be a pathway on Claude.
+- **The gap is read from what each engine retrieved.** "Found, not cited": your page was in that
+  engine's search results. "Not found": another engine found a page of yours for the same
+  question, or the offering lists a page, and this engine did not bring it back. "No page":
+  neither. Listing a page on an offering (Discover, edit the offering) is how you say one exists.
+- **Three scores, shown separately.** Relevance is how alike the need and the offering's
+  description are. Openness is the share of those answers with no competitor named or cited; it
+  is empty until the project has a competitor. Reach counts the questions, once per engine, that
+  issue the same searches or cite the same sources. Pathways are sorted by their product. A
+  pathway shows how many answers it rests on; one or two answers can change with the next
+  observation.
+- **Open in Simulate** copies your default world, adds the rule that tests the gap, and opens a
+  new experiment with the pathway's questions selected. The rule is drafted from what was
+  observed, with no model call: your page is listed with the title and snippet a live engine
+  was shown. For "No page" the new page is an outline you must write. Read a drafted rule
+  before you start; nothing runs until you do.
+- **Draft a rewrite** is one model call, started by you, for a world opened from the pathway. It
+  rewrites your page to answer the questions directly and is saved in that world only if every
+  number and link on the page is still there and no number, link or name was added. That check
+  cannot tell whether a sentence says something your page does not, so read the result.
+- **The list keeps itself current.** It is rebuilt from stored observations when you open the
+  page and by an idle worker, never from a model. Dismissing a pathway survives a rebuild.
+
 ## Trying it without keys
 
 Fixture mode replaces the model, the search provider and the embedding model with

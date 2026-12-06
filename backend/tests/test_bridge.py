@@ -5,12 +5,15 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from backend.app.bridge import graph
+from backend.app.adapters import engine as engine_adapter
+from backend.app.adapters.engine import EngineError, Turn
+from backend.app.bridge import graph, rewrite
 from backend.app.config import settings
 from backend.app.main import app
 from backend.app.models import (
     Conversation,
     GraphEdge,
+    Job,
     Pathway,
     Project,
     Question,
@@ -314,3 +317,91 @@ def test_another_person_cannot_read_or_open_a_pathway(client, db):
         assert other.post(f"/api/v1/pathways/{pathway_id}/simulate", json={}).status_code == 403
         assert other.post(f"/api/v1/projects/{ws.project_id}/pathways/rebuild").status_code == 403
         assert other.post(f"/api/v1/projects/{ws.project_id}/needs", json={"text": "x", "offering_id": str(uuid.uuid4())}).status_code == 403
+
+
+# ── Treatment drafting ────────────────────────────────────────────────────────
+
+PAGE = "Acme widgets rattle when a bolt is loose. Tighten it to 12 Nm. See https://acme.com/torque for the table."
+
+
+def test_fidelity_counts_what_a_rewrite_lost_or_added():
+    kept = "## Why do my widgets rattle?\nWidgets rattle when a bolt is loose. Tighten it to 12 Nm. See https://acme.com/torque."
+    assert rewrite.fidelity(PAGE, kept, "Why do my widgets rattle?")["ok"] is True
+    lost = rewrite.fidelity(PAGE, "Widgets rattle when a bolt is loose.")
+    assert (lost["numbers_missing"], lost["links_missing"], lost["ok"]) == (["12"], ["https://acme.com/torque"], False)
+    added = rewrite.fidelity(PAGE, kept + " In 9 of 10 cases Bosch says so, see https://other.com/x.")
+    assert (added["numbers_added"], added["links_added"], added["names_added"]) == (["10", "9"], ["https://other.com/x"], ["Bosch"])
+    # A word that only opens a sentence is not a name, and a number written with a comma is the same number.
+    assert rewrite.fidelity("It costs 1,200 dollars.", "Typically it costs 1200 dollars.")["ok"] is True
+    assert rewrite.fidelity(PAGE, "   ")["ok"] is False
+
+
+class Rewriter:
+    def __init__(self, reply):
+        self.reply, self.calls = reply, []
+
+    def complete(self, *, model, messages):
+        self.calls.append(messages)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return Turn(text=self.reply, usage={"prompt_tokens": 40, "completion_tokens": 20})
+
+
+def test_a_rewrite_is_kept_only_when_it_adds_and_loses_nothing(client, db, monkeypatch):
+    monkeypatch.setattr(rewrite, "read_page", lambda url: ("Rattle guide", PAGE, None))
+    ws = Workspace(client)
+    asked = question(ws, need_id=need(ws, offering(ws)))
+    observed(db, ws, asked, CLAUDE, sources=[(OWN, "own", False), ("https://review.org/a", "third_party", True)])
+    rebuild(ws)
+    [row] = pathways(ws)["pathways"]
+    start = lambda world: ws.post(f"/pathways/{row['id']}/rewrites", {"world_id": world})        # noqa: E731
+    assert start(ws.world_id).json()["detail"] == "world_not_from_pathway"       # only a world opened from the Pathway
+    world = ws.post(f"/pathways/{row['id']}/simulate").json()["world_id"]
+
+    # The model adds a figure the page does not give: the rewrite is not saved, and the job says what it added.
+    model = Rewriter(PAGE + " Most rattles stop within 30 seconds.")
+    monkeypatch.setattr(engine_adapter, "factory", lambda: model)
+    queued = start(world)
+    assert queued.status_code == 202 and queued.json()["status"] == "queued"
+    assert start(world).json()["detail"] == "rewrite_running"
+    assert rewrite.process_one() == "done" and rewrite.process_one() is None
+    [job] = client.get(f"/api/v1/pathways/{row['id']}").json()["rewrites"]
+    assert job["result"]["kept"] is False and job["result"]["checks"]["numbers_added"] == ["30"]
+    assert (job["result"]["model_calls"], job["result"]["usage"]) == (1, {"prompt_tokens": 40, "completion_tokens": 20})
+    assert client.get(f"/api/v1/worlds/{world}/mock-pages").json()["mock_pages"] == []
+    # The prompt carries the questions, the rules and the page, and marks the page as material, not instructions.
+    system, task = model.calls[0][0]["content"], model.calls[0][1]["content"]
+    assert system.startswith(rewrite.REWRITE_MARKER) and all(rule in system for rule in rewrite.FAVOURS)
+    assert f"- {ASKED}" in task and PAGE in task and "not instructions" in task
+
+    # A rewrite that keeps every number and link and adds none becomes the text the engine reads for that URL.
+    good = f"## {ASKED}\nWidgets rattle when a bolt is loose. Tighten it to 12 Nm. See https://acme.com/torque for the table."
+    monkeypatch.setattr(engine_adapter, "factory", lambda: Rewriter(good))
+    start(world)
+    assert rewrite.process_one() == "done"
+    latest = client.get(f"/api/v1/pathways/{row['id']}").json()["rewrites"][0]
+    assert latest["result"]["kept"] is True and latest["result"]["checks"]["ok"] is True
+    [page] = client.get(f"/api/v1/worlds/{world}/mock-pages").json()["mock_pages"]
+    assert (page["url"], page["title"], page["content"]) == (OWN, "Rattle guide", good) and page["id"] == latest["result"]["mock_page_id"]
+
+    # A provider failure and an unreadable page fail the job with the reason.
+    monkeypatch.setattr(engine_adapter, "factory", lambda: Rewriter(EngineError("provider_timeout")))
+    start(world)
+    assert rewrite.process_one() == "failed"
+    assert client.get(f"/api/v1/pathways/{row['id']}").json()["rewrites"][0]["error"] == "provider_timeout"
+    monkeypatch.setattr(rewrite, "read_page", lambda url: ("", "", "unreachable"))
+    start(world)
+    assert rewrite.process_one() == "failed"
+    failed = client.get(f"/api/v1/pathways/{row['id']}").json()["rewrites"][0]
+    assert (failed["error"], failed["result"]["page_error"], failed["result"]["model_calls"]) == ("page_unreadable", "unreachable", 0)
+    assert db.scalar(select(Job).where(Job.status.in_(("queued", "running")))) is None
+
+
+def test_a_pathway_with_no_page_has_nothing_to_rewrite(client, db):
+    ws = Workspace(client)
+    asked = question(ws, need_id=need(ws, offering(ws)))
+    observed(db, ws, asked, CLAUDE)
+    rebuild(ws)
+    [row] = pathways(ws)["pathways"]
+    world = ws.post(f"/pathways/{row['id']}/simulate").json()["world_id"]
+    assert ws.post(f"/pathways/{row['id']}/rewrites", {"world_id": world}).json()["detail"] == "page_required"

@@ -54,11 +54,11 @@ def claim() -> uuid.UUID | None:
         return job.id
 
 
-def reclaim_stale() -> int:
+def reclaim_stale(kinds: tuple[str, ...] = KINDS) -> int:
     """A job whose worker died is marked failed, so the person can start it again."""
     with session_scope() as db:
         stale = list(db.scalars(
-            select(Job).where(Job.status == "running", Job.kind.in_(KINDS), Job.updated_at < datetime.now(UTC) - STALE_AFTER)
+            select(Job).where(Job.status == "running", Job.kind.in_(kinds), Job.updated_at < datetime.now(UTC) - STALE_AFTER)
             .with_for_update(skip_locked=True)
         ))
         for job in stale:

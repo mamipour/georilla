@@ -26,6 +26,8 @@ const MESSAGES: Record<string, string> = {
   offering_not_in_project: "Choose one of this project's offerings.",
   need_not_in_project: "That need no longer exists.",
   pathway_not_in_project: "That pathway no longer exists.",
+  rewrite_running: "A rewrite is already being drafted for this pathway.",
+  world_not_from_pathway: "Choose a world that was opened from this pathway.",
   invalid_credentials: "Wrong username or password.",
   too_many_attempts: "Too many failed sign-ins. Wait 15 minutes and try again.",
   csrf_failed: "Your session is out of date. Reload the page and try again.",

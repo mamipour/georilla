@@ -71,11 +71,30 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("heading", { name: NEED, level: 1 })).toBeVisible();
 
-  // The pathway lists the experiment that tests it, and can be set aside.
+  // The owner says which page is about the offering. The gap is then that the engines did not find it.
+  await page.getByRole("link", { name: "Discover", exact: true }).click();
+  const selling = page.getByRole("region", { name: "What you sell" });
+  await selling.getByRole("button", { name: "Edit offering: Workshop widgets" }).click();
+  await selling.getByLabel("Pages on your site about it, one URL per line (optional)").fill("https://acme.com/widgets");
+  await selling.getByRole("button", { name: "Save offering" }).click();
+  await expect(selling.getByText("Pages: https://acme.com/widgets")).toBeVisible();
+
+  // The pathway lists the experiment that tests it.
   await page.getByRole("link", { name: "Pathways", exact: true }).click();
+  await expect(list.getByRole("row", { name: new RegExp(NEED) }).getByText("Not found")).toBeVisible();
   await expect(list.getByRole("row", { name: new RegExp(NEED) }).getByText("1 experiment")).toBeVisible();
   await list.getByRole("link", { name: NEED }).click();
   await expect(page.getByRole("region", { name: "Test it" }).getByRole("link", { name: NEED })).toBeVisible();
+
+  // A rewrite of the page is drafted with one model call, and kept because it adds and loses nothing.
+  const drafting = page.getByRole("group", { name: "Draft a rewrite" });
+  await expect(drafting.getByText(/One model call on chat-latest\. It rewrites https:\/\/acme\.com\/widgets/)).toBeVisible();
+  await drafting.getByRole("button", { name: "Draft a rewrite" }).click();
+  await expect(drafting.getByText(/The rewrite kept every number and link and added none/)).toBeVisible({ timeout: 30_000 });
+  await expect(drafting.getByRole("link", { name: "Read it in the world" })).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // A pathway can be set aside.
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
   await page.getByRole("link", { name: "All pathways" }).click();
