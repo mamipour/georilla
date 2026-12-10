@@ -56,13 +56,18 @@ test("a supported experiment is followed on real engines, graded, and shared rea
   expect(await seriousViolations(page)).toEqual([]);
 
   // Record the change that shipped. Before saving, the form says whether the days before it can be graded against.
+  // It opens in a dialog over the table, so the list stays where it was.
   await table.getByRole("link", { name: "Record shipped change" }).click();
-  await expect(page.getByRole("heading", { name: EXPERIMENT, level: 1 })).toBeVisible();
-  const form = page.getByRole("form", { name: "Record shipped change" });
+  const dialog = page.getByRole("dialog", { name: "Record the shipped change" });
+  const form = dialog.getByRole("form", { name: "Record shipped change" });
   await form.getByLabel("Page that changed").fill(PAGE_URL);
   await form.getByLabel("Day it went live (UTC)").fill(daysAgo(12));
   await expect(form.getByText("ChatGPT: 210 answers on 14 of the 14 days before: enough to grade against.")).toBeVisible();
   await form.getByRole("button", { name: "Record shipped change" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(table.getByText(PAGE_URL)).toBeVisible();
+  await table.getByRole("link", { name: EXPERIMENT }).click();
+  await expect(page.getByRole("heading", { name: EXPERIMENT, level: 1 })).toBeVisible();
 
   // Day 7 has passed and is graded from the stored answers. The later checkpoints say when they fall.
   const chatgpt = page.getByRole("region", { name: "ChatGPT live results" });

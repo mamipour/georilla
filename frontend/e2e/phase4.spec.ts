@@ -75,8 +75,9 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await page.getByRole("link", { name: "Discover", exact: true }).click();
   const selling = page.getByRole("region", { name: "What you sell" });
   await selling.getByRole("button", { name: "Edit offering: Workshop widgets" }).click();
-  await selling.getByLabel("Pages on your site about it, one URL per line (optional)").fill("https://acme.com/widgets");
-  await selling.getByRole("button", { name: "Save offering" }).click();
+  const editing = page.getByRole("dialog", { name: "Edit offering" });
+  await editing.getByLabel("Pages on your site about it, one URL per line (optional)").fill("https://acme.com/widgets");
+  await editing.getByRole("button", { name: "Save offering" }).click();
   await expect(selling.getByText("Pages: https://acme.com/widgets")).toBeVisible();
 
   // The pathway lists the experiment that tests it.

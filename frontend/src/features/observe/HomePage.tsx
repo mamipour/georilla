@@ -8,6 +8,9 @@ import { verdictLabel, type Verdict } from "@/features/experiments/types";
 import type { ProjectHome, Waiting } from "@/features/observe/types";
 import { SiteIcon } from "@/components/SiteIcon";
 import { InfoTip } from "@/components/Tooltip";
+import { ModalLink } from "@/components/ModalLink";
+import { RECORD_PARAM, RecordChangeDialog } from "@/features/validate/ShippedChange";
+import { SETTINGS_PARAM, SettingsDialog } from "@/features/projects/SettingsDialog";
 
 const FAILURE: Record<string, string> = {
   provider_auth: "the engine rejected the API key",
@@ -38,6 +41,8 @@ export function HomePage() {
 
   return (
     <div className="page">
+      <RecordChangeDialog projectId={projectId} />
+      <SettingsDialog projectId={projectId} />
       <div className="page-wide">
         <div>
           <h1 className="page-title page-heading mb-1"><SiteIcon projectId={projectId} name={data.name} /><span className="min-w-0">{data.name}</span></h1>
@@ -142,7 +147,7 @@ export function HomePage() {
               ? `Daily schedule on${observation.next_observation_at ? `; next batch ${momentText(observation.next_observation_at)}` : ""}.`
               : "Daily schedule off."}{" "}
             {observation.search_forced ? "Every observation is made to search the web." : "Engines decide for themselves whether to search."}{" "}
-            <Link className="link" to={`${base}/settings`}>Change in Settings</Link>
+            <ModalLink name={SETTINGS_PARAM} value="engines" className="link">Change in Settings</ModalLink>
           </p>
         </section>
       </div>
@@ -195,7 +200,7 @@ function WaitingItem({ item, base }: { item: Waiting; base: string }) {
         </>
       );
     case "add_competitors":
-      return <><Link className="link" to={`${base}/settings`}>Add competitors</Link>: without them, open ground cannot be measured.</>;
+      return <><ModalLink name={SETTINGS_PARAM} value="competitors" className="link">Add competitors</ModalLink>: without them, open ground cannot be measured.</>;
     case "observation_failures":
       return <>{item.count} observation run{item.count === 1 ? "" : "s"} failed today: {FAILURE[item.category] ?? item.category}.</>;
     case "start_experiment":
@@ -203,7 +208,7 @@ function WaitingItem({ item, base }: { item: Waiting; base: string }) {
     case "record_shipped_change":
       return (
         <>
-          <Link className="link" to={`${base}/outcomes/${item.experiment_id}`}>Record the shipped change</Link> for {item.name}:
+          <ModalLink name={RECORD_PARAM} value={item.experiment_id} className="link">Record the shipped change</ModalLink> for {item.name}:
           its effect was supported, and a live rise can only be verified against a change on record.
         </>
       );

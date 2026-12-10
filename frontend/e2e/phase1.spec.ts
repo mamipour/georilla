@@ -84,18 +84,29 @@ test("a question is observed on real engines and an experiment measures a treatm
   await expect(chatgpt.getByText("Already a question")).toBeVisible();
   await expect(page.getByRole("region", { name: "Claude (Anthropic API with web search)" }).getByText("5 completed")).toBeVisible({ timeout: 60_000 });
   expect(await seriousViolations(page)).toEqual([]);
+  // An answer opens in a side panel beside the figures, and the address names it.
   await chatgpt.getByRole("link", { name: "Answer 1" }).click();
-  await expect(page.getByText("This answer is one observation of a real AI engine")).toBeVisible();
-  await expect(page.locator("a.cite-chip").first()).toHaveAttribute("href", "https://reviews.example.org/roundup");
+  const sheet = page.getByRole("dialog", { name: /: answer 1$/ });
+  await expect(page).toHaveURL(/[?&]answer=/);
+  await expect(sheet.locator("a.cite-chip").first()).toHaveAttribute("href", "https://reviews.example.org/roundup");
   // The answer names the competitor: highlighted in the text and listed beside what the engine searched and cited.
-  await expect(page.getByRole("article", { name: "Assistant answer" }).locator("mark.mention-competitor").first()).toHaveText("Example Reviews");
-  const about = page.getByRole("region", { name: "About this answer" });
+  await expect(sheet.locator("mark.mention-competitor").first()).toHaveText("Example Reviews");
+  const about = sheet.getByRole("region", { name: "About this answer" });
   await expect(about.getByText("competitor, named first")).toBeVisible();
   await expect(about.getByText(QUESTIONS[0])).toBeVisible();
   await expect(about.getByText("Cited (2)")).toBeVisible();
   await about.getByText("Raw response from the engine").click();
   await expect(about.getByLabel("Raw response")).toContainText("resp_fixture");
   expect(await seriousViolations(page)).toEqual([]);
+  // Escape closes the panel and leaves the address as it was.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]answer=/);
+  // The full conversation is one more click away.
+  await chatgpt.getByRole("link", { name: "Answer 1" }).click();
+  await sheet.getByRole("link", { name: "Open the full conversation" }).click();
+  await expect(page.getByText("This answer is one observation of a real AI engine")).toBeVisible();
+  await expect(page.getByRole("article", { name: "Assistant answer" }).locator("mark.mention-competitor").first()).toHaveText("Example Reviews");
   await page.goto(`${projectUrl}/questions`);
   // The list sorts open ground first; this question has none, because a competitor is cited in every answer.
   const observedRow = page.getByRole("row", { name: new RegExp(QUESTIONS[0]) });
@@ -158,8 +169,14 @@ test("a question is observed on real engines and an experiment measures a treatm
 
   // A treatment answer is a read-only record that cites the injected page.
   await page.getByRole("link", { name: "Treatment answer 1" }).first().click();
+  const answer = page.getByRole("dialog", { name: /^Treatment answer 1$/ });
+  await expect(answer.getByText("Simulated", { exact: true })).toBeVisible();
+  await expect(answer.locator("a.cite-chip").first()).toHaveAttribute("href", "https://acme.com/crm");
+  // → steps to the next answer in the table.
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog", { name: /^Treatment answer 2$/ })).toBeVisible();
+  await page.getByRole("dialog").getByRole("link", { name: "Open the full conversation" }).click();
   await expect(page.getByText("This answer is one run of an experiment.")).toBeVisible();
-  await expect(page.locator("a.cite-chip").first()).toHaveAttribute("href", "https://acme.com/crm");
   await expect(page.getByLabel("Question")).toHaveCount(0);
 
   // The rule now shows that it fired.

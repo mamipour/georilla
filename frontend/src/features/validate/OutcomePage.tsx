@@ -1,13 +1,15 @@
-import { Pencil, Rocket, Undo2 } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { momentText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { percent, signedPoints } from "@/features/experiments/types";
 import { ScheduleNotice } from "@/features/validate/OutcomesPage";
 import { GradeCell } from "@/features/validate/OutcomesTable";
 import { TrendChart } from "@/features/validate/TrendChart";
+import { ChangeFields } from "@/features/validate/ShippedChange";
+import { SettingsDialog } from "@/features/projects/SettingsDialog";
 import {
   coverageText,
   dayText,
@@ -16,14 +18,11 @@ import {
   predictionText,
   type Cell,
   type OutcomeDetail,
-  type Tracking,
 } from "@/features/validate/types";
 import { Button } from "@/components/Button";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { Badge } from "@/components/Badge";
 
-const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
-const today = () => new Date().toISOString().slice(0, 10);
 
 export function OutcomePage() {
   const { projectId = "", experimentId = "" } = useParams();
@@ -73,6 +72,7 @@ export function OutcomePage() {
   const change = data.shipped_change;
   return (
     <div className="page">
+      <SettingsDialog projectId={projectId} />
       <div className="page-wide">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -111,7 +111,7 @@ export function OutcomePage() {
           </div>
         </dl>
 
-        <ScheduleNotice schedule={data.schedule} projectId={projectId} questions={data.experiment.questions.length} />
+        <ScheduleNotice schedule={data.schedule} questions={data.experiment.questions.length} />
         <ChangeForm data={data} onDone={refresh} />
 
         {data.targets.length === 0 ? (
@@ -253,51 +253,8 @@ function CheckpointRow({ cell }: { cell: Cell }) {
 /** Record the change that shipped, correct it, or withdraw it. Every one of these adds a record. */
 function ChangeForm({ data, onDone }: { data: OutcomeDetail; onDone: () => void }) {
   const current = data.shipped_change;
-  const experimentId = data.experiment.id;
   const [open, setOpen] = useState(!current);
-  const [url, setUrl] = useState(current?.url ?? data.experiment.target_pages[0] ?? "");
-  const [appliedOn, setAppliedOn] = useState(current?.applied_on?.slice(0, 10) ?? today());
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(appliedOn);
-  const tracking = useQuery({
-    queryKey: ["tracking", experimentId, appliedOn],
-    queryFn: () => api<Tracking>(`/api/v1/experiments/${experimentId}/tracking?applied_on=${appliedOn}`),
-    enabled: open && valid,
-  });
-  const fail = (fallback: string) => (err: unknown) => {
-    setSaved("");
-    setError(err instanceof ApiError ? err.message : fallback);
-  };
-  const done = (message: string) => () => {
-    setError("");
-    setNote("");
-    setSaved(message);
-    setOpen(false);
-    onDone();
-  };
-  const record = useMutation({
-    mutationFn: () =>
-      api(`/api/v1/experiments/${experimentId}/shipped-changes`, {
-        method: "POST",
-        body: JSON.stringify({ url: url.trim(), applied_on: appliedOn, note: note.trim() }),
-      }),
-    onSuccess: done("Recorded."),
-    onError: fail("Could not record the change"),
-  });
-  const withdraw = useMutation({
-    mutationFn: () =>
-      api(`/api/v1/experiments/${experimentId}/shipped-changes/withdraw`, { method: "POST", body: JSON.stringify({ note: note.trim() }) }),
-    onSuccess: done("Withdrawn."),
-    onError: fail("Could not withdraw the record"),
-  });
-
-  function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    record.mutate();
-  }
 
   return (
     <section className="panel grid gap-3 p-5" aria-label="Shipped change">
@@ -313,54 +270,15 @@ function ChangeForm({ data, onDone }: { data: OutcomeDetail; onDone: () => void 
           {current ? <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}><Pencil aria-hidden />Correct or withdraw</Button> : null}
         </span>
       </div>
-      {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
       {open ? (
-        <form className="grid gap-3" onSubmit={onSubmit} aria-label="Record shipped change">
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-            <label className="text-[13px] font-medium" htmlFor="change-url">
-              Page that changed
-              <input id="change-url" type="url" inputMode="url" className={INPUT} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/guide" />
-            </label>
-            <label className="text-[13px] font-medium" htmlFor="change-date">
-              Day it went live (UTC)
-              <input id="change-date" type="date" className={INPUT} value={appliedOn} max={today()} onChange={(e) => setAppliedOn(e.target.value)} />
-            </label>
-          </div>
-          <label className="text-[13px] font-medium" htmlFor="change-note">
-            Note (optional)
-            <input id="change-note" className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
-          </label>
-          {tracking.data ? (
-            <div className="text-sm" role="status" aria-label="Live answers before this day">
-              {tracking.data.targets.length === 0 ? (
-                <p className="notice">
-                  No engine has answered these questions in the {tracking.data.before_days} days before {dayText(tracking.data.applied_on)},
-                  so a change dated here cannot be graded.
-                </p>
-              ) : (
-                <ul className="grid gap-1">
-                  {tracking.data.targets.map((target) => (
-                    <li key={target.key}><span className="font-medium">{target.engine}:</span> {coverageText(target.coverage, tracking.data.before_days)}</li>
-                  ))}
-                </ul>
-              )}
-              <p className="muted mt-1 text-xs">The first checkpoint would fall on {dayText(tracking.data.first_checkpoint_on)}.</p>
-            </div>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="default" disabled={!url.trim() || !valid || record.isPending}><Rocket aria-hidden />
-              {current ? "Record a correction" : "Record shipped change"}
-            </Button>
-            {current ? (
-              <Button type="button" variant="outline" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}><Undo2 aria-hidden />Withdraw the record</Button>
-            ) : null}
-          </div>
-          {current ? (
-            <p className="muted text-xs">
-              A correction or a withdrawal starts the checkpoints again from the new day. The grades already made stay in the history.
-            </p>
-          ) : null}
-        </form>
+        <ChangeFields
+          data={data}
+          onDone={(message) => {
+            setSaved(message);
+            setOpen(false);
+            onDone();
+          }}
+        />
       ) : null}
     </section>
   );

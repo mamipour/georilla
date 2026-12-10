@@ -11,6 +11,8 @@ import { percent } from "@/features/experiments/types";
 import { PageHeading } from "@/components/sections";
 import { Button } from "@/components/Button";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
+import { ModalLink } from "@/components/ModalLink";
+import { SETTINGS_PARAM, SettingsDialog } from "@/features/projects/SettingsDialog";
 
 type Shown = "open" | "dismissed";
 
@@ -87,6 +89,7 @@ export function PathwaysPage() {
 
   return (
     <div className="page">
+      <SettingsDialog projectId={projectId} />
       <div className="page-wide">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <PageHeading section="pathways">Pathways</PageHeading>
@@ -107,7 +110,7 @@ export function PathwaysPage() {
         {data && !data.has_competitors ? (
           <p className="notice text-sm">
             Openness is empty until the project has at least one competitor.{" "}
-            <Link className="link" to={`/projects/${projectId}/settings`}>Add one in Settings</Link>
+            <ModalLink name={SETTINGS_PARAM} value="competitors" className="link">Add one in Settings</ModalLink>
           </p>
         ) : null}
 

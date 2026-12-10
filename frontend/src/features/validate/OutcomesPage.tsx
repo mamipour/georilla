@@ -2,18 +2,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "@/api/client";
+import { RecordChangeDialog } from "@/features/validate/ShippedChange";
 import { HitRates, OutcomesTable } from "@/features/validate/OutcomesTable";
 import { ShareButton } from "@/features/validate/ShareLinks";
 import { liveRuns, scheduleCost, type OutcomesOverview, type Schedule } from "@/features/validate/types";
 import { PageHeading } from "@/components/sections";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { Badge } from "@/components/Badge";
+import { ModalLink } from "@/components/ModalLink";
+import { SETTINGS_PARAM, SettingsDialog } from "@/features/projects/SettingsDialog";
 
 /** Grades are read from the daily answers, so say what tracking costs and whether it is running. */
-export function ScheduleNotice({ schedule, projectId, questions }: { schedule: Schedule; projectId: string; questions?: number }) {
+export function ScheduleNotice({ schedule, questions }: { schedule: Schedule; questions?: number }) {
   const runs = liveRuns(schedule.runs_per_day);
   const whole = scheduleCost(schedule);
-  const settings = <Link className="link" to={`/projects/${projectId}/settings`}>Settings</Link>;
+  const settings = <ModalLink name={SETTINGS_PARAM} value="engines" className="link">Settings</ModalLink>;
   if (!schedule.enabled) {
     return (
       <p className="notice text-sm">
@@ -58,6 +61,8 @@ export function OutcomesPage() {
   const base = `/projects/${projectId}`;
   return (
     <div className="page">
+      <RecordChangeDialog projectId={projectId} />
+      <SettingsDialog projectId={projectId} />
       <div className="page-wide">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <PageHeading section="outcomes">Outcomes</PageHeading>
@@ -86,7 +91,7 @@ export function OutcomesPage() {
 
         {data && data.experiments.length > 0 ? (
           <>
-            <ScheduleNotice schedule={data.schedule} projectId={projectId} />
+            <ScheduleNotice schedule={data.schedule} />
             <HitRates rates={data.hit_rate} />
             <section className="panel overflow-x-auto p-4" aria-label="Outcomes" tabIndex={0}>
               <OutcomesTable data={data} base={base} />

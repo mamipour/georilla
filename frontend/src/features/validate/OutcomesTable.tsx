@@ -17,6 +17,8 @@ import {
   type OutcomesSummary,
 } from "@/features/validate/types";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
+import { ModalLink } from "@/components/ModalLink";
+import { RECORD_PARAM } from "@/features/validate/ShippedChange";
 
 // The chart library is fetched with the first sparkline, not with the app.
 const Sparkline = lazy(() => import("@/features/validate/Sparkline").then((module) => ({ default: module.Sparkline })));
@@ -100,7 +102,7 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
                   <>
                     <span className="block">Not recorded</span>
                     <span className="muted block">Counted from {dayText(row.reference_date)}, when the experiment finished</span>
-                    {base && row.id ? <Link className="link" to={`${base}/outcomes/${row.id}`}>Record shipped change</Link> : null}
+                    {base && row.id ? <ModalLink name={RECORD_PARAM} value={row.id} className="link">Record shipped change</ModalLink> : null}
                   </>
                 )}
               </span>

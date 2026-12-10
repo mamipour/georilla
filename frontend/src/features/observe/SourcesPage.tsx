@@ -152,13 +152,14 @@ export function SourcesPage() {
 function QuestionLinks({ projectId, questions, count }: { projectId: string; questions: QuestionRef[]; count: number }) {
   if (count === 0) return <span className="muted">Retrieved, never cited</span>;
   return (
-    <ul className="grid gap-0.5">
+    // One bullet per question with a hanging indent, so a question that wraps still reads as one item.
+    <ul className="link-list grid gap-1.5">
       {questions.map((question) => (
         <li key={question.id}>
           <Link className="link" to={`/projects/${projectId}/questions/${question.id}`}>{question.text}</Link>
         </li>
       ))}
-      {count > questions.length ? <li className="muted">and {count - questions.length} more</li> : null}
+      {count > questions.length ? <li className="muted list-none">and {count - questions.length} more</li> : null}
     </ul>
   );
 }

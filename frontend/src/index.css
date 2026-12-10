@@ -110,6 +110,10 @@
   --success-soft: #ecfdf5;
   --warning-soft: #fffbeb;
   --primary-soft: #eff4ff;
+  /* Information: the help icons. Sky blue, so help never looks like a button. */
+  --info: #0284c7;
+  --info-strong: #0369a1;
+  --info-soft: #e0f2fe;
   --primary-soft-hover: #e0e9ff;
   --neutral-soft: #f1f5f9;
   --neutral-soft-hover: #e2e8f0;
@@ -175,6 +179,9 @@ html[data-theme="dark"] {
   --success-soft: rgba(52, 211, 153, 0.14);
   --warning-soft: rgba(251, 191, 36, 0.14);
   --primary-soft: rgba(142, 176, 255, 0.14);
+  --info: #38bdf8;
+  --info-strong: #7dd3fc;
+  --info-soft: rgba(56, 189, 248, 0.14);
   --primary-soft-hover: rgba(142, 176, 255, 0.22);
   --neutral-soft: #1c2533;
   --neutral-soft-hover: #253044;
@@ -339,8 +346,33 @@ input[type="radio"]:focus-visible {
   from { opacity: 0; transform: translateY(6px) scale(0.985); }
 }
 
+/* Side sheet (components/Dialog.tsx Sheet): the page stays visible on the left, lightly dimmed. */
+.sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(18, 21, 26, 0.25);
+  animation: fade-in 120ms ease-out;
+}
+.sheet {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100vw);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: -12px 0 32px rgba(15, 23, 42, 0.12);
+  animation: slide-in 160ms ease-out;
+}
+.sheet:focus-visible { outline: none; }
+@keyframes slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .dialog-overlay, .dialog, .menu, .select-menu { animation: none; }
+  .dialog-overlay, .dialog, .menu, .select-menu, .sheet-overlay, .sheet { animation: none; }
 }
 
 button[class*="3457d5"] {
@@ -1707,10 +1739,11 @@ label:not(.sr-only) {
 .class-pill {
   display: inline-flex;
   align-items: center;
-  border: 0;
+  /* Tags have a dashed grey edge; the 1px border replaces 1px of padding so the height stays. */
+  border: 1px dashed color-mix(in srgb, var(--muted) 45%, var(--surface));
   border-radius: 4px;
   background: var(--neutral-soft);
-  padding: 1px 6px;
+  padding: 0 5px;
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
@@ -2399,20 +2432,21 @@ html[data-theme="dark"] .tip {
   width: 22px;
   height: 22px;
   border-radius: 999px;
-  color: var(--muted);
+  color: var(--info);
   vertical-align: middle;
 }
 .info-tip-trigger:hover,
 .info-tip-trigger[data-state="open"] {
-  background: var(--quiet-hover);
-  color: var(--foreground);
+  background: var(--info-soft);
+  color: var(--info-strong);
 }
 .info-tip {
   z-index: 70;
   display: grid;
   gap: 8px;
   max-width: 340px;
-  border: 1px solid var(--border);
+  /* Sky-blue edge, the same colour as the help icon, softened so it frames the text. */
+  border: 1px solid color-mix(in srgb, var(--info) 55%, var(--surface));
   border-radius: 8px;
   background: var(--surface);
   padding: 12px 14px;
@@ -2441,14 +2475,30 @@ table, .stat-value, [data-numeric] { font-variant-numeric: tabular-nums; }
 .class-pill-own { box-shadow: inset 2px 0 0 var(--success); }
 .class-pill-competitor { box-shadow: inset 2px 0 0 var(--warning); }
 
-/* Badge component (components/Badge.tsx). */
+/* Badge component (components/Badge.tsx). Tags are dashed grey; simulated is dashed plum and rounded. */
 .badge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; font-weight: 500; line-height: 18px; }
 .badge-status { border-radius: 999px; padding: 2px 9px; }
 .badge-status::before { width: 6px; height: 6px; border-radius: 999px; background: currentColor; content: ""; }
-.badge-tag { border-radius: 4px; padding: 1px 6px; font-weight: 400; background: var(--neutral-soft); color: var(--muted); }
+.badge-tag { border: 1px dashed color-mix(in srgb, var(--muted) 45%, var(--surface)); border-radius: 4px; padding: 0 5px; font-weight: 400; background: var(--neutral-soft); color: var(--muted); }
 .badge-sim { border: 1px dashed var(--simulated); border-radius: 999px; padding: 1px 9px; background: var(--simulated-soft); color: var(--simulated); }
 .tone-neutral { background: var(--neutral-soft); color: var(--muted); }
 .tone-success { background: var(--success-soft); color: var(--success); }
 .tone-warning { background: var(--warning-soft); color: var(--warning); }
 .tone-danger { background: var(--danger-soft); color: var(--destructive); }
 .tone-info { background: var(--primary-soft); color: var(--primary); }
+
+/* Icon colours inside buttons: edit is blue; remove, archive, cancel and reject (the X) are red. Only the icon, not the text. */
+button .lucide-pencil, a .lucide-pencil { color: var(--primary); }
+button .lucide-trash, button .lucide-archive, button:not(.icon-plain) .lucide-x { color: var(--destructive); }
+/* A close button's X stays plain: closing is not a rejection. */
+
+/* A list of links that may wrap: a muted bullet with a hanging indent, underline only on hover. */
+.link-list { list-style: disc; padding-left: 1.1em; }
+.link-list > li::marker { color: var(--muted); }
+.link-list > li.list-none { list-style: none; margin-left: -1.1em; }
+.link-list .link { text-decoration: none; }
+.link-list .link:hover, .link-list .link:focus-visible { text-decoration: underline; }
+
+/* A settings section shown in a dialog: the dialog is the card, so the section loses its own. */
+.settings-dialog .panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; }
+.settings-dialog .panel > h2 { padding-right: 40px; font-size: 18px; }

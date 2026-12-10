@@ -21,6 +21,9 @@ import { ShareButton } from "@/features/validate/ShareLinks";
 import { Button, buttonVariants } from "@/components/Button";
 import { Badge, EXPERIMENT_STATUS_TONE } from "@/components/Badge";
 import { Tooltip } from "@/components/Tooltip";
+import { AnswerLink, AnswerPanel, type AnswerRef } from "@/features/conversation/AnswerPanel";
+import { ModalLink } from "@/components/ModalLink";
+import { RECORD_PARAM, RecordChangeDialog } from "@/features/validate/ShippedChange";
 
 const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
   { key: "visibility_share", label: "Visibility share", primary: true },
@@ -86,6 +89,7 @@ export function ExperimentPage() {
 
   return (
     <div className="page">
+      <RecordChangeDialog projectId={projectId} />
       <div className="page-wide">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -149,7 +153,7 @@ export function ExperimentPage() {
               The effect is supported in the simulated engine. Ship the change on your site, record it, and GeoRilla
               checks 7, 14 and 28 days later whether the real engines moved.
             </p>
-            <Link className={buttonVariants({ variant: "default" })} to={`/projects/${projectId}/outcomes/${row.id}`}>Record shipped change</Link>
+            <ModalLink name={RECORD_PARAM} value={row.id} className={buttonVariants({ variant: "default" })}>Record shipped change</ModalLink>
           </section>
         ) : null}
 
@@ -293,11 +297,12 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
           </thead>
           <tbody>
             {result.questions.map((question) => (
-              <QuestionRow key={question.question_id} question={question} projectId={projectId} />
+              <QuestionRow key={question.question_id} question={question} />
             ))}
           </tbody>
         </table>
       </section>
+      <AnswerPanel projectId={projectId} answers={answerList(result)} />
 
       <p className="muted text-xs">
         {result.tokens.prompt.toLocaleString()} prompt and {result.tokens.completion.toLocaleString()} completion tokens
@@ -307,12 +312,23 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
   );
 }
 
-function QuestionRow({ question, projectId }: { question: QuestionResult; projectId: string }) {
+/** Every answer in the table, question by question, baseline before treatment: the panel's order. */
+function answerList(result: ExperimentResult): AnswerRef[] {
+  return result.questions.flatMap((question) =>
+    (["baseline", "treatment"] as const).flatMap((side) => {
+      const ids = question[side].conversation_ids;
+      const word = side === "baseline" ? "Baseline" : "Treatment";
+      return ids.map((id, index) => ({ id, label: `${word} answer ${index + 1}` }));
+    }),
+  );
+}
+
+function QuestionRow({ question }: { question: QuestionResult }) {
   const links = (ids: string[], label: string) =>
     ids.map((id, index) => (
-      <Link key={id} className="link" to={`/projects/${projectId}/conversations/${id}`} aria-label={`${label} answer ${index + 1}`}>
+      <AnswerLink key={id} id={id} className="link" aria-label={`${label} answer ${index + 1}`}>
         {index + 1}
-      </Link>
+      </AnswerLink>
     ));
   return (
     <tr>

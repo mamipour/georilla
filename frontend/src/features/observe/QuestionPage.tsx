@@ -10,6 +10,7 @@ import { percent } from "@/features/experiments/types";
 import { CLASS_LABEL, rate, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
 import { Button } from "@/components/Button";
 import { Tooltip } from "@/components/Tooltip";
+import { AnswerLink, AnswerPanel } from "@/features/conversation/AnswerPanel";
 import { Badge } from "@/components/Badge";
 
 export function QuestionPage() {
@@ -82,6 +83,12 @@ export function QuestionPage() {
         {targets.map((target) => (
           <TargetSection key={target.target} target={target} projectId={projectId} simulatedRuns={data?.simulated_runs ?? 0} hasCompetitors={data?.has_competitors ?? false} />
         ))}
+        <AnswerPanel
+          projectId={projectId}
+          answers={targets.flatMap((target) =>
+            target.run_list.map((run, index) => ({ id: run.conversation_id, label: `${target.label}: answer ${target.run_list.length - index}` })),
+          )}
+        />
       </div>
     </div>
   );
@@ -205,9 +212,9 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
                     : run.cited ? "cited you" : run.mentioned ? (run.not_found ? "could not find you" : "named you") : "";
                   return (
                     <li key={run.id}>
-                      <Link className="link" to={`/projects/${projectId}/conversations/${run.conversation_id}`}>
+                      <AnswerLink id={run.conversation_id} className="link">
                         Answer {target.run_list.length - index}
-                      </Link>
+                      </AnswerLink>
                       {note ? <span className="muted"> {note}</span> : null}
                     </li>
                   );

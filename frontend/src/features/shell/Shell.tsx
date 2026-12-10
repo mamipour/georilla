@@ -251,7 +251,7 @@ export function Shell() {
             role="dialog"
             aria-label="Workspace menu"
           >
-            <Button type="button" variant="outline" className="mb-4" onClick={() => setMenu(false)}><X aria-hidden />
+            <Button type="button" variant="outline" className="mb-4 icon-plain" onClick={() => setMenu(false)}><X aria-hidden />
               Close
             </Button>
             <nav className="grid gap-1 text-sm" aria-label="Workspace">

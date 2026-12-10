@@ -50,7 +50,7 @@ export function StepDetail({
     <aside className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] shadow-[-12px_0_40px_rgba(20,24,31,0.06)] max-md:fixed max-md:inset-0 max-md:z-20" aria-label="Step detail">
       <div className="flex h-14 items-center justify-between border-b border-black/5 px-4">
         <h2 className="text-sm font-medium tracking-[-0.02em]">Step {step.seq}</h2>
-        <Button ref={closeRef} type="button" variant="outline" onClick={onClose}><X aria-hidden />Close</Button>
+        <Button ref={closeRef} type="button" variant="outline" className="icon-plain" onClick={onClose}><X aria-hidden />Close</Button>
       </div>
       <div className="step-scroll min-h-0 min-w-0 flex-1 px-4 py-4 text-sm">
         <p className="muted">{exposure}{mode ? ` · ${mode}` : ""}{step.status !== "delivered" && step.status !== "disclosed" ? ` · ${step.status}` : ""}</p>

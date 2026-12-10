@@ -105,7 +105,7 @@ export function ProjectList() {
         <form onSubmit={onSubmit} className="grid gap-4">
           <div className="flex items-start justify-between gap-3">
             <DialogTitle id="new-project-title" className="text-xl font-medium tracking-[-0.02em]">New project</DialogTitle>
-            <DialogClose className={buttonVariants({ variant: "ghost", size: "icon-sm" })} aria-label="Close"><X aria-hidden /></DialogClose>
+            <DialogClose className={buttonVariants({ variant: "ghost", size: "icon-sm", className: "icon-plain" })} aria-label="Close"><X aria-hidden /></DialogClose>
           </div>
           <label className="text-[13px] font-medium" htmlFor="project-name">Name<input id="project-name" autoFocus className="mt-1.5 h-11 w-full rounded-xl border bg-[var(--surface)] px-3" value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label className="text-[13px] font-medium" htmlFor="website">Website<input id="website" className="mt-1.5 h-11 w-full rounded-xl border bg-[var(--surface)] px-3" value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="example.com" /></label>

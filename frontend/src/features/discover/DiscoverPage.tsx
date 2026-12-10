@@ -18,7 +18,8 @@ import {
 import type { EngineTarget } from "@/features/observe/types";
 import { PageHeading } from "@/components/sections";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
-import { Button } from "@/components/Button";
+import { Button, buttonVariants } from "@/components/Button";
+import { Dialog, DialogClose, DialogTitle } from "@/components/Dialog";
 
 const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
 const list = (value: string) => value.split(",").map((part) => part.trim()).filter(Boolean);
@@ -226,8 +227,8 @@ function Offerings({
           <Button type="button" variant="outline" onClick={() => setForm(blank)}><Plus aria-hidden />Add offering</Button>
         </div>
       </div>
-      {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
-      {offerings.isSuccess && rows.length === 0 && !form ? (
+      {error && !form ? <p role="alert" className="danger text-sm">{error}</p> : null}
+      {offerings.isSuccess && rows.length === 0 ? (
         <p className="muted text-sm">No offerings yet. Without them, need-based questions cannot be written and adjacent cannot be told from indirect.</p>
       ) : null}
       {rows.length ? (
@@ -258,31 +259,38 @@ function Offerings({
           ))}
         </ul>
       ) : null}
-      {form ? (
-        <form onSubmit={onSubmit} className="grid gap-3 border-t border-[var(--line)] pt-3" aria-label={form.id ? "Edit offering" : "Add offering"}>
-          <label className="text-[13px] font-medium">
-            Name
-            <input className={INPUT} autoFocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Bread flour" />
-          </label>
-          <label className="text-[13px] font-medium">
-            What it is, in a sentence
-            <input className={INPUT} value={form.summary} onChange={(event) => setForm({ ...form, summary: event.target.value })} placeholder="Unbleached flour for home bakers" />
-          </label>
-          <label className="text-[13px] font-medium">
-            What customers call this kind of thing, separated by commas
-            <input className={INPUT} value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} placeholder="bread flour, flour" />
-          </label>
-          <label className="text-[13px] font-medium">
-            Pages on your site about it, one URL per line (optional)
-            <textarea className="mt-1.5 min-h-16 w-full rounded-lg border bg-[var(--surface)] px-3 py-2 text-sm" value={form.pages}
-              onChange={(event) => setForm({ ...form, pages: event.target.value })} placeholder="https://example.com/bread-flour" />
-          </label>
-          <div className="flex gap-2">
-            <Button type="submit" variant="default" disabled={!form.name.trim() || save.isPending}><Plus aria-hidden />{form.id ? "Save offering" : "Add offering"}</Button>
-            <Button type="button" variant="secondary" onClick={() => setForm(null)}><X aria-hidden />Cancel</Button>
-          </div>
-        </form>
-      ) : null}
+      <Dialog open={Boolean(form)} onClose={() => { setForm(null); setError(""); }} labelledBy="offering-title" className="max-w-[560px] p-6">
+        {form ? (
+          <form onSubmit={onSubmit} className="grid gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <DialogTitle id="offering-title" className="text-xl font-medium tracking-[-0.02em]">{form.id ? "Edit offering" : "Add offering"}</DialogTitle>
+              <DialogClose className={buttonVariants({ variant: "ghost", size: "icon-sm", className: "icon-plain" })} aria-label="Close"><X aria-hidden /></DialogClose>
+            </div>
+            <label className="text-[13px] font-medium">
+              Name
+              <input className={INPUT} autoFocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Bread flour" />
+            </label>
+            <label className="text-[13px] font-medium">
+              What it is, in a sentence
+              <input className={INPUT} value={form.summary} onChange={(event) => setForm({ ...form, summary: event.target.value })} placeholder="Unbleached flour for home bakers" />
+            </label>
+            <label className="text-[13px] font-medium">
+              What customers call this kind of thing, separated by commas
+              <input className={INPUT} value={form.terms} onChange={(event) => setForm({ ...form, terms: event.target.value })} placeholder="bread flour, flour" />
+            </label>
+            <label className="text-[13px] font-medium">
+              Pages on your site about it, one URL per line (optional)
+              <textarea className="mt-1.5 min-h-16 w-full rounded-lg border bg-[var(--surface)] px-3 py-2 text-sm" value={form.pages}
+                onChange={(event) => setForm({ ...form, pages: event.target.value })} placeholder="https://example.com/bread-flour" />
+            </label>
+            {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => { setForm(null); setError(""); }}><X aria-hidden />Cancel</Button>
+              <Button type="submit" variant="default" disabled={!form.name.trim() || save.isPending}>{form.id ? <Check aria-hidden /> : <Plus aria-hidden />}{form.id ? "Save offering" : "Add offering"}</Button>
+            </div>
+          </form>
+        ) : null}
+      </Dialog>
     </section>
   );
 }
@@ -444,7 +452,7 @@ function Candidates({
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <Button type="button" variant="tinted" size="sm" disabled={review.isPending} aria-label={`Accept: ${row.text}`} onClick={() => decide(row, "accept")}><Check aria-hidden />Accept</Button>
+                  <Button type="button" variant="tinted" size="sm" disabled={review.isPending} aria-label={`Accept: ${row.text}`} onClick={() => decide(row, "accept")}><Check aria-hidden className="text-[var(--success)]" />Accept</Button>
                   <Button type="button" variant="secondary" size="sm" disabled={review.isPending} aria-label={`Reject: ${row.text}`} onClick={() => decide(row, "reject")}><X aria-hidden />Reject</Button>
                 </div>
               </li>

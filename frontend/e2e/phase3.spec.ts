@@ -47,7 +47,7 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await expect(selling.getByText("Workshop widgets")).toBeVisible();
   await expect(selling.getByText("service plan")).toBeVisible();
   await selling.getByRole("button", { name: "Add offering" }).click();
-  const form = selling.getByRole("form", { name: "Add offering" });
+  const form = page.getByRole("dialog", { name: "Add offering" });
   await form.getByLabel("Name").fill("Spare parts");
   await form.getByLabel("What customers call this kind of thing, separated by commas").fill("spare part");
   await form.getByRole("button", { name: "Add offering" }).click();
