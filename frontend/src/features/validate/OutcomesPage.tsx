@@ -5,6 +5,8 @@ import { api } from "@/api/client";
 import { HitRates, OutcomesTable } from "@/features/validate/OutcomesTable";
 import { ShareButton } from "@/features/validate/ShareLinks";
 import { liveRuns, scheduleCost, type OutcomesOverview, type Schedule } from "@/features/validate/types";
+import { PageHeading } from "@/components/sections";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 /** Grades are read from the daily answers, so say what tracking costs and whether it is running. */
 export function ScheduleNotice({ schedule, projectId, questions }: { schedule: Schedule; projectId: string; questions?: number }) {
@@ -57,15 +59,17 @@ export function OutcomesPage() {
     <div className="page">
       <div className="page-wide">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h1 className="page-title">Outcomes</h1>
+          <PageHeading section="outcomes">Outcomes</PageHeading>
           <span className="flex items-center gap-2">
-            <span className="badge-live" title="Measured on real AI engines">Live</span>
+            <Tooltip content="Measured on real AI engines"><span className="badge-live">Live</span></Tooltip>
             <span className="muted text-sm" role="status">{grade.isPending ? "Grading…" : ""}</span>
           </span>
         </div>
         <p className="muted max-w-[72ch] text-sm">
-          Every experiment Simulate found supported is followed on the real engines. 7, 14 and 28 days after the change
-          shipped, the live answers of the week before are compared with the two weeks before the change.
+          Every experiment Simulate found supported is followed on the real engines.{" "}
+          <InfoTip label="How outcomes are graded">
+            <p>7, 14 and 28 days after the change shipped, the live answers of the week before are compared with the two weeks before the change.</p>
+          </InfoTip>
         </p>
         {overview.isPending ? <p className="muted text-sm">Loading…</p> : null}
         {overview.isError ? <p role="alert" className="danger text-sm">Could not load the outcomes.</p> : null}

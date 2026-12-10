@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitBranch, FolderRoot } from "lucide-react";
+import { Copy, FolderRoot, GitBranch, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, setCsrf } from "@/api/client";
 import { Select } from "@/components/Select";
 import { Dialog, DialogTitle } from "@/components/Dialog";
+import { Tooltip } from "@/components/Tooltip";
 import { AnswerMarks, AnswerText, type AnswerMark } from "@/features/conversation/AnswerText";
 import { ObservationPanel } from "@/features/observe/ObservationPanel";
 import type { RunObservation } from "@/features/observe/types";
@@ -27,6 +28,7 @@ import {
   type SseEvent,
   type TraceStep,
 } from "@/features/conversation/stream";
+import { Button, buttonVariants } from "@/components/Button";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -229,7 +231,7 @@ export function NewConversation() {
             {selectedWorld ? (
               <Link
                 to={`/projects/${projectId}/worlds/${selectedWorld.id}`}
-                className="btn"
+                className={buttonVariants({ variant: "outline" })}
                 aria-label={`Edit ${selectedWorld.name}`}
               >
                 Edit
@@ -629,9 +631,9 @@ function MessageRow(props: TurnProps) {
       <div className="grid justify-items-end gap-2">
         <p className="turn-user whitespace-pre-wrap">{message.content}</p>
         {onBranch ? (
-          <button type="button" className="btn-quiet" onClick={() => onBranch(message.id)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => onBranch(message.id)}><GitBranch aria-hidden />
             Branch
-          </button>
+          </Button>
         ) : null}
       </div>
     );
@@ -771,13 +773,13 @@ function AssistantMessage({
       ) : null}
       {!isRunning ? (
         <div className="flex gap-2">
-          <button type="button" className="btn-quiet" onClick={onCopy}>
+          <Button type="button" variant="ghost" size="sm" onClick={onCopy}><Copy aria-hidden />
             Copy
-          </button>
+          </Button>
           {message.status !== "pending" && onBranch ? (
-            <button type="button" className="btn-quiet" onClick={() => onBranch(message.id)}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onBranch(message.id)}><GitBranch aria-hidden />
               Branch
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -846,12 +848,12 @@ function BranchDialog({
           />
         </label>
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" className="btn" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}><X aria-hidden />
             Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={pending}>
+          </Button>
+          <Button type="submit" variant="default" disabled={pending}><GitBranch aria-hidden />
             Create branch
-          </button>
+          </Button>
         </div>
       </form>
     </Dialog>
@@ -924,10 +926,12 @@ function TitleMark({ mark }: { mark?: "root" | "branch" }) {
   const Icon = mark === "branch" ? GitBranch : FolderRoot;
   const label = mark === "branch" ? "Branch" : "Root";
   return (
-    <span className="kind-mark" title={label}>
-      <Icon aria-hidden size={15} strokeWidth={2} />
-      <span className="sr-only">{label}</span>
-    </span>
+    <Tooltip content={label}>
+      <span className="kind-mark">
+        <Icon aria-hidden size={15} strokeWidth={2} />
+        <span className="sr-only">{label}</span>
+      </span>
+    </Tooltip>
   );
 }
 

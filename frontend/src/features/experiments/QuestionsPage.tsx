@@ -1,3 +1,4 @@
+import { Check, Pencil, Plus, Radar, Trash2, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -6,6 +7,9 @@ import { DIRECTNESS_HINT, DIRECTNESS_LABEL, ORIGIN_HINT, ORIGIN_LABEL, type Disc
 import type { Question } from "@/features/experiments/types";
 import { Rate } from "@/components/widgets";
 import type { EngineTarget, QuestionStats } from "@/features/observe/types";
+import { PageHeading } from "@/components/sections";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
+import { Button, buttonVariants } from "@/components/Button";
 
 type SortKey = "open" | "named" | "cited" | "text";
 
@@ -131,24 +135,28 @@ export function QuestionsPage() {
     <div className="page">
       <div className="page-wide">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="page-title">Questions</h1>
+          <div className="flex items-center gap-1.5">
+            <PageHeading section="questions">Questions</PageHeading>
+            <InfoTip label="About questions">
+              <p>An experiment runs a set of these questions in two worlds. A verdict needs at least five.</p>
+              <p>Rates come from answers by real AI engines; each engine's column is how often it cited you. Open ground sorts first.</p>
+            </InfoTip>
+          </div>
           <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn"
-              disabled={observeAll.isPending || (questions.data?.questions.length ?? 0) === 0}
-              onClick={() => observeAll.mutate()}
-              title="Ask every question on each configured AI engine. Each run calls a paid API."
-            >
-              Observe all
-            </button>
-            <Link className="btn" to={`/projects/${projectId}/experiments/new`}>New experiment</Link>
+            <Tooltip content="Ask every question on each configured AI engine. Each run calls a paid API.">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={observeAll.isPending || (questions.data?.questions.length ?? 0) === 0}
+                onClick={() => observeAll.mutate()}
+              ><Radar aria-hidden />
+                Observe all
+              </Button>
+            </Tooltip>
+            <Link className={buttonVariants({ variant: "outline" })} to={`/projects/${projectId}/experiments/new`}>New experiment</Link>
           </div>
         </div>
-        <p className="muted text-sm">
-          The customer questions you want to be the answer to. An experiment runs a set of them in two worlds.
-          A verdict needs at least five.
-        </p>
+        <p className="muted text-sm">The customer questions you want to be the answer to.</p>
         {waiting || searches ? (
           <p className="text-sm" role="status">
             <Link className="link" to={`/projects/${projectId}/discover`}>
@@ -170,9 +178,9 @@ export function QuestionsPage() {
               onChange={(event) => setDraft(event.target.value)}
             />
           </label>
-          <button type="submit" className="btn btn-primary w-fit" disabled={!lines.length || add.isPending}>
+          <Button type="submit" variant="default" className="w-fit" disabled={!lines.length || add.isPending}><Plus aria-hidden />
             {lines.length > 1 ? `Add ${lines.length} questions` : "Add question"}
-          </button>
+          </Button>
         </form>
         {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
         {questions.isPending ? <p className="muted text-sm">Loading…</p> : null}
@@ -186,12 +194,16 @@ export function QuestionsPage() {
                     <button type="button" className="sort-btn" onClick={() => sortBy("text")}>Question</button>
                   </th>
                   {SORTS.map((column) => (
-                    <th key={column.key} scope="col" aria-sort={ariaSort(column.key)} title={column.hint}>
-                      <button type="button" className="sort-btn" onClick={() => sortBy(column.key)}>{column.label}</button>
+                    <th key={column.key} scope="col" aria-sort={ariaSort(column.key)}>
+                      <Tooltip content={column.hint}>
+                        <button type="button" className="sort-btn" onClick={() => sortBy(column.key)}>{column.label}</button>
+                      </Tooltip>
                     </th>
                   ))}
                   {columns.map((target) => (
-                    <th key={target.key} scope="col" title={`${target.label}: share of its answers that cite you`}>{target.engine}</th>
+                    <th key={target.key} scope="col">
+                      <Tooltip content={`${target.label}: share of its answers that cite you`}><span>{target.engine}</span></Tooltip>
+                    </th>
                   ))}
                   <th scope="col"><span className="sr-only">Actions</span></th>
                 </tr>
@@ -219,16 +231,16 @@ export function QuestionsPage() {
                               value={editing.text}
                               onChange={(event) => setEditing({ id: row.id, text: event.target.value })}
                             />
-                            <button type="submit" className="btn btn-primary" disabled={save.isPending || !editing.text.trim()}>Save</button>
-                            <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+                            <Button type="submit" variant="default" disabled={save.isPending || !editing.text.trim()}><Check aria-hidden />Save</Button>
+                            <Button type="button" variant="outline" onClick={() => setEditing(null)}><X aria-hidden />Cancel</Button>
                           </form>
                         ) : (
                           <>
                             <Link className="hover:underline" to={`/projects/${projectId}/questions/${row.id}`}>{row.text}</Link>
                             <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-                              {row.origin !== "manual" ? <span className="class-pill" title={ORIGIN_HINT[row.origin]}>{ORIGIN_LABEL[row.origin] ?? row.origin}</span> : null}
+                              {row.origin !== "manual" ? <Tooltip content={ORIGIN_HINT[row.origin]}><span className="class-pill">{ORIGIN_LABEL[row.origin] ?? row.origin}</span></Tooltip> : null}
                               {row.directness ? (
-                                <span className={`class-pill directness-${row.directness}`} title={DIRECTNESS_HINT[row.directness]}>{DIRECTNESS_LABEL[row.directness]}</span>
+                                <Tooltip content={DIRECTNESS_HINT[row.directness]}><span className={`class-pill directness-${row.directness}`}>{DIRECTNESS_LABEL[row.directness]}</span></Tooltip>
                               ) : null}
                               {row.need ? <span className="muted">Need: {row.need.text}</span> : null}
                             </span>
@@ -239,7 +251,7 @@ export function QuestionsPage() {
                         <>
                           <td><Rate value={observed.mention_rate} runs={observed.runs} /></td>
                           <td><Rate value={observed.citation_rate} runs={observed.runs} /></td>
-                          <td>{observed.openness === null ? <span className="muted" title="Add a competitor in Settings to measure this">–</span> : <Rate value={observed.openness} runs={observed.runs} />}</td>
+                          <td>{observed.openness === null ? <Tooltip content="Add a competitor in Settings to measure this"><span className="muted">–</span></Tooltip> : <Rate value={observed.openness} runs={observed.runs} />}</td>
                         </>
                       ) : (
                         <td colSpan={3} className="muted">{waitingText(observed)}</td>
@@ -257,19 +269,18 @@ export function QuestionsPage() {
                         );
                       })}
                       <td className="whitespace-nowrap text-right">
-                        <button type="button" className="btn-quiet" aria-label={`Edit: ${row.text}`} onClick={() => setEditing({ id: row.id, text: row.text })}>Edit</button>
-                        <button type="button" className="btn-quiet" aria-label={`Remove: ${row.text}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>Remove</button>
+                        <Tooltip content="Edit">
+                          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit: ${row.text}`} onClick={() => setEditing({ id: row.id, text: row.text })}><Pencil aria-hidden /></Button>
+                        </Tooltip>
+                        <Tooltip content="Remove">
+                          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove: ${row.text}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}><Trash2 aria-hidden /></Button>
+                        </Tooltip>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-            {columns.length ? (
-              <p className="muted mt-3 text-xs">
-                Rates come from answers by real AI engines; each engine's column is how often it cited you. Open ground sorts first.
-              </p>
-            ) : null}
           </section>
         ) : null}
       </div>

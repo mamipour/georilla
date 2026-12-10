@@ -1,3 +1,4 @@
+import { Radar } from "lucide-react";
 import { dayText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,6 +8,8 @@ import { RateChart } from "@/components/charts";
 import { Bar, CountBar, Rate } from "@/components/widgets";
 import { percent } from "@/features/experiments/types";
 import { CLASS_LABEL, rate, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
+import { Button } from "@/components/Button";
+import { Tooltip } from "@/components/Tooltip";
 
 export function QuestionPage() {
   const { projectId = "", questionId = "" } = useParams();
@@ -56,10 +59,12 @@ export function QuestionPage() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="badge-live" title="Answers from real AI engines, not GeoRilla's simulator">Live</span>
-            <button type="button" className="btn btn-primary" disabled={observe.isPending || busy} onClick={() => observe.mutate()}>
-              {busy ? "Observing…" : "Observe now"}
-            </button>
+            <Tooltip content="Answers from real AI engines, not GeoRilla's simulator"><span className="badge-live">Live</span></Tooltip>
+            <Tooltip content="Asks this question on every engine that has an API key, several times each, because answers vary from run to run. Each run calls a paid API.">
+              <Button type="button" variant="default" disabled={observe.isPending || busy} onClick={() => observe.mutate()}><Radar aria-hidden />
+                {busy ? "Observing…" : "Observe now"}
+              </Button>
+            </Tooltip>
           </div>
         </div>
 
@@ -87,29 +92,28 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
   return (
     <section className="panel grid grid-cols-1 gap-4 p-5" aria-label={target.label}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-medium">{target.label}</h2>
+        <h2 className="flex flex-wrap items-center gap-1.5 text-base font-medium">
+          {target.label}
+          <Tooltip content={searchHint(target)}>
+            <span className="class-pill text-xs font-normal">{target.search_forced ? (target.can_force_search === "asked" ? "Search asked for" : "Search required") : "Search left to the engine"}</span>
+          </Tooltip>
+          {!target.verified_live ? (
+            <Tooltip content="This engine's response format was taken from its documentation and has not yet been checked against a live answer.">
+              <span className="class-pill text-xs font-normal">Format not checked live</span>
+            </Tooltip>
+          ) : null}
+        </h2>
         <span className="muted text-sm" role="status">
           {collecting ? `${target.active} run${target.active === 1 ? "" : "s"} in progress · ` : ""}
           {runs} completed
           {target.not_completed ? ` · ${target.not_completed} failed` : ""}
         </span>
       </div>
-      {!target.verified_live ? (
+      {target.other_mode_runs ? (
         <p className="muted text-xs">
-          This engine's response format was taken from its documentation and has not yet been checked against a live answer.
+          {target.other_mode_runs} earlier run{target.other_mode_runs === 1 ? "" : "s"} made with the other search setting {target.other_mode_runs === 1 ? "is" : "are"} kept but not counted here.
         </p>
       ) : null}
-
-      <p className="muted text-xs">
-        {target.search_forced
-          ? target.can_force_search === "asked"
-            ? "Search: asked for in every run (the engine can still decline). These figures show what it finds, not whether it would search unprompted."
-            : "Search: required in every run. These figures show what it finds, not whether it would search unprompted."
-          : "Search: left to the engine, as when a person asks."}
-        {target.other_mode_runs
-          ? ` ${target.other_mode_runs} earlier run${target.other_mode_runs === 1 ? "" : "s"} made with the other search setting ${target.other_mode_runs === 1 ? "is" : "are"} kept but not counted here.`
-          : ""}
-      </p>
 
       {runs === 0 ? (
         <p className="muted text-sm">
@@ -300,6 +304,14 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
   );
 }
 
+/** What the search setting of these runs means for the figures. */
+function searchHint(target: TargetObservations): string {
+  if (!target.search_forced) return "Search: left to the engine, as when a person asks.";
+  return target.can_force_search === "asked"
+    ? "Search: asked for in every run (the engine can still decline). These figures show what it finds, not whether it would search unprompted."
+    : "Search: required in every run. These figures show what it finds, not whether it would search unprompted.";
+}
+
 /** Keep a search the engine ran as a question of its own, so it gets observed too. */
 function KeepQuery({ projectId, query }: { projectId: string; query: string }) {
   const queryClient = useQueryClient();
@@ -316,8 +328,8 @@ function KeepQuery({ projectId, query }: { projectId: string; query: string }) {
   if (state === "added") return <span className="muted shrink-0 text-xs" role="status">Added to questions</span>;
   if (state === "exists") return <span className="muted shrink-0 text-xs" role="status">Already a question</span>;
   return (
-    <button type="button" className="btn-quiet shrink-0" disabled={keep.isPending} aria-label={`Add as a question: ${query}`} onClick={() => keep.mutate()}>
+    <Button type="button" variant="ghost" size="sm" disabled={keep.isPending} aria-label={`Add as a question: ${query}`} onClick={() => keep.mutate()}>
       {state === "failed" ? "Try again" : "Add as a question"}
-    </button>
+    </Button>
   );
 }

@@ -90,10 +90,21 @@ def _checked_target(url: str, resolve: Resolver) -> tuple[str, str, str]:
     return addresses[0], host, parts.scheme
 
 
-def fetch_page(
-    url: str, *, resolve: Resolver = _resolve, transport: httpx.BaseTransport | None = None,
-) -> Page:
+@dataclass
+class Fetched:
+    final_url: str
+    content_type: str
+    body: bytes
+    encoding: str | None
+
+
+def fetch_raw(
+    url: str, *, allowed_types: tuple[str, ...], accept: str, max_bytes: int | None = None,
+    resolve: Resolver = _resolve, transport: httpx.BaseTransport | None = None,
+) -> Fetched:
+    """GET a public URL under the rules above and return its body, if its type is allowed."""
     deadline = time.monotonic() + settings.fetch_timeout_seconds
+    limit = max_bytes or settings.fetch_max_bytes
     current = url.strip()
     with httpx.Client(transport=transport, follow_redirects=False, timeout=settings.fetch_timeout_seconds) as client:
         for _ in range(MAX_REDIRECTS + 1):
@@ -103,7 +114,7 @@ def fetch_page(
             target = f"{scheme}://{literal}{parts.path or '/'}" + (f"?{parts.query}" if parts.query else "")
             request = client.build_request(
                 "GET", target,
-                headers={"Host": host, "User-Agent": _USER_AGENT, "Accept": "text/html,text/plain;q=0.9"},
+                headers={"Host": host, "User-Agent": _USER_AGENT, "Accept": accept},
                 extensions={"sni_hostname": host},
             )
             try:
@@ -120,27 +131,35 @@ def fetch_page(
                 if response.status_code != 200:
                     raise FetchError("http_status", str(response.status_code))
                 content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                if content_type not in _ALLOWED_TYPES:
+                if content_type not in allowed_types:
                     raise FetchError("not_a_text_page", content_type)
-                body = _read_limited(response, deadline)
-                encoding = response.encoding or "utf-8"
+                body = _read_limited(response, deadline, limit)
+                return Fetched(current, content_type, body, response.encoding)
             finally:
                 response.close()
-            raw = body.decode(encoding, errors="replace")
-            if content_type == "text/plain":
-                return Page(url=url, final_url=current, title="", text=raw.strip())
-            title, text = html_to_text(raw)
-            return Page(url=url, final_url=current, title=title, text=text)
     raise FetchError("too_many_redirects")
 
 
-def _read_limited(response: httpx.Response, deadline: float) -> bytes:
+def fetch_page(
+    url: str, *, resolve: Resolver = _resolve, transport: httpx.BaseTransport | None = None,
+) -> Page:
+    got = fetch_raw(
+        url, allowed_types=_ALLOWED_TYPES, accept="text/html,text/plain;q=0.9", resolve=resolve, transport=transport,
+    )
+    raw = got.body.decode(got.encoding or "utf-8", errors="replace")
+    if got.content_type == "text/plain":
+        return Page(url=url, final_url=got.final_url, title="", text=raw.strip())
+    title, text = html_to_text(raw)
+    return Page(url=url, final_url=got.final_url, title=title, text=text)
+
+
+def _read_limited(response: httpx.Response, deadline: float, limit: int) -> bytes:
     chunks: list[bytes] = []
     size = 0
     try:
         for chunk in response.iter_bytes():
             size += len(chunk)
-            if size > settings.fetch_max_bytes:
+            if size > limit:
                 raise FetchError("too_large")
             if time.monotonic() > deadline:
                 raise FetchError("timeout")

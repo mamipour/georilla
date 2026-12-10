@@ -1,8 +1,11 @@
+import { Copy, Link2, Unlink } from "lucide-react";
 import { dateText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "@/api/client";
 import { shareUrl, type ShareLink } from "@/features/validate/types";
+import { Button } from "@/components/Button";
+import { InfoTip } from "@/components/Tooltip";
 
 const when = (value: string) => dateText(value);
 
@@ -39,7 +42,7 @@ export function ShareButton({ projectId, kind, experimentId, label }: { projectI
 
   return (
     <div className="grid gap-2">
-      <div><button type="button" className="btn" disabled={create.isPending} onClick={() => create.mutate()}>{label}</button></div>
+      <div><Button type="button" variant="outline" disabled={create.isPending} onClick={() => create.mutate()}><Link2 aria-hidden />{label}</Button></div>
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
       {made ? (
         <div className="share-once" role="group" aria-label="Share link">
@@ -49,7 +52,7 @@ export function ShareButton({ projectId, kind, experimentId, label }: { projectI
               onFocus={(event) => event.currentTarget.select()} />
           </label>
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn" onClick={() => void copy()}>Copy link</button>
+            <Button type="button" variant="outline" onClick={() => void copy()}><Copy aria-hidden />Copy link</Button>
             <span className="muted text-sm" role="status">{copied ? "Copied." : ""}</span>
           </div>
           <p className="muted text-xs">
@@ -81,11 +84,13 @@ export function ShareLinkSettings({ projectId }: { projectId: string }) {
   const rows = links.data?.links ?? [];
   return (
     <section className="panel grid gap-3 p-5" aria-label="Share links">
-      <h2 className="text-sm font-medium">Share links</h2>
-      <p className="muted text-sm">
-        A share link opens one experiment result or the outcomes summary, read-only, for someone without an account.
-        Make one from an experiment's result or from Outcomes.
-      </p>
+      <h2 className="flex items-center gap-1.5 text-sm font-medium">
+        Share links
+        <InfoTip label="About share links">
+          <p>A share link opens one experiment result or the outcomes summary, read-only, for someone without an account.</p>
+          <p>Make one from an experiment's result or from Outcomes.</p>
+        </InfoTip>
+      </h2>
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
       {rows.length === 0 ? (
         <p className="muted text-sm">{links.isPending ? "Loading…" : "No links have been made."}</p>
@@ -102,10 +107,10 @@ export function ShareLinkSettings({ projectId }: { projectId: string }) {
                 </span>
               </span>
               {link.state === "active" ? (
-                <button type="button" className="btn" disabled={revoke.isPending} onClick={() => revoke.mutate(link.id)}
-                  aria-label={`Revoke the link to ${link.kind === "outcomes" ? "the outcomes summary" : link.experiment_name ?? "an experiment"}`}>
+                <Button type="button" variant="destructive" size="sm" disabled={revoke.isPending} onClick={() => revoke.mutate(link.id)}
+                  aria-label={`Revoke the link to ${link.kind === "outcomes" ? "the outcomes summary" : link.experiment_name ?? "an experiment"}`}><Unlink aria-hidden />
                   Revoke
-                </button>
+                </Button>
               ) : (
                 <span className="status-word">{link.state === "expired" ? "Expired" : "Revoked"}</span>
               )}

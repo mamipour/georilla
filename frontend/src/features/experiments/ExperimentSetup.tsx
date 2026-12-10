@@ -1,3 +1,4 @@
+import { Check, Copy } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
@@ -6,6 +7,8 @@ import { Select } from "@/components/Select";
 import { GAP_LABEL, ruleText, type FromPathway } from "@/features/bridge/types";
 import type { Experiment, Question, World } from "@/features/experiments/types";
 import { WorldDiff } from "@/features/experiments/WorldDiff";
+import { Button, buttonVariants } from "@/components/Button";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 type Capabilities = { openai_configured: boolean; models: string[]; efforts: string[] };
 type Estimate = { runs_sampled: number; prompt_tokens: number | null; completion_tokens: number | null; cost_per_run: number | null };
@@ -177,20 +180,20 @@ export function ExperimentSetup() {
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <button type="button" className="btn" disabled={!baseline || copyBaseline.isPending} onClick={() => copyBaseline.mutate()}>
+            <Button type="button" variant="outline" disabled={!baseline || copyBaseline.isPending} onClick={() => copyBaseline.mutate()}><Copy aria-hidden />
               Copy the baseline as a new treatment world
-            </button>
+            </Button>
             {treatment ? (
               <Link className="link" to={`/projects/${projectId}/worlds/${treatment}`} target="_blank">
                 Edit the treatment world's rules
               </Link>
             ) : null}
+            <InfoTip label="About the treatment world">
+              <p>The treatment world should be the baseline plus the one change you are testing.</p>
+              <p>Its rules are recorded when the experiment starts; later edits do not affect it.</p>
+            </InfoTip>
           </div>
           <WorldDiff baselineId={baseline} treatmentId={treatment} />
-          <p className="muted text-sm">
-            The treatment world should be the baseline plus the one change you are testing. Its rules are
-            recorded when the experiment starts; later edits do not affect it.
-          </p>
         </section>
 
         <section className="panel grid gap-3 p-5" aria-label="Questions">
@@ -253,10 +256,11 @@ export function ExperimentSetup() {
         ) : null}
         {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
         <div className="flex gap-2">
-          <button type="submit" className="btn btn-primary" disabled={!ready || create.isPending}>Save draft</button>
-          <Link className="btn" to={`/projects/${projectId}/experiments`}>Cancel</Link>
+          <Tooltip content="Saving does not start anything. You start the experiment from its page.">
+            <Button type="submit" variant="default" disabled={!ready || create.isPending}><Check aria-hidden />Save draft</Button>
+          </Tooltip>
+          <Link className={buttonVariants({ variant: "outline" })} to={`/projects/${projectId}/experiments`}>Cancel</Link>
         </div>
-        <p className="muted text-sm">Saving does not start anything. You start the experiment from its page.</p>
       </form>
     </div>
   );

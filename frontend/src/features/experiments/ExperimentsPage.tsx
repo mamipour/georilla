@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { api } from "@/api/client";
 import { STATUS_WORD, verdictLabel, verdictTone, type Experiment } from "@/features/experiments/types";
+import { PageHeading } from "@/components/sections";
+import { buttonVariants } from "@/components/Button";
 
 export function ExperimentsPage() {
   const { projectId = "" } = useParams();
@@ -17,8 +19,8 @@ export function ExperimentsPage() {
     <div className="page">
       <div className="page-wide">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="page-title">Experiments</h1>
-          <Link className="btn btn-primary" to={`/projects/${projectId}/experiments/new`}>New experiment</Link>
+          <PageHeading section="experiments">Experiments</PageHeading>
+          <Link className={buttonVariants({ variant: "default" })} to={`/projects/${projectId}/experiments/new`}>New experiment</Link>
         </div>
         <p className="muted text-sm">
           An experiment asks the same questions in a baseline world and a treatment world, several times each,

@@ -106,3 +106,11 @@ def client(db, user):
         assert response.status_code == 200, response.text
         http.headers["X-CSRF-Token"] = response.json()["csrf_token"]
         yield http
+
+
+@pytest.fixture(autouse=True)
+def _no_site_reads(monkeypatch):
+    """A new project reads its site's title; tests never reach a real site."""
+    from backend.app.services import site_info
+
+    monkeypatch.setattr(site_info, "_read", lambda website: site_info.SiteInfo(title=None, icon=None))

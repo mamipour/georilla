@@ -3,6 +3,7 @@ import { fillDays, SeriesMark } from "@/components/RateChart";
 import { percent } from "@/features/experiments/types";
 import { levelBefore } from "@/features/validate/TrendChart";
 import { dayText, type TrendDay } from "@/features/validate/types";
+import { Tooltip } from "@/components/Tooltip";
 
 const WIDTH = 132;
 const HEIGHT = 32;
@@ -38,10 +39,10 @@ export function Sparkline({ points, top, start, end, reference, engine, metric }
   const alone = (index: number) => rows[index].value !== null && rows[index - 1]?.value == null && rows[index + 1]?.value == null;
   return (
     <span className="spark">
+      <Tooltip content={`${metric} per day, up to ${percent(top)} · line marks ${dayText(reference)}`}>
       <span
         role="img" className="spark-plot"
         aria-label={`${engine}, ${metric.toLowerCase()} per day: ${words}. Last day ${dayText(last.date)}.`}
-        title={`${metric} per day, up to ${percent(top)} · line marks ${dayText(reference)}`}
       >
         <LineChart width={WIDTH} height={HEIGHT} data={rows} margin={{ top: 5, right: 5, bottom: 4, left: 5 }} accessibilityLayer={false}>
           <XAxis hide dataKey="at" type="number" scale="time" domain={[time(start), Math.max(time(end), time(start) + 86_400_000)]} />
@@ -60,6 +61,7 @@ export function Sparkline({ points, top, start, end, reference, engine, metric }
           />
         </LineChart>
       </span>
+      </Tooltip>
       <span className="muted text-xs">{words}</span>
     </span>
   );

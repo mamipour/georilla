@@ -1,3 +1,4 @@
+import { Play, Square, Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -17,6 +18,8 @@ import type { ExperimentCalibration } from "@/features/observe/types";
 import { IntervalBar, scaleOf } from "@/features/experiments/IntervalBar";
 import { WorldDiff } from "@/features/experiments/WorldDiff";
 import { ShareButton } from "@/features/validate/ShareLinks";
+import { Button, buttonVariants } from "@/components/Button";
+import { Tooltip } from "@/components/Tooltip";
 
 const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
   { key: "visibility_share", label: "Visibility share", primary: true },
@@ -100,7 +103,7 @@ export function ExperimentPage() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="badge-simulated" title="Measured in GeoRilla's simulated engine, not on a live AI engine">Simulated</span>
+            <Tooltip content="Measured in GeoRilla's simulated engine, not on a live AI engine"><span className="badge-simulated">Simulated</span></Tooltip>
             <span className="status-word">{STATUS_WORD[row.status]}</span>
           </div>
         </div>
@@ -110,13 +113,14 @@ export function ExperimentPage() {
         {row.status === "draft" ? (
           <section className="panel grid gap-3 p-5" aria-label="Start">
             <p className="text-sm">
-              Starting makes <strong>{runCount}</strong> runs. Each one calls the model and may search the web.
-              The rules of both worlds are recorded at that moment.
+              Starting makes <strong>{runCount}</strong> runs.
             </p>
             <WorldDiff baselineId={row.baseline_world_id} treatmentId={row.treatment_world_id} />
             <div className="flex gap-2">
-              <button type="button" className="btn btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>Start experiment</button>
-              <button type="button" className="btn" disabled={remove.isPending} onClick={() => remove.mutate()}>Delete draft</button>
+              <Tooltip content="Each run calls the model and may search the web. The rules of both worlds are recorded at that moment.">
+                <Button type="button" variant="default" disabled={start.isPending} onClick={() => start.mutate()}><Play aria-hidden />Start experiment</Button>
+              </Tooltip>
+              <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}><Trash2 aria-hidden />Delete draft</Button>
             </div>
           </section>
         ) : null}
@@ -125,7 +129,7 @@ export function ExperimentPage() {
           <section className="panel grid gap-3 p-5" aria-label="Progress">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm" role="status">{settled} of {row.progress.total} runs done</p>
-              <button type="button" className="btn" disabled={stop.isPending} onClick={() => stop.mutate()}>Stop</button>
+              <Button type="button" variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}><Square aria-hidden />Stop</Button>
             </div>
             <progress className="w-full" max={row.progress.total} value={settled} aria-label="Runs done" />
             <p className="muted text-sm">
@@ -144,7 +148,7 @@ export function ExperimentPage() {
               The effect is supported in the simulated engine. Ship the change on your site, record it, and GeoRilla
               checks 7, 14 and 28 days later whether the real engines moved.
             </p>
-            <Link className="btn btn-primary" to={`/projects/${projectId}/outcomes/${row.id}`}>Record shipped change</Link>
+            <Link className={buttonVariants({ variant: "default" })} to={`/projects/${projectId}/outcomes/${row.id}`}>Record shipped change</Link>
           </section>
         ) : null}
 
@@ -251,8 +255,8 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
               <th scope="col">Metric</th>
               <th scope="col">Baseline</th>
               <th scope="col">Treatment</th>
-              <th scope="col">Difference</th>
-              <th scope="col">95% interval around zero</th>
+              <th scope="col"><Tooltip content="The mean over questions of treatment minus baseline"><span>Difference</span></Tooltip></th>
+              <th scope="col"><Tooltip content="Green lies above zero, red below, grey crosses zero"><span>95% interval around zero</span></Tooltip></th>
             </tr>
           </thead>
           <tbody>
@@ -272,10 +276,6 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
             })}
           </tbody>
         </table>
-        <p className="muted mt-2 text-xs">
-          Green lies above zero, red below, grey crosses zero. Each difference is the mean over questions of
-          treatment minus baseline.
-        </p>
       </section>
 
       <section aria-label="By question" className="panel overflow-x-auto p-4" tabIndex={0}>

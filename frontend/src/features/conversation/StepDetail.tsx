@@ -1,3 +1,4 @@
+import { Check, Pencil, X } from "lucide-react";
 import { Select } from "@/components/Select";
 import { markdown } from "@codemirror/lang-markdown";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,6 +9,8 @@ import { api, ApiError } from "@/api/client";
 import { SearchResultEditor } from "@/features/conversation/searchEdits";
 import { searchBrief, searchOperations } from "@/features/conversation/searchOperations";
 import type { TraceResult, TraceStep } from "@/features/conversation/stream";
+import { Button } from "@/components/Button";
+import { Tooltip } from "@/components/Tooltip";
 
 type World = { id: string; name: string; is_default?: boolean };
 type UrlRule = { id: string; url: string };
@@ -47,7 +50,7 @@ export function StepDetail({
     <aside className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] shadow-[-12px_0_40px_rgba(20,24,31,0.06)] max-md:fixed max-md:inset-0 max-md:z-20" aria-label="Step detail">
       <div className="flex h-14 items-center justify-between border-b border-black/5 px-4">
         <h2 className="text-sm font-medium tracking-[-0.02em]">Step {step.seq}</h2>
-        <button ref={closeRef} type="button" className="btn" onClick={onClose}>Close</button>
+        <Button ref={closeRef} type="button" variant="outline" onClick={onClose}><X aria-hidden />Close</Button>
       </div>
       <div className="step-scroll min-h-0 min-w-0 flex-1 px-4 py-4 text-sm">
         <p className="muted">{exposure}{mode ? ` · ${mode}` : ""}{step.status !== "delivered" && step.status !== "disclosed" ? ` · ${step.status}` : ""}</p>
@@ -125,13 +128,9 @@ function SearchDetail({ step, projectId, worldId }: { step: TraceStep; projectId
             }}
           />
         ) : (
-          <div className="grid gap-1">
-            <button type="button" className="btn w-fit" onClick={() => setEditing(true)}>Edit what the model saw</button>
-            <p className="muted text-xs">
-              Rewrite a listing or insert a result, then save the change as rules in a world.
-              Removing and reordering results are not available, because no rule does that.
-            </p>
-          </div>
+          <Tooltip content="Rewrite a listing or insert a result, then save the change as rules in a world. Removing and reordering results are not available, because no rule does that.">
+            <Button type="button" variant="outline" className="w-fit" onClick={() => setEditing(true)}><Pencil aria-hidden />Edit what the model saw</Button>
+          </Tooltip>
         )
       ) : null}
       {step.original?.length ? <ResultList title="Original, before this world's rules" rows={step.original} /> : null}
@@ -238,8 +237,8 @@ function SaveRules({
       ) : null}
       {run.error ? <p role="alert" className="danger">{run.error instanceof ApiError ? run.error.message : "Could not save the rules"}</p> : null}
       <div className="flex gap-2">
-        <button type="button" className="btn btn-primary" disabled={!ready || run.isPending} onClick={() => run.mutate()}>Save as rules</button>
-        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        <Button type="button" variant="default" disabled={!ready || run.isPending} onClick={() => run.mutate()}><Check aria-hidden />Save as rules</Button>
+        <Button type="button" variant="outline" onClick={onCancel}><X aria-hidden />Cancel</Button>
       </div>
     </section>
   );
@@ -334,12 +333,9 @@ function PageDetail({ step, projectId, worldId }: { step: TraceStep; projectId?:
       )}
       {projectId && worldId && url ? (
         draft == null ? (
-          <div className="grid gap-1">
-            <button type="button" className="btn w-fit" onClick={() => setDraft(step.text ?? "")}>Edit page text</button>
-            <p className="muted text-xs">
-              Save an edited version as a mock page: runs in that world read your text for this URL and do not fetch the page.
-            </p>
-          </div>
+          <Tooltip content="Save an edited version as a mock page: runs in that world read your text for this URL and do not fetch the page.">
+            <Button type="button" variant="outline" className="w-fit" onClick={() => setDraft(step.text ?? "")}><Pencil aria-hidden />Edit page text</Button>
+          </Tooltip>
         ) : (
           <SaveRules
             projectId={projectId}

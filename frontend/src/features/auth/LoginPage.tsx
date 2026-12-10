@@ -1,8 +1,10 @@
+import { LogIn } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, setCsrf } from "@/api/client";
 import { FixtureBanner } from "@/features/shell/Shell";
+import { Button } from "@/components/Button";
 
 export function LoginPage() {
   const health = useQuery({
@@ -60,11 +62,11 @@ export function LoginPage() {
           <label className="block text-[13px] font-medium" htmlFor="password">Password</label>
           <span className="mt-1.5 flex gap-2">
             <input id="password" className="h-11 w-full rounded-xl border bg-[var(--surface)] px-3" type={show ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
-            <button type="button" className="btn" onClick={() => setShow((value) => !value)}>{show ? "Hide" : "Show"}</button>
+            <Button type="button" variant="outline" onClick={() => setShow((value) => !value)}>{show ? "Hide" : "Show"}</Button>
           </span>
         </div>
         {error ? <p role="alert" className="mb-3 text-[var(--destructive)]">{error}</p> : null}
-        <button className="btn btn-primary mt-2 w-full" disabled={!username || !password} type="submit">Sign in</button>
+        <Button variant="default" className="mt-2 w-full" disabled={!username || !password} type="submit"><LogIn aria-hidden />Sign in</Button>
       </form>
       </div>
     </main>

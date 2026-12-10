@@ -1,8 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderRoot, GitBranch, MessageSquare } from "lucide-react";
+import { FolderRoot, GitBranch, MessageSquare, Square } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
+import { PageHeading } from "@/components/sections";
+import { Button, buttonVariants } from "@/components/Button";
+import { cn } from "@/lib/utils";
+import { Tooltip } from "@/components/Tooltip";
 
 type Conversation = {
   id: string;
@@ -94,8 +98,8 @@ export function ConversationsPage() {
     <div className="page">
       <div className="page-narrow">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="page-title">Explore</h1>
-          <Link className="btn btn-primary" to={`/projects/${projectId}/explore`}>New conversation</Link>
+          <PageHeading section="explore">Explore</PageHeading>
+          <Link className={buttonVariants({ variant: "default" })} to={`/projects/${projectId}/explore`}>New conversation</Link>
         </div>
         {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
         {conversations.isPending ? null : tree.length ? (
@@ -113,13 +117,13 @@ export function ConversationsPage() {
                       <span className="min-w-0 flex-1 truncate">{title}</span>
                     </Link>
                     {(working || stopping) && conversation.latest_run_id ? (
-                      <button
+                      <Button
                         type="button"
-                        className="btn-quiet shrink-0"
+                        variant="ghost" size="sm"
                         disabled={stopping}
                         aria-label={`${stopping ? "Stopping" : "Stop"} ${title}`}
                         onClick={() => stop.mutate(conversation.latest_run_id!)}
-                      >{stopping ? "Stopping…" : "Stop"}</button>
+                      ><Square aria-hidden />{stopping ? "Stopping…" : "Stop"}</Button>
                     ) : null}
                   </div>
                   {node.diff ? <p className="px-3 pb-1 text-xs text-[var(--muted)]">{node.diff}</p> : null}
@@ -134,7 +138,7 @@ export function ConversationsPage() {
             <p className="muted text-sm">
               Ask the simulated engine a question and see every search it runs, every page it opens and what it cites.
             </p>
-            <Link className="btn" to={`/projects/${projectId}/explore`}>Ask a first question</Link>
+            <Link className={cn(buttonVariants({ variant: "outline" }), "mt-2")} to={`/projects/${projectId}/explore`}>Ask a first question</Link>
           </div>
         )}
       </div>
@@ -148,10 +152,12 @@ export function KindMark({ branched, status }: { branched: boolean; status?: str
   const mark = runMark(status);
   const label = mark ? `${mark.label} ${kind}` : kind;
   return (
-    <span className={`kind-mark ${mark?.className ?? ""}`} title={label}>
-      <Icon aria-hidden size={16} strokeWidth={2} />
-      {mark ? <span className="sr-only">{mark.label}</span> : null}
-      <span className="sr-only">{kind}</span>
-    </span>
+    <Tooltip content={label}>
+      <span className={`kind-mark ${mark?.className ?? ""}`}>
+        <Icon aria-hidden size={16} strokeWidth={2} />
+        {mark ? <span className="sr-only">{mark.label}</span> : null}
+        <span className="sr-only">{kind}</span>
+      </span>
+    </Tooltip>
   );
 }

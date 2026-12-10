@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2, X } from "lucide-react";
+import { Check, GitCompare, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Fired, PatchBeforeAfter, useRuleActivity } from "@/features/worlds/ruleActivity";
+import { Button } from "@/components/Button";
+import { InfoTip } from "@/components/Tooltip";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -121,19 +123,19 @@ export function WorldPage() {
                 value={nameValue}
                 onChange={(e) => setNameValue(e.target.value)}
               />
-              <button type="submit" className="btn btn-primary" disabled={rename.isPending}>
+              <Button type="submit" variant="default" disabled={rename.isPending}><Check aria-hidden />
                 Save
-              </button>
-              <button type="button" className="btn" onClick={() => setRenaming(false)}>
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setRenaming(false)}><X aria-hidden />
                 Cancel
-              </button>
+              </Button>
             </form>
           ) : (
             <>
               <h1 className="page-title mb-0">{world.data?.name ?? "World"}</h1>
-              <button type="button" className="btn" onClick={startRename}>
+              <Button type="button" variant="outline" onClick={startRename}><Pencil aria-hidden />
                 Rename
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -294,22 +296,22 @@ function InjectionsTab({ worldId }: { worldId: string }) {
               <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
-              <button
+              <Button
                 type="button"
-                className="btn"
+                variant="outline"
                 onClick={() => setEditing(row)}
-              >
+              ><Pencil aria-hidden />
                 Edit
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="btn"
+                variant="outline"
                 aria-label="Delete injection"
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(row.id)}
               >
                 <Trash2 aria-hidden size={14} />
-              </button>
+              </Button>
             </div>
           </li>
         ))}
@@ -481,18 +483,18 @@ function OverridesTab({ worldId }: { worldId: string }) {
               <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
-              <button type="button" className="btn" onClick={() => setEditing(row)}>
+              <Button type="button" variant="outline" onClick={() => setEditing(row)}><Pencil aria-hidden />
                 Edit
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="btn"
+                variant="outline"
                 aria-label="Delete override"
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(row.id)}
               >
                 <Trash2 aria-hidden size={14} />
-              </button>
+              </Button>
             </div>
           </li>
         ))}
@@ -641,26 +643,26 @@ function PagePatchesTab({ worldId }: { worldId: string }) {
               <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
-              <button
+              <Button
                 type="button"
-                className="btn"
+                variant="outline"
                 aria-expanded={shown === row.id}
                 onClick={() => setShown(shown === row.id ? null : row.id)}
-              >
+              ><GitCompare aria-hidden />
                 Before and after
-              </button>
-              <button type="button" className="btn" onClick={() => setEditing(row)}>
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEditing(row)}><Pencil aria-hidden />
                 Edit
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="btn"
+                variant="outline"
                 aria-label="Delete patch"
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(row.id)}
               >
                 <Trash2 aria-hidden size={14} />
-              </button>
+              </Button>
             </div>
             {shown === row.id ? (
               <div className="w-full min-w-0">
@@ -811,18 +813,18 @@ function MockPagesTab({ worldId }: { worldId: string }) {
               <Fired id={row.id} activity={activity} />
             </div>
             <div className="flex gap-2">
-              <button type="button" className="btn" onClick={() => setEditing(row)}>
+              <Button type="button" variant="outline" onClick={() => setEditing(row)}><Pencil aria-hidden />
                 Edit
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="btn"
+                variant="outline"
                 aria-label="Delete mock page"
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(row.id)}
               >
                 <Trash2 aria-hidden size={14} />
-              </button>
+              </Button>
             </div>
           </li>
         ))}
@@ -957,15 +959,15 @@ function SearchCacheTab({ worldId }: { worldId: string; projectId: string }) {
               </button>
               <span className="muted text-xs">{row.results.length} result{row.results.length !== 1 ? "s" : ""}</span>
               <span className="muted text-xs">{row.source}</span>
-              <button
+              <Button
                 type="button"
-                className="btn"
+                variant="outline"
                 aria-label="Delete cache entry"
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(row.id)}
               >
                 <X aria-hidden size={14} />
-              </button>
+              </Button>
             </div>
             {expanded === row.id ? (
               <ol className="mt-3 grid gap-2">
@@ -1054,14 +1056,14 @@ function SeedForm({
             </div>
           </fieldset>
         ))}
-        <button
+        <Button
           type="button"
-          className="btn w-fit"
+          variant="outline" className="w-fit"
           onClick={() => setResults((prev) => [...prev, { url: "", title: "", snippet: "" }])}
         >
-          <Plus aria-hidden size={14} />
+          <Plus aria-hidden />
           Add result
-        </button>
+        </Button>
       </div>
       <FormActions pending={pending} onCancel={onCancel} saveLabel="Seed" />
     </form>
@@ -1084,13 +1086,15 @@ function SectionHeader({
   return (
     <div className="mb-4 flex flex-wrap items-start gap-3">
       <div className="min-w-0 flex-1">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <p className="muted text-sm">{description}</p>
+        <h2 className="flex items-center gap-1.5 text-base font-semibold">
+          {title}
+          <InfoTip label={`About ${title.toLowerCase()}`}><p>{description}</p></InfoTip>
+        </h2>
       </div>
-      <button type="button" className="btn btn-primary shrink-0" onClick={onAdd}>
-        <Plus aria-hidden size={14} />
+      <Button type="button" variant="default" onClick={onAdd}>
+        <Plus aria-hidden />
         {addLabel}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -1106,12 +1110,12 @@ function FormActions({
 }) {
   return (
     <div className="flex justify-end gap-2">
-      <button type="button" className="btn" onClick={onCancel}>
+      <Button type="button" variant="outline" onClick={onCancel}><X aria-hidden />
         Cancel
-      </button>
-      <button type="submit" className="btn btn-primary" disabled={pending}>
+      </Button>
+      <Button type="submit" variant="default" disabled={pending}><Check aria-hidden />
         {saveLabel}
-      </button>
+      </Button>
     </div>
   );
 }

@@ -6,6 +6,8 @@ import { api } from "@/api/client";
 import { StatCard } from "@/components/widgets";
 import { verdictLabel, type Verdict } from "@/features/experiments/types";
 import type { ProjectHome, Waiting } from "@/features/observe/types";
+import { SiteIcon } from "@/components/SiteIcon";
+import { InfoTip } from "@/components/Tooltip";
 
 const FAILURE: Record<string, string> = {
   provider_auth: "the engine rejected the API key",
@@ -38,7 +40,7 @@ export function HomePage() {
     <div className="page">
       <div className="page-wide">
         <div>
-          <h1 className="page-title mb-1">{data.name}</h1>
+          <h1 className="page-title page-heading mb-1"><SiteIcon projectId={projectId} name={data.name} /><span className="min-w-0">{data.name}</span></h1>
           <p className="muted text-sm">Where this project stands, and what is waiting for you.</p>
         </div>
 
@@ -109,7 +111,12 @@ export function HomePage() {
         </section>
 
         <section className="panel grid gap-3 p-5" aria-label="Observation today">
-          <h2 className="text-base font-medium">Observation today</h2>
+          <h2 className="flex items-center gap-1.5 text-base font-medium">
+            Observation today
+            <InfoTip label="About the daily limit">
+              <p>The daily limit counts runs, not money.</p>
+            </InfoTip>
+          </h2>
           {observation.active_runs ? (
             <p className="text-sm" role="status">
               {observation.active_runs} run{observation.active_runs === 1 ? "" : "s"} in progress. You can leave this page.
@@ -123,12 +130,11 @@ export function HomePage() {
             <div className="meter" role="img" aria-label={`${Math.round(capUsed * 100)}% of today's run limit used`}>
               <span style={{ width: `${capUsed * 100}%` }} />
             </div>
-            <p className="muted mt-1 text-xs">
-              The limit counts runs, not money.
-              {observation.runs_without_cost_today
-                ? ` ${observation.runs_without_cost_today} run${observation.runs_without_cost_today === 1 ? " has" : "s have"} no recorded cost because no price is set for the model. Settings shows which.`
-                : ""}
-            </p>
+            {observation.runs_without_cost_today ? (
+              <p className="muted mt-1 text-xs">
+                {observation.runs_without_cost_today} run{observation.runs_without_cost_today === 1 ? " has" : "s have"} no recorded cost because no price is set for the model. Settings shows which.
+              </p>
+            ) : null}
           </div>
           <p className="muted text-sm">
             Engines: {observation.engines.length ? observation.engines.join(", ") : "none has an API key"}.{" "}

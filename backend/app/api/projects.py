@@ -8,7 +8,7 @@ from backend.app.api.deps import DB, AuthedUser, CurrentUser
 from backend.app.discover import directness
 from backend.app.models import Project, World
 from backend.app.schemas import Deleted, ProjectIn, ProjectOut, ProjectPatch
-from backend.app.services import observe
+from backend.app.services import observe, site_info
 from backend.app.services.ownership import owned_project
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -50,7 +50,8 @@ def create_project(body: ProjectIn, user: AuthedUser, db: DB) -> ProjectOut:
         owner_id=user.id,
         name=body.name,
         website_url=body.website_url,
-        description=body.description,
+        # With no description given, the site's own page title stands in for one.
+        description=body.description.strip() or (site_info.site_info(body.website_url).title or ""),
         aliases=_clean(body.aliases), extra_domains=_clean(body.extra_domains),
     )
     db.add(project)
@@ -65,6 +66,14 @@ def create_project(body: ProjectIn, user: AuthedUser, db: DB) -> ProjectOut:
 def get_project(project_id: uuid.UUID, user: CurrentUser, db: DB) -> ProjectOut:
     # Archived projects stay readable so the UI can show and restore them.
     return _out(owned_project(db, project_id, user, include_archived=True))
+
+
+@router.get("/{project_id}/site")
+def project_site(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, str | None]:
+    """The title and icon of the project's website, read from its home page."""
+    project = owned_project(db, project_id, user, include_archived=True)
+    info = site_info.site_info(project.website_url)
+    return {"title": info.title, "icon": info.icon}
 
 
 @router.patch("/{project_id}")

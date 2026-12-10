@@ -1,9 +1,13 @@
+import { Check, KeyRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { CompetitorSettings, EngineSettings } from "@/features/observe/ObserveSettings";
 import { ShareLinkSettings } from "@/features/validate/ShareLinks";
+import { PageHeading } from "@/components/sections";
+import { Button } from "@/components/Button";
+import { InfoTip } from "@/components/Tooltip";
 
 type Project = {
   id: string;
@@ -64,13 +68,14 @@ export function ProjectSettings() {
   return (
     <div className="page">
       <div className="page-narrow">
-        <h1 className="page-title">Settings</h1>
+        <PageHeading section="settings">Settings</PageHeading>
         <form onSubmit={onSubmit} className="panel grid gap-4 p-5" aria-label="Brand">
-          <h2 className="text-sm font-medium">Brand</h2>
-          <p className="muted text-sm">
-            These decide what counts as you in every result: an answer mentions you when it uses one of
-            these names, and a citation is yours when it points at one of these domains.
-          </p>
+          <h2 className="flex items-center gap-1.5 text-sm font-medium">
+            Brand
+            <InfoTip label="About brand names and domains">
+              <p>These decide what counts as you in every result: an answer mentions you when it uses one of these names, and a citation is yours when it points at one of these domains.</p>
+            </InfoTip>
+          </h2>
           <label className="text-[13px] font-medium" htmlFor="brand-name">
             Brand name
             <input id="brand-name" className={INPUT} value={name} onChange={(e) => setName(e.target.value)} />
@@ -86,7 +91,7 @@ export function ProjectSettings() {
           </label>
           {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
           <div className="flex items-center gap-3">
-            <button type="submit" className="btn btn-primary" disabled={!name.trim() || save.isPending}>Save</button>
+            <Button type="submit" variant="default" disabled={!name.trim() || save.isPending}><Check aria-hidden />Save</Button>
             <span className="muted text-sm" role="status">{saved}</span>
           </div>
         </form>
@@ -141,7 +146,7 @@ function PasswordForm() {
       </label>
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
       <div className="flex items-center gap-3">
-        <button type="submit" className="btn btn-primary" disabled={!current || next.length < 12 || change.isPending}>Change password</button>
+        <Button type="submit" variant="default" disabled={!current || next.length < 12 || change.isPending}><KeyRound aria-hidden />Change password</Button>
         <span className="muted text-sm" role="status">{message}</span>
       </div>
     </form>

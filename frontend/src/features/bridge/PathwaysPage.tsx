@@ -1,3 +1,4 @@
+import { Plus, RefreshCw } from "lucide-react";
 import { Bar } from "@/components/widgets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -7,6 +8,9 @@ import { Select } from "@/components/Select";
 import { GAP_HINT, GAP_LABEL, evidenceText, type PathwayRow, type PathwaysOverview } from "@/features/bridge/types";
 import type { Offering } from "@/features/discover/types";
 import { percent } from "@/features/experiments/types";
+import { PageHeading } from "@/components/sections";
+import { Button } from "@/components/Button";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 type Shown = "open" | "dismissed";
 
@@ -85,12 +89,12 @@ export function PathwaysPage() {
     <div className="page">
       <div className="page-wide">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h1 className="page-title">Pathways</h1>
+          <PageHeading section="pathways">Pathways</PageHeading>
           <div className="flex items-center gap-3 text-sm">
             <span className="muted" role="status">
               {rebuild.isPending ? "Updating…" : data?.built_at ? `Built from observations of the last ${data.window_days} days` : ""}
             </span>
-            <button type="button" className="btn" disabled={rebuild.isPending} onClick={() => rebuild.mutate()}>Update</button>
+            <Button type="button" variant="outline" disabled={rebuild.isPending} onClick={() => rebuild.mutate()}><RefreshCw aria-hidden />Update</Button>
           </div>
         </div>
         <p className="muted max-w-[72ch] text-sm">
@@ -110,7 +114,13 @@ export function PathwaysPage() {
         {data ? (
           <section className="panel overflow-x-auto p-4" aria-label="Pathways" tabIndex={0}>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">{shown === "open" ? "Open" : "Dismissed"} ({rows.length})</h2>
+              <h2 className="flex items-center gap-1.5 text-sm font-medium">
+                {shown === "open" ? "Open" : "Dismissed"} ({rows.length})
+                <InfoTip label="About the pathway list">
+                  <p>Sorted by relevance × openness × reach.</p>
+                  <p>A pathway that rests on one or two answers can change with the next observation.</p>
+                </InfoTip>
+              </h2>
               {dismissed ? (
                 <div className="segmented" role="group" aria-label="Which pathways to show">
                   <button type="button" aria-pressed={shown === "open"} onClick={() => setShown("open")}>Open</button>
@@ -125,10 +135,10 @@ export function PathwaysPage() {
                 <thead>
                   <tr>
                     <th scope="col">Need and offering</th>
-                    <th scope="col" title="Where you fall out of the answer">Gap</th>
-                    <th scope="col" title="How alike the need and the offering's description are">Relevance</th>
-                    <th scope="col" title="Share of these answers in which no competitor was named or cited">Openness</th>
-                    <th scope="col" title="Questions, counted once per engine, that issue the same searches or cite the same sources">Reach</th>
+                    <th scope="col"><Tooltip content="Where you fall out of the answer"><span>Gap</span></Tooltip></th>
+                    <th scope="col"><Tooltip content="How alike the need and the offering's description are"><span>Relevance</span></Tooltip></th>
+                    <th scope="col"><Tooltip content="Share of these answers in which no competitor was named or cited"><span>Openness</span></Tooltip></th>
+                    <th scope="col"><Tooltip content="Questions, counted once per engine, that issue the same searches or cite the same sources"><span>Reach</span></Tooltip></th>
                     <th scope="col">Evidence</th>
                     <th scope="col">Tested</th>
                   </tr>
@@ -138,22 +148,21 @@ export function PathwaysPage() {
                 </tbody>
               </table>
             )}
-            {rows.length ? (
-              <p className="muted mt-3 text-xs">Sorted by relevance × openness × reach. A pathway that rests on one or two answers can change with the next observation.</p>
-            ) : null}
           </section>
         ) : null}
 
         {data ? (
           <section className="panel grid gap-3 p-5" aria-label="Questions with no need">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">Questions with no need ({data.unassigned_questions.length})</h2>
-              <button type="button" className="btn" onClick={() => setAdding((open) => !open)} aria-expanded={adding}>Add a need</button>
+              <h2 className="flex items-center gap-1.5 text-sm font-medium">
+                Questions with no need ({data.unassigned_questions.length})
+                <InfoTip label="About questions with no need">
+                  <p>A question joins a pathway through the need it expresses.</p>
+                  <p>Questions written in Discover already have one; say which need the others express.</p>
+                </InfoTip>
+              </h2>
+              <Button type="button" variant="outline" onClick={() => setAdding((open) => !open)} aria-expanded={adding}><Plus aria-hidden />Add a need</Button>
             </div>
-            <p className="muted text-sm">
-              A question joins a pathway through the need it expresses. Questions written in Discover already have one;
-              say which need the others express.
-            </p>
             {adding ? (
               <form className="grid gap-3 rounded-lg border border-[var(--line)] p-3 sm:grid-cols-[1fr_auto_auto] sm:items-end" onSubmit={onAddNeed} aria-label="Add a need">
                 <label className="text-[13px] font-medium" htmlFor="need-text">
@@ -165,7 +174,7 @@ export function PathwaysPage() {
                   Offering that answers it
                   <Select id="need-offering" value={needOffering} options={offeringOptions} onChange={setNeedOffering} placeholder="Choose an offering" />
                 </label>
-                <button type="submit" className="btn btn-primary" disabled={!needText.trim() || !needOffering || addNeed.isPending}>Add need</button>
+                <Button type="submit" variant="default" disabled={!needText.trim() || !needOffering || addNeed.isPending}><Plus aria-hidden />Add need</Button>
                 {offeringOptions.length === 0 ? (
                   <p className="muted text-sm sm:col-span-3">
                     Say what you sell first, in <Link className="link" to={`/projects/${projectId}/discover`}>Discover</Link>.
@@ -205,11 +214,11 @@ function Row({ row, projectId }: { row: PathwayRow; projectId: string }) {
         <Link className="hover:underline" to={`/projects/${projectId}/pathways/${row.id}`}>{row.need.text}</Link>
         <span className="muted mt-1 block text-xs">Offering: {row.offering.name}</span>
       </th>
-      <td><span className={`class-pill gap-${row.gap_type}`} title={GAP_HINT[row.gap_type]}>{GAP_LABEL[row.gap_type]}</span></td>
+      <td><Tooltip content={GAP_HINT[row.gap_type]}><span className={`class-pill gap-${row.gap_type}`}>{GAP_LABEL[row.gap_type]}</span></Tooltip></td>
       <td><span className="rate rate-slim"><span className="rate-value">{percent(row.relevance)}</span><Bar value={row.relevance} /></span></td>
       <td>
         {row.openness === null
-          ? <span className="muted" title="Add a competitor in Settings to measure this">–</span>
+          ? <Tooltip content="Add a competitor in Settings to measure this"><span className="muted">–</span></Tooltip>
           : <span className="rate rate-slim"><span className="rate-value">{percent(row.openness)}</span><Bar value={row.openness} /></span>}
       </td>
       <td>{row.reach}</td>

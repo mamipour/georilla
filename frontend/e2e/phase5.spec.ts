@@ -71,7 +71,9 @@ test("a supported experiment is followed on real engines, graded, and shared rea
   await expect(claude.getByRole("row", { name: /Day 7/ }).getByText("Unchanged")).toBeVisible();
   await expect(chatgpt.getByRole("row", { name: /Day 14/ }).getByText("Checkpoint in 2 days")).toBeVisible();
   await expect(chatgpt.getByRole("row", { name: /Day 28/ }).getByText("Checkpoint in 16 days")).toBeVisible();
-  await expect(chatgpt.getByText(/these grades count toward the hit rate/)).toBeVisible();
+  await chatgpt.getByRole("button", { name: "About the ChatGPT grades" }).click();
+  await expect(page.getByRole("dialog").getByText(/these grades count toward the hit rate/)).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // The trend: live answers per day, with the simulated level marked as simulated, and the same figures as a table.
   const chart = chatgpt.getByRole("img", { name: /ChatGPT: visibility share per day/ });

@@ -5,6 +5,7 @@ import { FixtureBanner } from "@/features/shell/Shell";
 import { percent, signedPoints, verdictLabel, verdictTone } from "@/features/experiments/types";
 import { HitRates, OutcomesTable } from "@/features/validate/OutcomesTable";
 import { dayText, tokenFromHash, type Shared, type SharedExperiment } from "@/features/validate/types";
+import { Tooltip } from "@/components/Tooltip";
 
 class SharedError extends Error {
   readonly status: number;
@@ -126,7 +127,7 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
             {experiment.finished_at ? ` · finished ${dayText(experiment.finished_at)}` : ""}
           </p>
         </div>
-        <span className="badge-simulated" title="Measured in GeoRilla's simulated engine, not on a live AI engine">Simulated</span>
+        <Tooltip content="Measured in GeoRilla's simulated engine, not on a live AI engine"><span className="badge-simulated">Simulated</span></Tooltip>
       </div>
       {primary ? (
         <dl className="verdicts" aria-label="Result">

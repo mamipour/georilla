@@ -16,6 +16,7 @@ import {
   type OutcomeRow,
   type OutcomesSummary,
 } from "@/features/validate/types";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 // The chart library is fetched with the first sparkline, not with the app.
 const Sparkline = lazy(() => import("@/features/validate/Sparkline").then((module) => ({ default: module.Sparkline })));
@@ -26,9 +27,11 @@ export function GradeCell({ cell }: { cell: Cell | undefined }) {
   return (
     <span className="outcome-cell">
       <span>
-        <span className={`grade grade-${graded ? cell.grade : "waiting"}`} title={graded && cell.grade ? GRADE_HINT[cell.grade] : undefined}>
-          {cellText(cell)}
-        </span>
+        <Tooltip content={graded && cell.grade ? GRADE_HINT[cell.grade] : null}>
+          <span className={`grade grade-${graded ? cell.grade : "waiting"}`}>
+            {cellText(cell)}
+          </span>
+        </Tooltip>
       </span>
       <span className="muted text-xs">{cellNote(cell)}</span>
     </span>
@@ -40,7 +43,13 @@ export function HitRates({ rates }: { rates: HitRate[] }) {
   if (rates.length === 0) return null;
   return (
     <section aria-label="Simulator hit rate" className="panel grid gap-3 p-5">
-      <h2 className="text-sm font-medium">Simulator hit rate</h2>
+      <h2 className="flex items-center gap-1.5 text-sm font-medium">
+        Simulator hit rate
+        <InfoTip label="About the hit rate">
+          <p>Of the experiments with a shipped change on record, how many were verified on that engine at day 28.</p>
+          <p>Only metrics the experiment itself found supported count.</p>
+        </InfoTip>
+      </h2>
       <dl className="verdicts">
         {rates.map((rate) => (
           <div key={rate.key} className="verdict verdict-flat">
@@ -50,10 +59,6 @@ export function HitRates({ rates }: { rates: HitRate[] }) {
           </div>
         ))}
       </dl>
-      <p className="muted text-xs">
-        Of the experiments with a shipped change on record, how many were verified on that engine at day 28.
-        Only metrics the experiment itself found supported count.
-      </p>
     </section>
   );
 }
@@ -71,7 +76,7 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
           <th scope="col">Experiment, its prediction and the change</th>
           <th scope="col">Engine</th>
           {data.checkpoints.map((days) => <th key={days} scope="col">Day {days}</th>)}
-          <th scope="col" title="Live rate per day, from two weeks before the change to day 28">Live trend</th>
+          <th scope="col"><Tooltip content="Live rate per day, from two weeks before the change to day 28"><span>Live trend</span></Tooltip></th>
         </tr>
       </thead>
       <tbody>

@@ -40,7 +40,7 @@ test("discover proposes candidates from engine searches, the site and needs, and
 
   // Say what the business sells: suggested from the site, then one added by hand and removed again.
   const selling = page.getByRole("region", { name: "What you sell" });
-  await expect(selling.getByText("1 model call on chat-latest")).toBeVisible();
+  await expect(selling.getByText("1 model call", { exact: true })).toBeVisible();
   await selling.getByRole("button", { name: "Suggest from my site" }).click();
   const finding = page.getByRole("region", { name: "Find questions" });
   await expect(finding.getByText("Last run: 2 offerings suggested.")).toBeVisible({ timeout: 60_000 });
@@ -57,7 +57,9 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await expect(candidates.getByText("cannot be told apart yet")).toHaveCount(0);
 
   // Generate: the number of model calls is shown before the click, and the result says what they made.
-  await expect(finding.getByText("3 model calls on chat-latest: one for your site, one per offering.")).toBeVisible();
+  await expect(finding.getByText("3 model calls", { exact: true })).toBeVisible();
+  await finding.getByRole("button", { name: "Find questions" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("On chat-latest: one call for your site, one per offering.");
   await finding.getByRole("button", { name: "Find questions" }).click();
   await expect(finding.getByText(/Last run: 9 candidates proposed \(4 from your site, 5 from 3 new needs\)\. 3 model calls/)).toBeVisible({ timeout: 60_000 });
   await expect(candidates.getByRole("heading", { name: "Candidates (10)" })).toBeVisible();

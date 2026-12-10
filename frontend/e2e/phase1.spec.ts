@@ -25,6 +25,7 @@ test("a question is observed on real engines and an experiment measures a treatm
   await page.locator("#password").fill(E2E_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await page.getByRole("button", { name: "New project" }).click();
   await page.getByLabel("Name").fill("Acme");
   await page.getByLabel("Website").fill("acme.com");
   await page.getByRole("button", { name: "Create project" }).click();

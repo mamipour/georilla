@@ -1,3 +1,4 @@
+import { Pencil, Rocket, Undo2 } from "lucide-react";
 import { momentText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -17,6 +18,8 @@ import {
   type OutcomeDetail,
   type Tracking,
 } from "@/features/validate/types";
+import { Button } from "@/components/Button";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -81,7 +84,7 @@ export function OutcomePage() {
             </p>
           </div>
           <span className="flex shrink-0 items-center gap-2">
-            <span className="badge-live" title="Measured on real AI engines">Live</span>
+            <Tooltip content="Measured on real AI engines"><span className="badge-live">Live</span></Tooltip>
             <span className="muted text-sm" role="status">{grade.isPending ? "Grading…" : ""}</span>
           </span>
         </div>
@@ -120,12 +123,19 @@ export function OutcomePage() {
         {data.targets.map((target) => (
           <section key={target.key} className="panel grid grid-cols-1 gap-4 overflow-x-auto p-4" aria-label={`${target.engine} live results`} tabIndex={0}>
             <div>
-              <h2 className="text-sm font-medium">{target.engine}</h2>
+              <h2 className="flex items-center gap-1.5 text-sm font-medium">
+                {target.engine}
+                <InfoTip label={`About the ${target.engine} grades`}>
+                  <p>
+                    {target.predicted
+                      ? "Simulate found this metric supported, so these grades count toward the hit rate."
+                      : "Simulate did not find this metric supported, so these grades do not count toward the hit rate."}
+                  </p>
+                </InfoTip>
+              </h2>
               <p className="muted text-xs">
-                Graded on {METRIC_NAME[target.metric].toLowerCase()}.{" "}
-                {target.predicted
-                  ? "Simulate found this metric supported, so these grades count toward the hit rate."
-                  : "Simulate did not find this metric supported, so these grades do not count toward the hit rate."}{" "}
+                Graded on {METRIC_NAME[target.metric].toLowerCase()}
+                {target.predicted ? "" : ", not counted toward the hit rate"}.{" "}
                 {coverageText(target.coverage, data.before_days)}
               </p>
             </div>
@@ -134,8 +144,8 @@ export function OutcomePage() {
                 <tr>
                   <th scope="col">Checkpoint</th>
                   <th scope="col">Grade</th>
-                  <th scope="col" title={`The ${data.before_days} days before ${dayText(data.reference_date)}`}>Before</th>
-                  <th scope="col" title={`The ${data.after_days} days before the checkpoint`}>After</th>
+                  <th scope="col"><Tooltip content={`The ${data.before_days} days before ${dayText(data.reference_date)}`}><span>Before</span></Tooltip></th>
+                  <th scope="col"><Tooltip content={`The ${data.after_days} days before the checkpoint`}><span>After</span></Tooltip></th>
                   <th scope="col">Live change</th>
                   <th scope="col">95% interval</th>
                   <th scope="col">Answers</th>
@@ -158,8 +168,11 @@ export function OutcomePage() {
 
         <p className="muted max-w-[80ch] text-xs">
           A grade says the metric moved on that engine after the change, not that the change caused it: engines and the
-          web change on their own. A window is judged only when every question has at least {data.min_runs} live
-          answers in it, made on at least {data.min_days} days. Days are counted in UTC.
+          web change on their own.{" "}
+          <InfoTip label="When a window is judged">
+            <p>A window is judged only when every question has at least {data.min_runs} live answers in it, made on at least {data.min_days} days.</p>
+            <p>Days are counted in UTC.</p>
+          </InfoTip>
           {data.experiment.target_pages.length
             ? ` Live figures count only the pages the experiment tested: ${data.experiment.target_pages.join(", ")}.`
             : ""}
@@ -170,8 +183,12 @@ export function OutcomePage() {
 
         {data.ledger.length > 0 || data.earlier_grades.length > 0 ? (
           <section className="panel grid grid-cols-1 gap-3 p-5" aria-label="History">
-            <h2 className="text-sm font-medium">History</h2>
-            <p className="muted text-sm">Records and grades are never edited or deleted. A correction is a new record, and the newest one is in force.</p>
+            <h2 className="flex items-center gap-1.5 text-sm font-medium">
+              History
+              <InfoTip label="About the history">
+                <p>Records and grades are never edited or deleted. A correction is a new record, and the newest one is in force.</p>
+              </InfoTip>
+            </h2>
             {data.ledger.length > 0 ? (
               <ol className="grid gap-2 text-sm">
                 {data.ledger.map((row, index) => (
@@ -284,18 +301,17 @@ function ChangeForm({ data, onDone }: { data: OutcomeDetail; onDone: () => void 
   return (
     <section className="panel grid gap-3 p-5" aria-label="Shipped change">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{current ? "Shipped change on record" : "Record the shipped change"}</h2>
+        <h2 className="flex items-center gap-1.5 text-sm font-medium">
+          {current ? "Shipped change on record" : "Record the shipped change"}
+          <InfoTip label="About recording the shipped change">
+            <p>Say which page changed on your site and the day it went live. Checkpoints are then counted from that day, and a rise can be graded as verified.</p>
+          </InfoTip>
+        </h2>
         <span className="flex items-center gap-3">
           <span className="muted text-sm" role="status">{saved}</span>
-          {current ? <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen((value) => !value)}>Correct or withdraw</button> : null}
+          {current ? <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen((value) => !value)}><Pencil aria-hidden />Correct or withdraw</Button> : null}
         </span>
       </div>
-      {!current ? (
-        <p className="muted text-sm">
-          Say which page changed on your site and the day it went live. Checkpoints are then counted from that day,
-          and a rise can be graded as verified.
-        </p>
-      ) : null}
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
       {open ? (
         <form className="grid gap-3" onSubmit={onSubmit} aria-label="Record shipped change">
@@ -331,11 +347,11 @@ function ChangeForm({ data, onDone }: { data: OutcomeDetail; onDone: () => void 
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="btn btn-primary" disabled={!url.trim() || !valid || record.isPending}>
+            <Button type="submit" variant="default" disabled={!url.trim() || !valid || record.isPending}><Rocket aria-hidden />
               {current ? "Record a correction" : "Record shipped change"}
-            </button>
+            </Button>
             {current ? (
-              <button type="button" className="btn" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}>Withdraw the record</button>
+              <Button type="button" variant="outline" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}><Undo2 aria-hidden />Withdraw the record</Button>
             ) : null}
           </div>
           {current ? (

@@ -1,3 +1,4 @@
+import { Check, Pencil, Plus, Search, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -15,6 +16,9 @@ import {
   type Offering,
 } from "@/features/discover/types";
 import type { EngineTarget } from "@/features/observe/types";
+import { PageHeading } from "@/components/sections";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
+import { Button } from "@/components/Button";
 
 const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
 const list = (value: string) => value.split(",").map((part) => part.trim()).filter(Boolean);
@@ -77,7 +81,7 @@ export function DiscoverPage() {
     <div className="page">
       <div className="page-wide">
         <div>
-          <h1 className="page-title mb-1">Discover</h1>
+          <PageHeading section="discover" className="mb-1">Discover</PageHeading>
           <p className="muted text-sm">
             Find the questions worth tracking, including ones that never name you or what you sell.
             Nothing here is tracked until you accept it.
@@ -89,37 +93,44 @@ export function DiscoverPage() {
           projectId={projectId}
           canSuggest={!blocked && !working}
           suggestHint={blocked || `Reads your home page. ${plural(calls("discover_offerings"), "model call")} on ${data?.model ?? "the model"}.`}
+          suggestCost={blocked ? "" : plural(calls("discover_offerings"), "model call")}
           onSuggest={() => start.mutate("discover_offerings")}
           onChanged={refresh}
         />
 
         <section className="panel grid gap-3 p-5" aria-label="Find questions">
-          <h2 className="text-base font-medium">Find questions</h2>
-          <p className="muted text-sm">
-            Writes candidate questions from your home page and description, then works out the customer needs behind
-            each offering and writes questions around them.
-            {data && data.offerings === 0 ? " Add an offering first to get the need-based ones." : ""}
-          </p>
+          <h2 className="flex items-center gap-1.5 text-base font-medium">
+            Find questions
+            <InfoTip label="About finding questions">
+              <p>Writes candidate questions from your home page and description, then works out the customer needs behind each offering and writes questions around them.</p>
+              <p className="muted">Nothing is tracked until you accept it.</p>
+            </InfoTip>
+          </h2>
+          {data && data.offerings === 0 ? <p className="muted text-sm">Add an offering first to get the need-based questions.</p> : null}
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={Boolean(blocked) || working || start.isPending}
-              onClick={() => start.mutate("discover_questions")}
-            >
-              Find questions
-            </button>
+            <Tooltip content={blocked ? null : `On ${data?.model ?? "the model"}: one call for your site${data?.offerings ? ", one per offering" : ""}.`}>
+              <Button
+                type="button"
+                variant="default"
+                disabled={Boolean(blocked) || working || start.isPending}
+                onClick={() => start.mutate("discover_questions")}
+              ><Sparkles aria-hidden />
+                Find questions
+              </Button>
+            </Tooltip>
             <span className="muted text-sm">
-              {blocked || `${plural(calls("discover_questions"), "model call")} on ${data?.model ?? "the model"}: one for your site${data?.offerings ? `, one per offering` : ""}.`}
+              {blocked || plural(calls("discover_questions"), "model call")}
             </span>
           </div>
           {data?.unmined_searches ? (
             <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className="btn" disabled={mine.isPending} onClick={() => mine.mutate()}>
-                Read engine searches
-              </button>
+              <Tooltip content="Turns the searches real engines ran while answering your questions into candidates. No model call.">
+                <Button type="button" variant="outline" disabled={mine.isPending} onClick={() => mine.mutate()}><Search aria-hidden />
+                  Read engine searches
+                </Button>
+              </Tooltip>
               <span className="muted text-sm">
-                {plural(data.unmined_searches, "search", "searches")} that real engines ran {data.unmined_searches === 1 ? "has" : "have"} not been looked at yet. No model call.
+                {plural(data.unmined_searches, "engine search", "engine searches")} not read yet
               </span>
             </div>
           ) : null}
@@ -141,11 +152,13 @@ export function DiscoverPage() {
 }
 
 function Offerings({
-  projectId, canSuggest, suggestHint, onSuggest, onChanged,
+  projectId, canSuggest, suggestHint, suggestCost, onSuggest, onChanged,
 }: {
   projectId: string;
   canSuggest: boolean;
   suggestHint: string;
+  /** What a suggestion costs, kept in sight before the click. */
+  suggestCost: string;
   onSuggest: () => void;
   onChanged: () => void;
 }) {
@@ -195,18 +208,23 @@ function Offerings({
   return (
     <section className="panel grid gap-3 p-5" aria-label="What you sell">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-medium">What you sell</h2>
-        <div className="flex gap-2">
-          <button type="button" className="btn" disabled={!canSuggest} title={suggestHint} onClick={onSuggest}>
-            Suggest from my site
-          </button>
-          <button type="button" className="btn" onClick={() => setForm(blank)}>Add offering</button>
+        <h2 className="flex items-center gap-1.5 text-base font-medium">
+          What you sell
+          <InfoTip label="About offerings">
+            <p>Each offering has the everyday words customers use for it.</p>
+            <p>A question that uses one of those words is <strong>adjacent</strong>. One that names neither you nor any of them is <strong>indirect</strong>.</p>
+          </InfoTip>
+        </h2>
+        <div className="flex items-center gap-2">
+          {suggestCost ? <span className="muted text-xs">{suggestCost}</span> : null}
+          <Tooltip content={suggestHint}>
+            <Button type="button" variant="outline" disabled={!canSuggest} onClick={onSuggest}><Sparkles aria-hidden />
+              Suggest from my site
+            </Button>
+          </Tooltip>
+          <Button type="button" variant="outline" onClick={() => setForm(blank)}><Plus aria-hidden />Add offering</Button>
         </div>
       </div>
-      <p className="muted text-sm">
-        Each offering has the everyday words customers use for it. A question that uses one of those words is
-        “adjacent”; one that names neither you nor any of them is “indirect”. {suggestHint}
-      </p>
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
       {offerings.isSuccess && rows.length === 0 && !form ? (
         <p className="muted text-sm">No offerings yet. Without them, need-based questions cannot be written and adjacent cannot be told from indirect.</p>
@@ -218,7 +236,7 @@ function Offerings({
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">
                   {row.name}
-                  {row.origin === "suggested" ? <span className="class-pill ml-2" title="Suggested from your home page. Edit or remove it if it is wrong.">Suggested</span> : null}
+                  {row.origin === "suggested" ? <Tooltip content="Suggested from your home page. Edit or remove it if it is wrong."><span className="class-pill ml-2">Suggested</span></Tooltip> : null}
                 </p>
                 {row.summary ? <p className="muted text-sm">{row.summary}</p> : null}
                 <p className="mt-1 flex flex-wrap items-center gap-1 text-xs">
@@ -230,10 +248,10 @@ function Offerings({
                 {row.page_urls.length ? <p className="muted mt-1 break-all text-xs">Pages: {row.page_urls.join(", ")}</p> : null}
               </div>
               <div className="whitespace-nowrap">
-                <button type="button" className="btn-quiet" aria-label={`Edit offering: ${row.name}`}
-                  onClick={() => setForm({ id: row.id, name: row.name, summary: row.summary, terms: row.terms.join(", "), pages: row.page_urls.join("\n") })}>Edit</button>
-                <button type="button" className="btn-quiet" aria-label={`Remove offering: ${row.name}`} disabled={remove.isPending}
-                  onClick={() => remove.mutate(row.id)}>Remove</button>
+                <Button type="button" variant="ghost" size="sm" aria-label={`Edit offering: ${row.name}`}
+                  onClick={() => setForm({ id: row.id, name: row.name, summary: row.summary, terms: row.terms.join(", "), pages: row.page_urls.join("\n") })}><Pencil aria-hidden />Edit</Button>
+                <Button type="button" variant="ghost" size="sm" aria-label={`Remove offering: ${row.name}`} disabled={remove.isPending}
+                  onClick={() => remove.mutate(row.id)}><Trash2 aria-hidden />Remove</Button>
               </div>
             </li>
           ))}
@@ -259,8 +277,8 @@ function Offerings({
               onChange={(event) => setForm({ ...form, pages: event.target.value })} placeholder="https://example.com/bread-flour" />
           </label>
           <div className="flex gap-2">
-            <button type="submit" className="btn btn-primary" disabled={!form.name.trim() || save.isPending}>{form.id ? "Save offering" : "Add offering"}</button>
-            <button type="button" className="btn" onClick={() => setForm(null)}>Cancel</button>
+            <Button type="submit" variant="default" disabled={!form.name.trim() || save.isPending}><Plus aria-hidden />{form.id ? "Save offering" : "Add offering"}</Button>
+            <Button type="button" variant="outline" onClick={() => setForm(null)}><X aria-hidden />Cancel</Button>
           </div>
         </form>
       ) : null}
@@ -348,27 +366,27 @@ function Candidates({
   return (
     <section className="panel grid gap-3 p-5" aria-label="Candidates">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-medium">
+        <h2 className="flex items-center gap-1.5 text-base font-medium">
           Candidates{overview ? ` (${overview.candidates})` : ""}
+          <InfoTip label="About candidates">
+            <p>Accepted questions move to <Link className="link" to={`/projects/${projectId}/questions`}>Questions</Link> and are observed from then on.</p>
+            <p>A rejected one is not proposed again, in these words or in others.</p>
+            <p className="muted">Keyboard: click the list, then J and K move, A accepts, R rejects.</p>
+          </InfoTip>
         </h2>
         <div className="segmented" role="group" aria-label="Where candidates came from">
           {FILTERS.map((option) => (
-            <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => { setFilter(option.key); setActive(0); setConfirmAll(false); }}>
-              {option.label}{option.key !== "all" && overview?.candidates_by_origin[option.key] ? ` ${overview.candidates_by_origin[option.key]}` : ""}
-            </button>
+            <Tooltip key={option.key} content={option.key === "all" ? null : ORIGIN_HINT[option.key]}>
+              <button type="button" aria-pressed={filter === option.key} onClick={() => { setFilter(option.key); setActive(0); setConfirmAll(false); }}>
+                {option.label}{option.key !== "all" && overview?.candidates_by_origin[option.key] ? ` ${overview.candidates_by_origin[option.key]}` : ""}
+              </button>
+            </Tooltip>
           ))}
         </div>
       </div>
       {overview && !overview.has_offering_terms && all.length ? (
         <p className="notice rounded-lg text-sm">
           Direct, adjacent and indirect cannot be told apart yet: no offering has the words customers use for it.
-        </p>
-      ) : null}
-      {rows.some((row) => row.origin === "mined") ? (
-        <p className="muted text-sm">
-          {filter === "all" && rows.some((row) => row.origin !== "mined") ? "The questions written for you come first. After them come engine searches: " : "An engine search is "}
-          the words an engine typed into a search while answering, not a question a person asks. They show what the engines look for.
-          Accept one only if you want to track those words as they are.
         </p>
       ) : null}
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
@@ -381,8 +399,8 @@ function Candidates({
       ) : null}
       {rows.length ? (
         <>
-          <p className="muted text-xs" id="candidate-keys">
-            Click the list, then: J and K move, A accepts, R rejects.
+          <p className="sr-only" id="candidate-keys">
+            J and K move, A accepts, R rejects.
           </p>
           <ul
             className="candidate-list"
@@ -402,9 +420,13 @@ function Candidates({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">{row.text}</p>
                   <p className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-                    <span className="class-pill" title={ORIGIN_HINT[row.origin]}>{ORIGIN_LABEL[row.origin] ?? row.origin}</span>
+                    <Tooltip content={ORIGIN_HINT[row.origin]}>
+                      <span className="class-pill">{ORIGIN_LABEL[row.origin] ?? row.origin}</span>
+                    </Tooltip>
                     {row.directness ? (
-                      <span className={`class-pill directness-${row.directness}`} title={DIRECTNESS_HINT[row.directness]}>{DIRECTNESS_LABEL[row.directness]}</span>
+                      <Tooltip content={DIRECTNESS_HINT[row.directness]}>
+                        <span className={`class-pill directness-${row.directness}`}>{DIRECTNESS_LABEL[row.directness]}</span>
+                      </Tooltip>
                     ) : null}
                     {row.need ? <span className="muted">Need: {row.need.text}</span> : null}
                     {row.parent ? (
@@ -421,8 +443,8 @@ function Candidates({
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <button type="button" className="btn btn-primary" disabled={review.isPending} aria-label={`Accept: ${row.text}`} onClick={() => decide(row, "accept")}>Accept</button>
-                  <button type="button" className="btn" disabled={review.isPending} aria-label={`Reject: ${row.text}`} onClick={() => decide(row, "reject")}>Reject</button>
+                  <Button type="button" variant="default" disabled={review.isPending} aria-label={`Accept: ${row.text}`} onClick={() => decide(row, "accept")}><Check aria-hidden />Accept</Button>
+                  <Button type="button" variant="outline" disabled={review.isPending} aria-label={`Reject: ${row.text}`} onClick={() => decide(row, "reject")}><X aria-hidden />Reject</Button>
                 </div>
               </li>
             ))}
@@ -431,22 +453,18 @@ function Candidates({
             {confirmAll ? (
               <>
                 <span>Reject {rows.length === 1 ? "this candidate" : `all ${rows.length} shown`}? You can put them back from Rejected.</span>
-                <button type="button" className="btn" disabled={review.isPending}
-                  onClick={() => review.mutate({ ids: rows.map((row) => row.id), decision: "reject", text: plural(rows.length, "candidate") })}>
+                <Button type="button" variant="destructive" size="sm" disabled={review.isPending}
+                  onClick={() => review.mutate({ ids: rows.map((row) => row.id), decision: "reject", text: plural(rows.length, "candidate") })}><X aria-hidden />
                   Yes, reject {rows.length}
-                </button>
-                <button type="button" className="btn-quiet" onClick={() => setConfirmAll(false)}>Cancel</button>
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmAll(false)}><X aria-hidden />Cancel</Button>
               </>
             ) : (
-              <button type="button" className="btn-quiet" onClick={() => setConfirmAll(true)}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmAll(true)}><X aria-hidden />
                 Reject all {rows.length} shown
-              </button>
+              </Button>
             )}
           </div>
-          <p className="muted text-xs">
-            Accepted questions move to <Link className="link" to={`/projects/${projectId}/questions`}>Questions</Link> and are observed from then on.
-            A rejected one is not proposed again, in these words or in others.
-          </p>
         </>
       ) : null}
       {overview?.rejected ? (
@@ -456,8 +474,8 @@ function Candidates({
             {(rejected.data?.candidates ?? []).map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-3">
                 <span className="min-w-0 flex-1">{row.text}</span>
-                <button type="button" className="btn-quiet" disabled={review.isPending} aria-label={`Put back: ${row.text}`}
-                  onClick={() => review.mutate({ ids: [row.id], decision: "reopen", text: row.text })}>Put back</button>
+                <Button type="button" variant="ghost" size="sm" disabled={review.isPending} aria-label={`Put back: ${row.text}`}
+                  onClick={() => review.mutate({ ids: [row.id], decision: "reopen", text: row.text })}><Undo2 aria-hidden />Put back</Button>
               </li>
             ))}
           </ul>

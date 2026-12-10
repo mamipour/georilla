@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardCheck, Compass, FlaskConical, Folder, Globe, Waypoints, HelpCircle, House, LayoutGrid, Link2, LogOut, MessageSquare, Search, Settings } from "lucide-react";
+import { LogOut, Menu, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useMatches } from "react-router";
 import { api, setCsrf } from "@/api/client";
+import { SectionIcon } from "@/components/sections";
+import { SiteFavicon } from "@/components/SiteIcon";
 import { AppearanceMenu } from "@/features/shell/AppearanceMenu";
 import { CommandPalette, type CommandItem } from "@/features/shell/CommandPalette";
+import { Button } from "@/components/Button";
 
 type Project = { id: string; name: string; website_url: string; description: string };
 type Conversation = {
@@ -197,14 +200,14 @@ export function Shell() {
               </span>
             </button>
           </RailTip>
-          <RailLink to="/" end label="Projects" icon={<LayoutGrid aria-hidden size={16} />} />
+          <RailLink to="/" end label="Projects" icon={<SectionIcon section="projects" />} />
           {projectItems.map((project) => (
             <div key={project.id} className="contents">
               <RailLink
                 to={`/projects/${project.id}`}
                 end
                 label={project.name}
-                icon={<Folder aria-hidden size={16} />}
+                icon={<SiteFavicon projectId={project.id} name={project.name} />}
                 markActive={false}
                 railExtra={project.id !== projectId}
               />
@@ -230,17 +233,17 @@ export function Shell() {
           <span className="brand-mark" aria-hidden>
             <img src="/georilla-mark.svg" alt="" width={20} height={25} />
           </span>
-          <button type="button" className="btn" onClick={() => setMenu(true)}>
+          <Button type="button" variant="outline" onClick={() => setMenu(true)}><Menu aria-hidden />
             Menu
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn"
+            variant="outline"
             aria-keyshortcuts="Control+K"
             onClick={() => setPalette(true)}
-          >
+          ><Search aria-hidden />
             Search
-          </button>
+          </Button>
         </header>
         {menu ? (
           <div
@@ -248,9 +251,9 @@ export function Shell() {
             role="dialog"
             aria-label="Workspace menu"
           >
-            <button type="button" className="btn mb-4" onClick={() => setMenu(false)}>
+            <Button type="button" variant="outline" className="mb-4" onClick={() => setMenu(false)}><X aria-hidden />
               Close
-            </button>
+            </Button>
             <nav className="grid gap-1 text-sm" aria-label="Workspace">
               <NavLink className="nav-row" to="/" end onClick={() => setMenu(false)}>
                 Projects
@@ -309,16 +312,16 @@ function ProjectSections({
   onNavigate?: () => void;
 }) {
   const items = [
-    { to: "", label: "Home", icon: <House aria-hidden size={16} /> },
-    { to: "discover", label: "Discover", icon: <Compass aria-hidden size={16} /> },
-    { to: "questions", label: "Questions", icon: <HelpCircle aria-hidden size={16} /> },
-    { to: "sources", label: "Sources", icon: <Link2 aria-hidden size={16} /> },
-    { to: "pathways", label: "Pathways", icon: <Waypoints aria-hidden size={16} /> },
-    { to: "experiments", label: "Experiments", icon: <FlaskConical aria-hidden size={16} /> },
-    { to: "outcomes", label: "Outcomes", icon: <ClipboardCheck aria-hidden size={16} /> },
-    { to: "worlds", label: "Worlds", icon: <Globe aria-hidden size={16} /> },
-    { to: "conversations", label: "Explore", icon: <MessageSquare aria-hidden size={16} /> },
-    { to: "settings", label: "Settings", icon: <Settings aria-hidden size={16} /> },
+    { to: "", label: "Home", icon: <SectionIcon section="home" /> },
+    { to: "discover", label: "Discover", icon: <SectionIcon section="discover" /> },
+    { to: "questions", label: "Questions", icon: <SectionIcon section="questions" /> },
+    { to: "sources", label: "Sources", icon: <SectionIcon section="sources" /> },
+    { to: "pathways", label: "Pathways", icon: <SectionIcon section="pathways" /> },
+    { to: "experiments", label: "Experiments", icon: <SectionIcon section="experiments" /> },
+    { to: "outcomes", label: "Outcomes", icon: <SectionIcon section="outcomes" /> },
+    { to: "worlds", label: "Worlds", icon: <SectionIcon section="worlds" /> },
+    { to: "conversations", label: "Explore", icon: <SectionIcon section="explore" /> },
+    { to: "settings", label: "Settings", icon: <SectionIcon section="settings" /> },
   ];
   return (
     <>

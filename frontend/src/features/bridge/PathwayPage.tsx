@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
-import { Flag, Target, Waypoints } from "lucide-react";
+import { Flag, FlaskConical, PenLine, Target, Waypoints } from "lucide-react";
 import { Select } from "@/components/Select";
 import { Bar, StatCard } from "@/components/widgets";
 import {
@@ -11,6 +11,8 @@ import {
 } from "@/features/bridge/types";
 import { percent, STATUS_WORD, verdictLabel, type Experiment, type Verdict, type World } from "@/features/experiments/types";
 import { CLASS_LABEL } from "@/features/observe/types";
+import { Button } from "@/components/Button";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 const BASIS: Record<string, string> = {
   generated: "Written for this need",
@@ -100,13 +102,15 @@ export function PathwayPage() {
           <div className="min-w-0">
             <h1 className="page-title">{data.need.text}</h1>
             <p className="muted mt-1 text-sm">
-              Offering: {data.offering.name}
-              {detail.link === "generated" ? ". The need was written from this offering in Discover." : ". You linked this need to the offering."}
+              Offering:{" "}
+              <Tooltip content={detail.link === "generated" ? "The need was written from this offering in Discover." : "You linked this need to the offering."}>
+                <span>{data.offering.name}</span>
+              </Tooltip>
             </p>
           </div>
-          <button type="button" className="btn" disabled={setStatus.isPending} onClick={() => setStatus.mutate(data.status === "open" ? "dismissed" : "open")}>
+          <Button type="button" variant="outline" disabled={setStatus.isPending} onClick={() => setStatus.mutate(data.status === "open" ? "dismissed" : "open")}>
             {data.status === "open" ? "Dismiss" : "Reopen"}
-          </button>
+          </Button>
         </div>
         {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
         {!data.active ? (
@@ -164,7 +168,13 @@ export function PathwayPage() {
         </section>
 
         <section className="panel grid gap-3 p-5" aria-label="Test it">
-          <h2 className="text-base font-medium">Test it in Simulate</h2>
+          <h2 className="flex items-center gap-1.5 text-base font-medium">
+            Test it in Simulate
+            <InfoTip label="About testing in Simulate">
+              <p>This copies your default world, adds the rule, and opens a new experiment with this pathway's question{detail.questions.length === 1 ? "" : "s"} selected.</p>
+              <p>No model is called and nothing runs until you start the experiment.</p>
+            </InfoTip>
+          </h2>
           <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
             <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="pathway-intervention">
               Gap to test
@@ -172,30 +182,34 @@ export function PathwayPage() {
             </label>
             <p className="text-sm">{GAP_TEST[chosen]}.</p>
           </div>
-          <p className="muted text-sm">
-            This copies your default world, adds the rule, and opens a new experiment with this pathway's question
-            {detail.questions.length === 1 ? "" : "s"} selected. No model is called and nothing runs until you start the experiment.
-          </p>
           <div>
-            <button type="button" className="btn btn-primary" disabled={!data.active || open.isPending} onClick={() => open.mutate()}>Open in Simulate</button>
+            <Tooltip content="No model call. Nothing runs until you start the experiment.">
+              <Button type="button" variant="default" disabled={!data.active || open.isPending} onClick={() => open.mutate()}><FlaskConical aria-hidden />Open in Simulate</Button>
+            </Tooltip>
           </div>
           {pageUrl && opened.length ? (
             <div className="grid gap-2 border-t border-[var(--line)] pt-3" role="group" aria-label="Draft a rewrite">
-              <h3 className="text-sm font-medium">Draft a rewrite of your page</h3>
+              <h3 className="flex items-center gap-1.5 text-sm font-medium">
+                Draft a rewrite of your page
+                <InfoTip label="About drafting a rewrite">
+                  <p>The rewrite is added to the world only if it keeps every number and link on the page and adds no number, link or name.</p>
+                  <p>Read it before you rely on it: the check cannot tell whether a sentence says something your page does not.</p>
+                </InfoTip>
+              </h3>
               <p className="muted text-sm">
-                One model call on {data.rewrite_model}. It rewrites <span className="break-all">{pageUrl}</span> to answer the
-                question{detail.questions.length === 1 ? "" : "s"} directly. The rewrite is added to the world only if it keeps every number
-                and link on the page and adds no number, link or name. Read it before you rely on it: the check cannot tell
-                whether a sentence says something your page does not.
+                Rewrites <span className="break-all">{pageUrl}</span> to answer the question{detail.questions.length === 1 ? "" : "s"} directly.
               </p>
               <div className="flex flex-wrap items-end gap-3">
                 <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="rewrite-world">
                   World to add it to
                   <Select id="rewrite-world" value={world} options={opened.map((w) => ({ value: w.id, label: w.name }))} onChange={setRewriteWorld} />
                 </label>
-                <button type="button" className="btn" disabled={!world || drafting || draft.isPending || !data.model_configured} onClick={() => draft.mutate(world)}>
-                  Draft a rewrite
-                </button>
+                <Tooltip content={`One model call on ${data.rewrite_model}.`}>
+                  <Button type="button" variant="outline" disabled={!world || drafting || draft.isPending || !data.model_configured} onClick={() => draft.mutate(world)}><PenLine aria-hidden />
+                    Draft a rewrite
+                  </Button>
+                </Tooltip>
+                <span className="muted self-center text-sm">1 model call</span>
               </div>
               {!data.model_configured ? <p className="notice text-sm">Add a model API key on the server to draft a rewrite.</p> : null}
               {data.rewrites.length ? (
@@ -237,7 +251,7 @@ function Engine({ engine, edges }: { engine: EngineEvidence; edges: PathwayEdge[
     <div className="grid gap-1.5 rounded-lg border border-[var(--line)] p-3 text-[13px]">
       <p>
         <strong className="font-medium">{uncitedText(engine)}.</strong>{" "}
-        <span className={`class-pill gap-${engine.gap}`} title={GAP_HINT[engine.gap]}>{GAP_LABEL[engine.gap]}</span>
+        <Tooltip content={GAP_HINT[engine.gap]}><span className={`class-pill gap-${engine.gap}`}>{GAP_LABEL[engine.gap]}</span></Tooltip>
         {engine.competitor_runs ? <span className="muted"> A competitor appeared in {engine.competitor_runs}.</span> : null}
       </p>
       {engine.page_url ? (

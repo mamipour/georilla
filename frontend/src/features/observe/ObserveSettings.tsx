@@ -1,8 +1,11 @@
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { momentText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "@/api/client";
 import type { EngineTarget } from "@/features/observe/types";
+import { Button } from "@/components/Button";
+import { InfoTip } from "@/components/Tooltip";
 
 type Project = {
   id: string;
@@ -90,11 +93,13 @@ export function EngineSettings({ projectId }: { projectId: string }) {
         save.mutate();
       }}
     >
-      <h2 className="text-sm font-medium">AI engines</h2>
-      <p className="muted text-sm">
-        The real engines your questions are asked on. An engine needs its API key on the server. With none
-        ticked, every engine that has a key is used.
-      </p>
+      <h2 className="flex items-center gap-1.5 text-sm font-medium">
+        AI engines
+        <InfoTip label="About AI engines">
+          <p>The real engines your questions are asked on. An engine needs its API key on the server.</p>
+          <p>With none ticked, every engine that has a key is used.</p>
+        </InfoTip>
+      </h2>
       <ul className="grid gap-2">
         {available.map((target) => (
           <li key={target.key}>
@@ -129,20 +134,24 @@ export function EngineSettings({ projectId }: { projectId: string }) {
           <input id="observe-cap" type="number" min={0} max={5000} className={`${INPUT} w-32`} value={cap} onChange={(e) => setCap(Number(e.target.value))} />
         </label>
       </div>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-1" checked={forceSearch} onChange={(e) => setForceSearch(e.target.checked)} />
-        <span>
-          Make every observation search the web
-          <span className="muted block text-xs">
-            Left alone, an engine often answers from memory, and then there are no searches or sources to study.
-            Ticked, each run shows what the engine finds when it does search, but no longer shows whether it would
-            have searched unprompted. Runs made under the two settings are reported separately, never mixed.
-            {forcible.length < usable.length
-              ? ` Applies to ${forcible.map((target) => target.engine).join(" and ") || "no engine with a key"}; the others always decide for themselves.`
-              : ""}
+      <div className="flex items-start gap-1">
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={forceSearch} onChange={(e) => setForceSearch(e.target.checked)} />
+          <span>
+            Make every observation search the web
+            {forcible.length < usable.length ? (
+              <span className="muted block text-xs">
+                Applies to {forcible.map((target) => target.engine).join(" and ") || "no engine with a key"}; the others always decide for themselves.
+              </span>
+            ) : null}
           </span>
-        </span>
-      </label>
+        </label>
+        <InfoTip label="About forcing web search">
+          <p>Left alone, an engine often answers from memory, and then there are no searches or sources to study.</p>
+          <p>Ticked, each run shows what the engine finds when it does search, but no longer shows whether it would have searched unprompted.</p>
+          <p>Runs made under the two settings are reported separately, never mixed.</p>
+        </InfoTip>
+      </div>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={schedule} onChange={(e) => setSchedule(e.target.checked)} />
         <span>
@@ -158,7 +167,7 @@ export function EngineSettings({ projectId }: { projectId: string }) {
       </label>
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
       <div className="flex items-center gap-3">
-        <button type="submit" className="btn btn-primary" disabled={save.isPending}>Save</button>
+        <Button type="submit" variant="default" disabled={save.isPending}><Check aria-hidden />Save</Button>
         <span className="muted text-sm" role="status">{saved}</span>
       </div>
     </form>
@@ -219,11 +228,13 @@ export function CompetitorSettings({ projectId }: { projectId: string }) {
 
   return (
     <section className="panel grid gap-4 p-5" aria-label="Competitors">
-      <h2 className="text-sm font-medium">Competitors</h2>
-      <p className="muted text-sm">
-        An answer that names or cites one of these is not open ground. A change here is applied to the answers
-        already stored as well: they are measured again against the new list, with no engine call.
-      </p>
+      <h2 className="flex items-center gap-1.5 text-sm font-medium">
+        Competitors
+        <InfoTip label="About competitors">
+          <p>An answer that names or cites one of these is not open ground.</p>
+          <p>A change here is applied to the answers already stored as well: they are measured again against the new list, with no engine call.</p>
+        </InfoTip>
+      </h2>
       {rows.length ? (
         <ul className="grid gap-2" aria-label="Competitor list">
           {rows.map((row) =>
@@ -250,8 +261,8 @@ export function CompetitorSettings({ projectId }: { projectId: string }) {
                     <input id={`competitor-domains-${row.id}`} className={INPUT} value={editing.domains} onChange={(e) => setEditing({ ...editing, domains: e.target.value })} placeholder="rival.com" />
                   </label>
                   <div className="flex items-center gap-2 sm:col-span-3">
-                    <button type="submit" className="btn" disabled={!editing.name.trim() || update.isPending}>Save</button>
-                    <button type="button" className="btn-quiet" onClick={() => setEditing(null)}>Cancel</button>
+                    <Button type="submit" variant="outline" disabled={!editing.name.trim() || update.isPending}><Check aria-hidden />Save</Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)}><X aria-hidden />Cancel</Button>
                   </div>
                 </form>
               </li>
@@ -263,13 +274,13 @@ export function CompetitorSettings({ projectId }: { projectId: string }) {
                     {[row.aliases.length ? `Also: ${row.aliases.join(", ")}` : "", row.domains.join(", ")].filter(Boolean).join(" · ") || "No other names or domains"}
                   </span>
                 </span>
-                <button
-                  type="button" className="btn-quiet" aria-label={`Edit ${row.name}`}
+                <Button
+                  type="button" variant="ghost" size="sm" aria-label={`Edit ${row.name}`}
                   onClick={() => setEditing({ id: row.id, name: row.name, aliases: row.aliases.join(", "), domains: row.domains.join(", ") })}
-                >
+                ><Pencil aria-hidden />
                   Edit
-                </button>
-                <button type="button" className="btn-quiet" aria-label={`Remove ${row.name}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}>Remove</button>
+                </Button>
+                <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${row.name}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}><Trash2 aria-hidden />Remove</Button>
               </li>
             ),
           )}
@@ -298,7 +309,7 @@ export function CompetitorSettings({ projectId }: { projectId: string }) {
           <input id="competitor-domains" className={INPUT} value={domains} onChange={(e) => setDomains(e.target.value)} placeholder="rival.com" />
         </label>
         <div className="sm:col-span-3">
-          <button type="submit" className="btn" disabled={!name.trim() || add.isPending}>Add competitor</button>
+          <Button type="submit" variant="outline" disabled={!name.trim() || add.isPending}><Plus aria-hidden />Add competitor</Button>
         </div>
       </form>
       {error ? <p role="alert" className="danger text-sm">{error}</p> : null}

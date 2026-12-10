@@ -64,7 +64,7 @@ export const ORIGIN_LABEL: Record<string, string> = {
 export const ORIGIN_HINT: Record<string, string> = {
   seeded: "Written from your home page and description",
   generated: "Written around a customer need behind one of your offerings",
-  mined: "The words a real AI engine searched for while answering another question. Not a question a person asked.",
+  mined: "The words a real AI engine searched for while answering another question. Not a question a person asked: accept one only to track those words as they are.",
 };
 
 export const DIRECTNESS_LABEL: Record<string, string> = {

@@ -1,8 +1,11 @@
+import { Archive, Plus } from "lucide-react";
 import { momentText } from "@/lib/dates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
+import { PageHeading } from "@/components/sections";
+import { Button } from "@/components/Button";
 
 type World = {
   id: string;
@@ -58,7 +61,7 @@ export function WorldsPage() {
     <div className="page">
       <div className="page-wide">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="page-title">Worlds</h1>
+          <PageHeading section="worlds">Worlds</PageHeading>
           <form
             className="flex min-w-0 max-w-full gap-2"
             onSubmit={(event) => {
@@ -69,14 +72,14 @@ export function WorldsPage() {
             <label className="sr-only" htmlFor="new-world-name">New world name</label>
             <input
               id="new-world-name"
-              className="h-10 w-64 min-w-0 flex-1 rounded-lg border bg-[var(--surface)] px-3 text-sm"
+              className="h-8 w-64 min-w-0 flex-1 rounded-full border bg-[var(--surface)] px-3 text-sm"
               placeholder="Name, e.g. With comparison page"
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
             />
-            <button type="submit" className="btn btn-primary shrink-0 whitespace-nowrap" disabled={createWorld.isPending}>
+            <Button type="submit" variant="default" disabled={createWorld.isPending}><Plus aria-hidden />
               New world
-            </button>
+            </Button>
           </form>
         </div>
         <p className="muted text-sm">
@@ -106,14 +109,14 @@ export function WorldsPage() {
                 {world.is_default ? (
                   <span className="muted text-sm">Default</span>
                 ) : (
-                  <button
+                  <Button
                     type="button"
-                    className="btn shrink-0"
+                    variant="outline"
                     disabled={archiveWorld.isPending}
                     onClick={() => archiveWorld.mutate(world.id)}
-                  >
+                  ><Archive aria-hidden />
                     Archive
-                  </button>
+                  </Button>
                 )}
               </div>
             </li>
@@ -121,14 +124,14 @@ export function WorldsPage() {
         </ul>
         {archived.length ? (
           <section className="mt-6 grid gap-2" aria-label="Archived worlds">
-            <button
+            <Button
               type="button"
-              className="btn-quiet w-fit"
+              variant="ghost" size="sm" className="w-fit"
               aria-expanded={showArchived}
               onClick={() => setShowArchived((v) => !v)}
             >
               {showArchived ? "Hide" : "Show"} archived ({archived.length})
-            </button>
+            </Button>
             {showArchived ? (
               <ul className="grid gap-2">
                 {archived.map((world) => (

@@ -4,6 +4,8 @@ import { Link, useParams } from "react-router";
 import { api } from "@/api/client";
 import { CountBar, ShareBar } from "@/components/widgets";
 import { CLASS_LABEL, type ProjectSources, type QuestionRef } from "@/features/observe/types";
+import { PageHeading } from "@/components/sections";
+import { Tooltip } from "@/components/Tooltip";
 
 const RANGES: { label: string; days: number | null }[] = [
   { label: "7 days", days: 7 },
@@ -32,12 +34,12 @@ export function SourcesPage() {
       <div className="page-wide">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="page-title mb-1">Sources</h1>
+            <PageHeading section="sources" className="mb-1">Sources</PageHeading>
             <p className="muted text-sm">
               The domains and pages real AI engines retrieved and cited when asked your questions.
             </p>
           </div>
-          <span className="badge-live" title="From real AI engines, not GeoRilla's simulator">Live</span>
+          <Tooltip content="From real AI engines, not GeoRilla's simulator"><span className="badge-live">Live</span></Tooltip>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">

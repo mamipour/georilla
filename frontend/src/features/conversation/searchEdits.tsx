@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/Menu";
 import { insertRow, moveRow, searchBrief, updateRow, type EditableRow } from "@/features/conversation/searchOperations";
+import { Button } from "@/components/Button";
 
 export function SearchResultEditor({
   rows,
@@ -86,19 +87,19 @@ function RowActions({
     <div className="row-actions relative flex shrink-0">
       {reorder ? (
         <>
-          <button type="button" className="icon-btn" aria-label="Move up" disabled={index === 0} onClick={() => onMove(-1)}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Move up" disabled={index === 0} onClick={() => onMove(-1)}>
             <ChevronUp aria-hidden size={16} />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Move down" disabled={index === count - 1} onClick={() => onMove(1)}>
+          </Button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Move down" disabled={index === count - 1} onClick={() => onMove(1)}>
             <ChevronDown aria-hidden size={16} />
-          </button>
+          </Button>
         </>
       ) : null}
       <Menu>
         <MenuTrigger asChild>
-          <button type="button" className="icon-btn" aria-label="Row actions">
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Row actions">
             <MoreHorizontal aria-hidden size={16} />
-          </button>
+          </Button>
         </MenuTrigger>
         <MenuContent align="end" aria-label="Row actions" className="min-w-[168px]">
           <MenuItem onSelect={onEdit}>{editing ? "Done" : "Edit"}</MenuItem>

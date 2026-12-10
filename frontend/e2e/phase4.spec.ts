@@ -88,7 +88,10 @@ test("a need an engine answered without the project becomes a pathway and opens 
 
   // A rewrite of the page is drafted with one model call, and kept because it adds and loses nothing.
   const drafting = page.getByRole("group", { name: "Draft a rewrite" });
-  await expect(drafting.getByText(/One model call on chat-latest\. It rewrites https:\/\/acme\.com\/widgets/)).toBeVisible();
+  await expect(drafting.getByText(/Rewrites https:\/\/acme\.com\/widgets/)).toBeVisible();
+  await expect(drafting.getByText("1 model call", { exact: true })).toBeVisible();
+  await drafting.getByRole("button", { name: "Draft a rewrite" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("One model call on chat-latest.");
   await drafting.getByRole("button", { name: "Draft a rewrite" }).click();
   await expect(drafting.getByText(/The rewrite kept every number and link and added none/)).toBeVisible({ timeout: 30_000 });
   await expect(drafting.getByRole("link", { name: "Read it in the world" })).toBeVisible();
