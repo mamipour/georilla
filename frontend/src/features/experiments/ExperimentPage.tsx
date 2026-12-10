@@ -22,6 +22,7 @@ import { Button, buttonVariants } from "@/components/Button";
 import { Badge, EXPERIMENT_STATUS_TONE } from "@/components/Badge";
 import { Tooltip } from "@/components/Tooltip";
 import { AnswerLink, AnswerPanel, type AnswerRef } from "@/features/conversation/AnswerPanel";
+import { useSort } from "@/lib/useSort";
 import { ModalLink } from "@/components/ModalLink";
 import { RECORD_PARAM, RecordChangeDialog } from "@/features/validate/ShippedChange";
 
@@ -203,6 +204,10 @@ function CalibrationTile({ experimentId, projectId, finished }: { experimentId: 
 
 function Result({ experiment, result, projectId }: { experiment: Experiment; result: ExperimentResult; projectId: string }) {
   const primary = result.metrics.visibility_share;
+  const byQuestion = useSort<"baseline" | "treatment" | "difference">();
+  const questionRows = byQuestion.apply(result.questions, (question, key) =>
+    key === "difference" ? question.difference : question[key].visibility_share,
+  );
   const finished = experiment.status === "finished";
   const verdict = finished ? experiment.verdict : null;
   const checks = result.checks;
@@ -254,7 +259,7 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
       </section>
 
       <section aria-label="Metrics" className="panel overflow-x-auto p-4" tabIndex={0}>
-        <table className="result-table">
+        <table className="result-table" data-num="2 3 4">
           <thead>
             <tr>
               <th scope="col">Metric</th>
@@ -285,24 +290,26 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
 
       <section aria-label="By question" className="panel overflow-x-auto p-4" tabIndex={0}>
         <h2 className="mb-2 text-sm font-medium">By question</h2>
-        <table className="result-table">
+        <table className="result-table" data-num="2 3 4">
           <thead>
             <tr>
               <th scope="col">Question</th>
-              <th scope="col">Baseline</th>
-              <th scope="col">Treatment</th>
-              <th scope="col">Difference</th>
+              {(["baseline", "treatment", "difference"] as const).map((key) => (
+                <th key={key} scope="col" aria-sort={byQuestion.aria(key)}>
+                  <button type="button" className="sort-btn" onClick={() => byQuestion.by(key)}>{key[0].toUpperCase() + key.slice(1)}</button>
+                </th>
+              ))}
               <th scope="col">Answers</th>
             </tr>
           </thead>
           <tbody>
-            {result.questions.map((question) => (
+            {questionRows.map((question) => (
               <QuestionRow key={question.question_id} question={question} />
             ))}
           </tbody>
         </table>
       </section>
-      <AnswerPanel projectId={projectId} answers={answerList(result)} />
+      <AnswerPanel projectId={projectId} answers={answerList(questionRows)} />
 
       <p className="muted text-xs">
         {result.tokens.prompt.toLocaleString()} prompt and {result.tokens.completion.toLocaleString()} completion tokens
@@ -312,9 +319,9 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
   );
 }
 
-/** Every answer in the table, question by question, baseline before treatment: the panel's order. */
-function answerList(result: ExperimentResult): AnswerRef[] {
-  return result.questions.flatMap((question) =>
+/** Every answer in the table, question by question in the order shown, baseline before treatment: the panel's order. */
+function answerList(questions: QuestionResult[]): AnswerRef[] {
+  return questions.flatMap((question) =>
     (["baseline", "treatment"] as const).flatMap((side) => {
       const ids = question[side].conversation_ids;
       const word = side === "baseline" ? "Baseline" : "Treatment";
@@ -326,7 +333,7 @@ function answerList(result: ExperimentResult): AnswerRef[] {
 function QuestionRow({ question }: { question: QuestionResult }) {
   const links = (ids: string[], label: string) =>
     ids.map((id, index) => (
-      <AnswerLink key={id} id={id} className="link" aria-label={`${label} answer ${index + 1}`}>
+      <AnswerLink key={id} id={id} className="answer-chip" aria-label={`${label} answer ${index + 1}`}>
         {index + 1}
       </AnswerLink>
     ));
@@ -337,9 +344,9 @@ function QuestionRow({ question }: { question: QuestionResult }) {
       <td>{percent(question.treatment.visibility_share, 1)} <span className="muted">({question.treatment.runs})</span></td>
       <td>{signedPoints(question.difference)}</td>
       <td>
-        <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs">
-          <span className="muted">Baseline</span>{links(question.baseline.conversation_ids, "Baseline")}
-          <span className="muted">Treatment</span>{links(question.treatment.conversation_ids, "Treatment")}
+        <span className="grid gap-1.5 text-xs">
+          <span className="flex items-center gap-2"><span className="muted w-[4.5rem]">Baseline</span><span className="answer-chips">{links(question.baseline.conversation_ids, "Baseline")}</span></span>
+          <span className="flex items-center gap-2"><span className="muted w-[4.5rem]">Treatment</span><span className="answer-chips">{links(question.treatment.conversation_ids, "Treatment")}</span></span>
         </span>
       </td>
     </tr>

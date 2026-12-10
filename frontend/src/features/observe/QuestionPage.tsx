@@ -240,7 +240,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
                 }))}
                 table={(
                   <div>
-                    <table className="result-table">
+                    <table className="result-table" data-num="2 3 4 5 6">
                       <thead>
                         <tr>
                           <th scope="col">Day</th>
@@ -274,7 +274,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
             <h3 className="mb-2 text-sm font-medium">Sources</h3>
             {target.sources.length ? (
               <div className="overflow-x-auto" role="region" aria-label="Sources table" tabIndex={0}>
-                <table className="result-table">
+                <table className="result-table" data-num="3 4">
                   <thead>
                     <tr>
                       <th scope="col">Page</th>

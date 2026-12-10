@@ -134,7 +134,7 @@ export function PathwaysPage() {
             {rows.length === 0 ? (
               <Empty data={data} projectId={projectId} shown={shown} />
             ) : (
-              <table className="result-table">
+              <table className="result-table" data-num="3 4 5">
                 <thead>
                   <tr>
                     <th scope="col">Need and offering</th>

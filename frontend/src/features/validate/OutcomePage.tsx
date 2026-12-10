@@ -140,7 +140,7 @@ export function OutcomePage() {
                 {coverageText(target.coverage, data.before_days)}
               </p>
             </div>
-            <table className="result-table">
+            <table className="result-table" data-num="3 4 5 6">
               <thead>
                 <tr>
                   <th scope="col">Checkpoint</th>
@@ -208,7 +208,7 @@ export function OutcomePage() {
               <>
               <p id="earlier-grades-note" className="muted text-xs">Grades made against an earlier record. They no longer count.</p>
               <div className="table-scroll" role="region" aria-label="Earlier grades" tabIndex={0}>
-              <table className="result-table" aria-describedby="earlier-grades-note">
+              <table className="result-table" data-num="5" aria-describedby="earlier-grades-note">
                 <thead>
                   <tr><th scope="col">Engine</th><th scope="col">Checkpoint</th><th scope="col">Counted from</th><th scope="col">Grade</th><th scope="col">Live change</th></tr>
                 </thead>

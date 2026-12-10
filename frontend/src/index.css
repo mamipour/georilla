@@ -2502,3 +2502,50 @@ button .lucide-trash, button .lucide-archive, button:not(.icon-plain) .lucide-x 
 /* A settings section shown in a dialog: the dialog is the card, so the section loses its own. */
 .settings-dialog .panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 0; }
 .settings-dialog .panel > h2 { padding-right: 40px; font-size: 18px; }
+
+/* Data tables. Numbers sit right, under a right-aligned header, so their digits line up for comparing.
+   A table lists its number columns in data-num ("2 3 4"); merged cells keep their own alignment. */
+.result-table[data-num~="2"] tr > :nth-child(2):not([colspan]),
+.result-table[data-num~="3"] tr > :nth-child(3):not([colspan]),
+.result-table[data-num~="4"] tr > :nth-child(4):not([colspan]),
+.result-table[data-num~="5"] tr > :nth-child(5):not([colspan]),
+.result-table[data-num~="6"] tr > :nth-child(6):not([colspan]),
+.result-table[data-num~="7"] tr > :nth-child(7):not([colspan]),
+.result-table[data-num~="8"] tr > :nth-child(8):not([colspan]),
+.result-table[data-num~="9"] tr > :nth-child(9):not([colspan]),
+.result-table[data-num~="10"] tr > :nth-child(10):not([colspan]) {
+  text-align: right;
+}
+/* Space on both sides of every cell, so a right-aligned number never touches the text column after it. */
+.result-table[data-num] tr > :is(th, td):not(:first-child) { padding-left: 7px; }
+.result-table[data-num] tr > :is(th, td):not(:last-child) { padding-right: 7px; }
+/* A rate's figure and bar move right with it. */
+.result-table[data-num] :is(th, td) .rate { justify-items: end; text-align: right; }
+/* Room at both ends of a row, so the hover tint does not touch the text. */
+.result-table tr > :is(th, td):first-child { padding-left: 8px; }
+.result-table tr > :is(th, td):last-child { padding-right: 8px; }
+
+/* The row under the pointer is tinted, so a long row can be followed to its end. */
+.result-table tbody tr:hover > :is(th, td) { background: var(--hover); }
+.result-table.no-row-hover tbody tr:hover > :is(th, td) { background: none; }
+
+/* A long table scrolls inside its card with the header row kept in view. */
+.table-sticky { position: relative; max-height: calc(100vh - 180px); overflow: auto; }
+.table-sticky .result-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
+
+/* The numbered links to each answer: a 24px target each, not a lone digit. */
+.answer-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.answer-chip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.answer-chip:hover { background: var(--primary-soft-hover); }
+.answer-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }

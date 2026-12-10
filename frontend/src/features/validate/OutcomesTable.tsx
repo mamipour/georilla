@@ -72,7 +72,7 @@ export function HitRates({ rates }: { rates: HitRate[] }) {
 export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: string }) {
   const engines = new Map(data.targets.map((target) => [target.key, target]));
   return (
-    <table className="result-table">
+    <table className="result-table no-row-hover">
       <thead>
         <tr>
           <th scope="col">Experiment, its prediction and the change</th>

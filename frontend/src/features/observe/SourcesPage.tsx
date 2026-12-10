@@ -3,10 +3,13 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "@/api/client";
 import { CountBar, ShareBar } from "@/components/widgets";
-import { CLASS_LABEL, type ProjectSources, type QuestionRef } from "@/features/observe/types";
+import { CLASS_LABEL, type ProjectSources, type QuestionRef, type SourceDomain, type SourcePage } from "@/features/observe/types";
+import { useSort } from "@/lib/useSort";
 import { PageHeading } from "@/components/sections";
 import { Tooltip } from "@/components/Tooltip";
 import { Badge } from "@/components/Badge";
+
+type SourceRow = SourceDomain | SourcePage;
 
 const RANGES: { label: string; days: number | null }[] = [
   { label: "7 days", days: 7 },
@@ -26,7 +29,11 @@ export function SourcesPage() {
     queryFn: () => api<ProjectSources>(`/api/v1/projects/${projectId}/sources${days ? `?days=${days}` : ""}`),
   });
   const data = sources.data;
-  const rows = view === "domains" ? data?.domains ?? [] : data?.pages ?? [];
+  // The server sends the most cited first; the table can re-sort what it shows.
+  const order = useSort<"cited" | "retrieved" | "pages">({ key: "cited", descending: true });
+  const rows = order.apply<SourceRow>(view === "domains" ? data?.domains ?? [] : data?.pages ?? [], (row, key) =>
+    key === "cited" ? row.cited_runs : key === "retrieved" ? row.retrieved_runs : "pages" in row ? row.pages : null,
+  );
   const total = view === "domains" ? data?.domain_count ?? 0 : data?.page_count ?? 0;
   const cited = data ? data.cited_domains_by_class.own + data.cited_domains_by_class.competitor + data.cited_domains_by_class.third_party : 0;
 
@@ -96,15 +103,15 @@ export function SourcesPage() {
                   : "The engines retrieved and cited nothing in these runs: they answered from memory. Settings has an option to make every observation search the web."}
               </p>
             ) : (
-              <section className="panel overflow-x-auto p-4" aria-label={view === "domains" ? "Domains" : "Pages"} tabIndex={0}>
-                <table className="result-table">
+              <section className="panel table-sticky p-4 pt-0" aria-label={view === "domains" ? "Domains" : "Pages"} tabIndex={0}>
+                <table className="result-table" data-num={view === "domains" ? "3 4 5" : "3 4"}>
                   <thead>
                     <tr>
                       <th scope="col">{view === "domains" ? "Domain" : "Page"}</th>
                       <th scope="col">Whose</th>
-                      <th scope="col">Cited in</th>
-                      <th scope="col">Retrieved in</th>
-                      {view === "domains" ? <th scope="col">Pages</th> : null}
+                      <th scope="col" aria-sort={order.aria("cited")}><button type="button" className="sort-btn" onClick={() => order.by("cited")}>Cited in</button></th>
+                      <th scope="col" aria-sort={order.aria("retrieved")}><button type="button" className="sort-btn" onClick={() => order.by("retrieved")}>Retrieved in</button></th>
+                      {view === "domains" ? <th scope="col" aria-sort={order.aria("pages")}><button type="button" className="sort-btn" onClick={() => order.by("pages")}>Pages</button></th> : null}
                       <th scope="col">Questions it was cited for</th>
                     </tr>
                   </thead>

@@ -150,7 +150,7 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
       )}
       {primary ? (
         <section aria-label="Metrics" className="panel overflow-x-auto p-4" tabIndex={0}>
-          <table className="result-table">
+          <table className="result-table" data-num="2 3 4">
             <thead>
               <tr>
                 <th scope="col">Metric</th><th scope="col">Baseline</th><th scope="col">With the change</th>
@@ -176,7 +176,7 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
       ) : null}
       {experiment.questions.length ? (
         <section aria-label="By question" className="panel overflow-x-auto p-4" tabIndex={0}>
-          <table className="result-table">
+          <table className="result-table" data-num="2 3 4">
             <thead>
               <tr><th scope="col">Question</th><th scope="col">Baseline</th><th scope="col">With the change</th><th scope="col">Difference</th></tr>
             </thead>

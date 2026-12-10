@@ -186,8 +186,8 @@ export function QuestionsPage() {
         {questions.isPending ? <p className="muted text-sm">Loading…</p> : null}
         {questions.isSuccess && rows.length === 0 ? <p className="muted text-sm">No questions yet.</p> : null}
         {rows.length ? (
-          <section className="panel overflow-x-auto p-4" aria-label="Questions" tabIndex={0}>
-            <table className="result-table">
+          <section className="panel table-sticky p-4 pt-0" aria-label="Questions" tabIndex={0}>
+            <table className="result-table" data-num={Array.from({ length: 3 + columns.length }, (_, index) => index + 2).join(" ")}>
               <thead>
                 <tr>
                   <th scope="col" aria-sort={ariaSort("text")}>

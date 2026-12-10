@@ -123,7 +123,7 @@ test("a question is observed on real engines and an experiment measures a treatm
   await expect(domains.getByRole("row", { name: /reviews\.example\.org/ })).toContainText("15 of 15 runs");
   await expect(domains.getByRole("link", { name: QUESTIONS[0] }).first()).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
-  await page.getByRole("button", { name: "Pages" }).click();
+  await page.getByRole("group", { name: "Group by" }).getByRole("button", { name: "Pages" }).click();
   await expect(page.getByRole("region", { name: "Pages" }).getByRole("link", { name: "Example Reviews" })).toBeVisible();
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByText("1 observed on real engines")).toBeVisible();

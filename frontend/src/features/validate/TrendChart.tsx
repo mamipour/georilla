@@ -66,7 +66,7 @@ export function TrendChart({ points, engine, metric, start, reference, reference
         badge: <Badge kind="simulated">Simulated</Badge>,
       } : undefined}
       table={
-        <table className="result-table">
+        <table className="result-table" data-num="2 3">
           <thead><tr><th scope="col">Day</th><th scope="col">Answers</th><th scope="col">{metric}</th></tr></thead>
           <tbody>
             {points.map((point) => (
