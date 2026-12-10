@@ -1,12 +1,15 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
-import type { ComponentProps } from "react";
+import { Children, isValidElement, type ComponentProps, type ReactNode } from "react";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** Every button in the app, after shadcn/ui's Button: a few variants and sizes, nothing else.
  *
- *  - default: the one main action on a screen (filled blue).
- *  - outline: any other action that stands on its own.
+ *  - default: the one main action in a section (filled blue).
+ *  - tinted: an action repeated on every row, such as Accept (soft blue).
+ *  - secondary: the second choice beside a main action, such as Cancel or Reject (soft grey).
+ *  - outline: toolbar and header actions.
  *  - ghost: actions inside cards, rows, toolbars and menus.
  *  - destructive: archive, delete, revoke, remove (red).
  *  - link: an action that reads as text.
@@ -16,7 +19,7 @@ import { cn } from "@/lib/utils";
  *  An icon goes before the label; it is sized here, so pass lucide icons without a size. */
 export const buttonVariants = cva(
   [
-    "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-transparent",
+    "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent",
     "text-sm font-medium transition-[background-color,border-color] duration-150 select-none",
     "disabled:pointer-events-none disabled:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -24,7 +27,9 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-[var(--primary)] text-[var(--primary-foreground)] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:bg-[var(--primary-press)]",
+        default: "bg-[var(--button-primary)] text-[var(--button-primary-text)] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:bg-[var(--button-primary-hover)]",
+        tinted: "bg-[var(--primary-soft)] text-[var(--primary)] hover:bg-[var(--primary-soft-hover)]",
+        secondary: "bg-[var(--neutral-soft)] text-[var(--foreground)] hover:bg-[var(--neutral-soft-hover)]",
         outline: "border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--hover)]",
         ghost: "text-[var(--muted)] hover:bg-[var(--quiet-hover)] hover:text-[var(--foreground)]",
         destructive: "border-[var(--danger-border)] bg-[var(--surface)] text-[var(--destructive)] hover:bg-[var(--danger-soft)]",
@@ -48,9 +53,23 @@ export const buttonVariants = cva(
 export type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants> & {
   /** Style a child (a router Link, say) as the button instead of rendering a <button>. */
   asChild?: boolean;
+  /** Working: a spinner takes the icon's place and the button is disabled, at the same width. */
+  busy?: boolean;
 };
 
-export function Button({ className, variant, size, asChild = false, ...props }: ButtonProps) {
-  const Component = asChild ? Slot.Root : "button";
-  return <Component data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+export function Button({ className, variant, size, asChild = false, busy = false, disabled, children, ...props }: ButtonProps) {
+  if (asChild) return <Slot.Root data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props}>{children}</Slot.Root>;
+  return (
+    <button data-slot="button" className={cn(buttonVariants({ variant, size }), className)} disabled={disabled || busy} aria-busy={busy || undefined} {...props}>
+      {busy ? <BusyChildren>{children}</BusyChildren> : children}
+    </button>
+  );
+}
+
+/** Swaps the leading icon for a spinner and keeps the label. */
+function BusyChildren({ children }: { children: ReactNode }) {
+  const items = Children.toArray(children);
+  const first = items[0];
+  const hasIcon = isValidElement(first) && typeof first.type !== "string";
+  return <><Loader2 aria-hidden className="animate-spin" />{hasIcon ? items.slice(1) : items}</>;
 }

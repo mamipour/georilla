@@ -10,6 +10,7 @@ import { percent } from "@/features/experiments/types";
 import { CLASS_LABEL, rate, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
 import { Button } from "@/components/Button";
 import { Tooltip } from "@/components/Tooltip";
+import { Badge } from "@/components/Badge";
 
 export function QuestionPage() {
   const { projectId = "", questionId = "" } = useParams();
@@ -59,9 +60,9 @@ export function QuestionPage() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Tooltip content="Answers from real AI engines, not GeoRilla's simulator"><span className="badge-live">Live</span></Tooltip>
+            <Tooltip content="Answers from real AI engines, not GeoRilla's simulator"><Badge tone="success">Live</Badge></Tooltip>
             <Tooltip content="Asks this question on every engine that has an API key, several times each, because answers vary from run to run. Each run calls a paid API.">
-              <Button type="button" variant="default" disabled={observe.isPending || busy} onClick={() => observe.mutate()}><Radar aria-hidden />
+              <Button type="button" variant="default" busy={observe.isPending || busy} onClick={() => observe.mutate()}><Radar aria-hidden />
                 {busy ? "Observing…" : "Observe now"}
               </Button>
             </Tooltip>
@@ -220,7 +221,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
               <h3 className="mb-2 text-sm font-medium">By day</h3>
               <RateChart
                 label={`${target.label}, rates per day`}
-                badge={<span className="badge-live">Live</span>}
+                badge={<Badge tone="success">Live</Badge>}
                 series={[
                   { key: "mention_rate", label: "Named you" },
                   { key: "citation_rate", label: "Cited you" },

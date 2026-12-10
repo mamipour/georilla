@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { RateChart } from "@/components/charts";
 import { percent, signedPoints } from "@/features/experiments/types";
 import { dayText, type TrendDay } from "@/features/validate/types";
+import { Badge } from "@/components/Badge";
 
 export type { TrendDay };
 
@@ -52,7 +53,7 @@ export function TrendChart({ points, engine, metric, start, reference, reference
       days={points.map((point) => ({ date: point.date, runs: point.runs, values: { value: point.value } }))}
       series={[{ key: "value", label: `${metric}, per day` }]}
       label={summary}
-      badge={<span className="badge-live">Live</span>}
+      badge={<Badge tone="success">Live</Badge>}
       top={axisTop(Math.max(0.1, target ?? 0, ...points.map((point) => point.value)))}
       digits={1}
       start={start}
@@ -62,7 +63,7 @@ export function TrendChart({ points, engine, metric, start, reference, reference
         value: target,
         label: `Simulated ${signedPoints(predicted)}`,
         legend: "Level before plus the simulated effect",
-        badge: <span className="badge-simulated">Simulated</span>,
+        badge: <Badge kind="simulated">Simulated</Badge>,
       } : undefined}
       table={
         <table className="result-table">

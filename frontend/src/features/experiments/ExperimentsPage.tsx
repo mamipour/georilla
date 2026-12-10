@@ -4,6 +4,7 @@ import { api } from "@/api/client";
 import { STATUS_WORD, verdictLabel, verdictTone, type Experiment } from "@/features/experiments/types";
 import { PageHeading } from "@/components/sections";
 import { buttonVariants } from "@/components/Button";
+import { Badge, EXPERIMENT_STATUS_TONE } from "@/components/Badge";
 
 export function ExperimentsPage() {
   const { projectId = "" } = useParams();
@@ -55,7 +56,7 @@ export function ExperimentsPage() {
                 {row.status === "finished" ? (
                   <span className={`verdict-pill ${verdictTone(row.verdict)}`}>{verdictLabel(row.verdict)}</span>
                 ) : null}
-                <span className="status-word">{STATUS_WORD[row.status]}</span>
+                <Badge tone={EXPERIMENT_STATUS_TONE[row.status]}>{STATUS_WORD[row.status]}</Badge>
               </Link>
             </li>
           ))}

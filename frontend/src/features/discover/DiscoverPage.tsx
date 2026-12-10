@@ -112,7 +112,8 @@ export function DiscoverPage() {
               <Button
                 type="button"
                 variant="default"
-                disabled={Boolean(blocked) || working || start.isPending}
+                disabled={Boolean(blocked)}
+                busy={working || start.isPending}
                 onClick={() => start.mutate("discover_questions")}
               ><Sparkles aria-hidden />
                 Find questions
@@ -278,7 +279,7 @@ function Offerings({
           </label>
           <div className="flex gap-2">
             <Button type="submit" variant="default" disabled={!form.name.trim() || save.isPending}><Plus aria-hidden />{form.id ? "Save offering" : "Add offering"}</Button>
-            <Button type="button" variant="outline" onClick={() => setForm(null)}><X aria-hidden />Cancel</Button>
+            <Button type="button" variant="secondary" onClick={() => setForm(null)}><X aria-hidden />Cancel</Button>
           </div>
         </form>
       ) : null}
@@ -443,8 +444,8 @@ function Candidates({
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <Button type="button" variant="default" disabled={review.isPending} aria-label={`Accept: ${row.text}`} onClick={() => decide(row, "accept")}><Check aria-hidden />Accept</Button>
-                  <Button type="button" variant="outline" disabled={review.isPending} aria-label={`Reject: ${row.text}`} onClick={() => decide(row, "reject")}><X aria-hidden />Reject</Button>
+                  <Button type="button" variant="tinted" size="sm" disabled={review.isPending} aria-label={`Accept: ${row.text}`} onClick={() => decide(row, "accept")}><Check aria-hidden />Accept</Button>
+                  <Button type="button" variant="secondary" size="sm" disabled={review.isPending} aria-label={`Reject: ${row.text}`} onClick={() => decide(row, "reject")}><X aria-hidden />Reject</Button>
                 </div>
               </li>
             ))}

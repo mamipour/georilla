@@ -112,7 +112,7 @@ export function ProjectList() {
           <label className="text-[13px] font-medium" htmlFor="description">Description<textarea id="description" className="mt-1.5 w-full rounded-xl border bg-[var(--surface)] px-3 py-2" value={description} onChange={(event) => setDescription(event.target.value)} /></label>
           {error && !editing ? <p role="alert" className="text-[var(--destructive)]">{error}</p> : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={closeAdd}><X aria-hidden />Cancel</Button>
+            <Button type="button" variant="secondary" onClick={closeAdd}><X aria-hidden />Cancel</Button>
             <Button variant="default" disabled={!name.trim() || !website.trim() || create.isPending} type="submit"><Plus aria-hidden />Create project</Button>
           </div>
         </form>
@@ -207,7 +207,7 @@ function EditRow({
         {error ? <p role="alert" className="text-[var(--destructive)]">{error}</p> : null}
         <div className="flex gap-2">
           <Button type="submit" variant="default" disabled={pending || !name.trim()}><Check aria-hidden />Save</Button>
-          <Button type="button" variant="outline" onClick={onCancel}><X aria-hidden />Cancel</Button>
+          <Button type="button" variant="secondary" onClick={onCancel}><X aria-hidden />Cancel</Button>
         </div>
       </form>
     </li>

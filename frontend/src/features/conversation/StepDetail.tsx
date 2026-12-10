@@ -238,7 +238,7 @@ function SaveRules({
       {run.error ? <p role="alert" className="danger">{run.error instanceof ApiError ? run.error.message : "Could not save the rules"}</p> : null}
       <div className="flex gap-2">
         <Button type="button" variant="default" disabled={!ready || run.isPending} onClick={() => run.mutate()}><Check aria-hidden />Save as rules</Button>
-        <Button type="button" variant="outline" onClick={onCancel}><X aria-hidden />Cancel</Button>
+        <Button type="button" variant="secondary" onClick={onCancel}><X aria-hidden />Cancel</Button>
       </div>
     </section>
   );

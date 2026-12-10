@@ -7,6 +7,7 @@ import { ShareButton } from "@/features/validate/ShareLinks";
 import { liveRuns, scheduleCost, type OutcomesOverview, type Schedule } from "@/features/validate/types";
 import { PageHeading } from "@/components/sections";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
+import { Badge } from "@/components/Badge";
 
 /** Grades are read from the daily answers, so say what tracking costs and whether it is running. */
 export function ScheduleNotice({ schedule, projectId, questions }: { schedule: Schedule; projectId: string; questions?: number }) {
@@ -61,7 +62,7 @@ export function OutcomesPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <PageHeading section="outcomes">Outcomes</PageHeading>
           <span className="flex items-center gap-2">
-            <Tooltip content="Measured on real AI engines"><span className="badge-live">Live</span></Tooltip>
+            <Tooltip content="Measured on real AI engines"><Badge tone="success">Live</Badge></Tooltip>
             <span className="muted text-sm" role="status">{grade.isPending ? "Grading…" : ""}</span>
           </span>
         </div>

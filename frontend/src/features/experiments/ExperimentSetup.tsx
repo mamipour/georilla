@@ -259,7 +259,7 @@ export function ExperimentSetup() {
           <Tooltip content="Saving does not start anything. You start the experiment from its page.">
             <Button type="submit" variant="default" disabled={!ready || create.isPending}><Check aria-hidden />Save draft</Button>
           </Tooltip>
-          <Link className={buttonVariants({ variant: "outline" })} to={`/projects/${projectId}/experiments`}>Cancel</Link>
+          <Link className={buttonVariants({ variant: "secondary" })} to={`/projects/${projectId}/experiments`}>Cancel</Link>
         </div>
       </form>
     </div>

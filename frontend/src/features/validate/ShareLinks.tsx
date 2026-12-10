@@ -6,6 +6,7 @@ import { api, ApiError } from "@/api/client";
 import { shareUrl, type ShareLink } from "@/features/validate/types";
 import { Button } from "@/components/Button";
 import { InfoTip } from "@/components/Tooltip";
+import { Badge } from "@/components/Badge";
 
 const when = (value: string) => dateText(value);
 
@@ -112,7 +113,7 @@ export function ShareLinkSettings({ projectId }: { projectId: string }) {
                   Revoke
                 </Button>
               ) : (
-                <span className="status-word">{link.state === "expired" ? "Expired" : "Revoked"}</span>
+                <Badge>{link.state === "expired" ? "Expired" : "Revoked"}</Badge>
               )}
             </li>
           ))}

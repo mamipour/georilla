@@ -6,6 +6,7 @@ import { CountBar, ShareBar } from "@/components/widgets";
 import { CLASS_LABEL, type ProjectSources, type QuestionRef } from "@/features/observe/types";
 import { PageHeading } from "@/components/sections";
 import { Tooltip } from "@/components/Tooltip";
+import { Badge } from "@/components/Badge";
 
 const RANGES: { label: string; days: number | null }[] = [
   { label: "7 days", days: 7 },
@@ -39,7 +40,7 @@ export function SourcesPage() {
               The domains and pages real AI engines retrieved and cited when asked your questions.
             </p>
           </div>
-          <Tooltip content="From real AI engines, not GeoRilla's simulator"><span className="badge-live">Live</span></Tooltip>
+          <Tooltip content="From real AI engines, not GeoRilla's simulator"><Badge tone="success">Live</Badge></Tooltip>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">

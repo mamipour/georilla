@@ -7,6 +7,7 @@ import { ConversationPage, NewConversation } from "@/features/conversation/Conve
 import { ConversationsPage } from "@/features/conversation/ConversationsPage";
 import { PathwayPage } from "@/features/bridge/PathwayPage";
 import { PathwaysPage } from "@/features/bridge/PathwaysPage";
+import { DesignSheet } from "@/features/design/DesignSheet";
 import { DiscoverPage } from "@/features/discover/DiscoverPage";
 import { ExperimentPage } from "@/features/experiments/ExperimentPage";
 import { ExperimentSetup } from "@/features/experiments/ExperimentSetup";
@@ -37,6 +38,7 @@ const router = createBrowserRouter([
     element: <Shell />,
     children: [
       { index: true, element: <ProjectList /> },
+      { path: "design", element: <DesignSheet /> },
       { path: "projects/:projectId", element: <HomePage /> },
       { path: "projects/:projectId/discover", element: <DiscoverPage /> },
       { path: "projects/:projectId/pathways", element: <PathwaysPage /> },

@@ -38,46 +38,50 @@
 
 :root {
   color-scheme: light;
-  --background: #eef0f3;
+  --background: #f8fafc;
   --surface: #ffffff;
-  --foreground: #14181f;
-  --muted: #5e6876;
-  --border: #e2e5eb;
+  --foreground: #0f172a;
+  --muted: #475569;
+  --border: #e2e8f0;
   --primary: #1d4ed8;
   --primary-press: #1a45c4;
   --primary-disabled: #b9c9f5;
   --primary-foreground: #ffffff;
-  --danger-border: rgba(180, 35, 24, 0.3);
-  --danger-soft: rgba(180, 35, 24, 0.06);
+  /* The filled button: the same soft blue with dark text as in dark mode. */
+  --button-primary: #8eb0ff;
+  --button-primary-hover: #7a9ff7;
+  --button-primary-text: #0d1320;
+  --danger-border: rgba(185, 28, 28, 0.3);
+  --danger-soft: #fef2f2;
   /* The navigation follows the theme: light beside a light page, dark beside a dark one. */
-  --rail: #f8f9fb;
-  --rail-text: #2a313c;
-  --rail-muted: #5e6876;
-  --rail-strong: #14181f;
-  --rail-hover: rgba(20, 24, 31, 0.05);
-  --rail-active: rgba(20, 24, 31, 0.09);
-  --rail-edge: #dfe3e9;
-  --selected: #e8eefc;
-  --success: #0f6b45;
-  --warning: #8a4b08;
-  --working: #a16207;
-  --destructive: #b42318;
-  --shadow: 0 1px 2px rgba(20, 24, 31, 0.05), 0 16px 40px rgba(20, 24, 31, 0.08);
-  --radius: 12px;
-  --hover: #f3f5f8;
-  --quiet-hover: #f4f4f4;
-  --bubble: #f4f4f4;
-  --bubble-text: #0d0d0d;
-  --line: #ececec;
-  --composer-border: #e5e5e5;
-  --composer-focus: #cfcfcf;
+  --rail: #ffffff;
+  --rail-text: #334155;
+  --rail-muted: #64748b;
+  --rail-strong: #0f172a;
+  --rail-hover: rgba(15, 23, 42, 0.04);
+  --rail-active: rgba(15, 23, 42, 0.07);
+  --rail-edge: #e2e8f0;
+  --selected: #eff4ff;
+  --success: #047857;
+  --warning: #b45309;
+  --working: #b45309;
+  --destructive: #b91c1c;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --radius: 10px;
+  --hover: #f1f5f9;
+  --quiet-hover: #f1f5f9;
+  --bubble: #f1f5f9;
+  --bubble-text: #0f172a;
+  --line: #eef2f6;
+  --composer-border: #e2e8f0;
+  --composer-focus: #cbd5e1;
   --send: #0d0d0d;
   --send-hover: #2a2a2a;
   --send-icon: #ffffff;
   --send-icon-disabled: #8a8f98;
   --send-disabled: #d9d9d9;
-  --code-bg: #f3f5f8;
-  --table-head: #f6f7f9;
+  --code-bg: #f1f5f9;
+  --table-head: #f8fafc;
   --graph-mask: rgba(20, 24, 31, 0.08);
   --graph-node: #d7dee8;
   --graph-message: #6366f1;
@@ -87,7 +91,7 @@
   --graph-answer: #0f6b45;
   /* Chart series. Checked with the dataviz palette validator against each surface. */
   --chart-live: var(--series-1);
-  --chart-simulated: #a16207;
+  --chart-simulated: #86198f;
   /* Series that stand for different things (engines; yours, a competitor's, anyone else's). The
      first three slots of the dataviz reference palette: they pass its checks against this surface
      with every pair compared. Two are faint on white, so each use carries a label or a table. */
@@ -103,47 +107,57 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  --success-soft: #ecfdf5;
+  --warning-soft: #fffbeb;
+  --primary-soft: #eff4ff;
+  --primary-soft-hover: #e0e9ff;
+  --neutral-soft: #f1f5f9;
+  --neutral-soft-hover: #e2e8f0;
+  --simulated: #86198f;
+  --simulated-soft: #fdf4ff;
 }
-
 html[data-theme="dark"] {
-  --rail: #12151a;
-  --rail-text: #d7dee8;
-  --rail-muted: #8d97a6;
+  --rail: #0b0f16;
+  --rail-text: #cbd5e1;
+  --rail-muted: #8391a7;
   --rail-strong: #ffffff;
   --rail-hover: rgba(255, 255, 255, 0.06);
   --rail-active: rgba(255, 255, 255, 0.1);
-  --rail-edge: rgba(255, 255, 255, 0.08);
+  --rail-edge: #1c2431;
   color-scheme: dark;
-  --background: #12151a;
-  --surface: #1a1e25;
-  --foreground: #ececec;
-  --muted: #a3a3a3;
-  --border: #3a404a;
+  --background: #0b0f16;
+  --surface: #111722;
+  --foreground: #e5e9f0;
+  --muted: #94a3b8;
+  --border: #273142;
   --primary: #8eb0ff;
   --primary-press: #b3c9ff;
   --primary-disabled: #3a4a6e;
   --primary-foreground: #0d1320;
-  --danger-border: rgba(240, 113, 103, 0.45);
-  --danger-soft: rgba(240, 113, 103, 0.12);
-  --selected: #2a3348;
-  --success: #3dcc8a;
-  --warning: #e0a15a;
-  --working: #f5c542;
-  --destructive: #f07167;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.35);
-  --hover: #262b33;
-  --quiet-hover: #2f2f2f;
-  --bubble: #2f2f2f;
-  --bubble-text: #ececec;
-  --line: #2c313a;
+  --button-primary: var(--primary);
+  --button-primary-hover: var(--primary-press);
+  --button-primary-text: var(--primary-foreground);
+  --danger-border: rgba(248, 113, 113, 0.45);
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --selected: #1a2740;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --working: #fbbf24;
+  --destructive: #f87171;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --hover: #18202c;
+  --quiet-hover: #1c2533;
+  --bubble: #1c2533;
+  --bubble-text: #e5e9f0;
+  --line: #1c2431;
   --chart-live: var(--series-1);
-  --chart-simulated: #c08f1c;
+  --chart-simulated: #dc76b4;
   --series-1: #338ced;
   --series-2: #e76624;
   --series-3: #00a888;
   --share-third: #5b6472;
-  --composer-border: #3a3a3a;
-  --composer-focus: #555555;
+  --composer-border: #273142;
+  --composer-focus: #3b475a;
   --send: #ececec;
   --send-hover: #ffffff;
   --send-icon: #1a1a1a;
@@ -158,13 +172,20 @@ html[data-theme="dark"] {
   --graph-source: #5eead4;
   --graph-page: #f5c542;
   --graph-answer: #3dcc8a;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --primary-soft: rgba(142, 176, 255, 0.14);
+  --primary-soft-hover: rgba(142, 176, 255, 0.22);
+  --neutral-soft: #1c2533;
+  --neutral-soft-hover: #253044;
+  --simulated: #dc76b4;
+  --simulated-soft: rgba(220, 118, 180, 0.14);
+
 }
 
 body {
   margin: 0;
-  background:
-    radial-gradient(900px 420px at 100% -10%, rgba(29, 78, 216, 0.06), transparent 55%),
-    var(--background);
+  background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -341,7 +362,8 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 }
 
 .panel {
-  border-radius: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -396,7 +418,7 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 .brand-mark-lg {
   width: 56px;
   height: 56px;
-  border-radius: 14px;
+  border-radius: 10px;
 }
 
 .brand-mark-lg img {
@@ -572,7 +594,7 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 
 .conversation-thread details {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 8px;
   background: transparent;
   box-shadow: none;
 }
@@ -587,7 +609,7 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
   gap: 8px;
   vertical-align: middle;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface);
   padding: 0 12px;
   color: var(--foreground);
@@ -625,7 +647,7 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
   max-height: min(18rem, var(--radix-select-content-available-height));
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--foreground);
   box-shadow: var(--shadow);
@@ -794,9 +816,8 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 }
 
 .notice {
-  border-radius: 14px;
-  /* Mixed from the theme's own colours, so the text keeps its contrast in dark mode too. */
-  background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+  border-radius: 10px;
+  background: var(--warning-soft);
   color: var(--warning);
   padding: 12px 14px;
   font-size: 14px;
@@ -852,7 +873,7 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 }
 
 .step-search {
-  border-radius: 16px;
+  border-radius: 10px;
   background: #e8eefc;
   color: #1e3a8a;
 }
@@ -866,7 +887,7 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 .step-results {
   display: block;
   padding: 0;
-  border-radius: 16px;
+  border-radius: 10px;
   background: #ecfeff;
   color: #155e75;
 }
@@ -994,7 +1015,7 @@ a.step-result-row:hover {
 }
 
 .step-page {
-  border-radius: 12px;
+  border-radius: 8px;
   background: #ecf8f2;
   color: #0f6b45;
 }
@@ -1009,7 +1030,7 @@ a.step-result-row:hover {
 }
 
 .step-failed {
-  border-radius: 12px;
+  border-radius: 8px;
   background: #fef2f2;
   color: #b42318;
   font-weight: 500;
@@ -1023,7 +1044,7 @@ a.step-result-row:hover {
 }
 
 .step-find {
-  border-radius: 12px;
+  border-radius: 8px;
   background: #f4f0ff;
   color: #5b3cc4;
   box-shadow: inset 0 0 0 1px #ddd6fe;
@@ -1077,7 +1098,7 @@ a.step-result-row:hover {
   overflow: hidden;
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface);
   padding: 8px 12px;
   text-align: left;
@@ -1210,7 +1231,7 @@ a.step-result-row:hover {
 .panel .verdict,
 .stat {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 10px;
   box-shadow: none;
   padding: 12px 14px;
 }
@@ -1319,7 +1340,7 @@ mark.hit {
 
 .chip,
 .row-btn {
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--table-head);
   padding: 10px 12px;
 }
@@ -1336,7 +1357,7 @@ mark.hit {
 
 .nav-row {
   width: 100%;
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 8px 12px;
   text-align: left;
 }
@@ -1351,7 +1372,7 @@ mark.hit {
 }
 
 details {
-  border-radius: 16px;
+  border-radius: 10px;
   background: var(--surface);
   padding: 12px 14px;
   box-shadow: 0 1px 2px rgba(20, 24, 31, 0.04);
@@ -1374,7 +1395,7 @@ summary {
 input:not([type="checkbox"]):not([type="radio"]),
 textarea,
 select {
-  border-radius: 12px;
+  border-radius: 8px;
   border-color: var(--border);
   background-color: var(--surface);
   color: var(--foreground);
@@ -1460,7 +1481,7 @@ label:not(.sr-only) {
 
 .answer pre {
   overflow: auto;
-  border-radius: 14px;
+  border-radius: 10px;
   /* Code stays on a dark block in both themes. */
   background: #12151a;
   color: #d7dee8;
@@ -1509,7 +1530,7 @@ label:not(.sr-only) {
 .react-flow__controls {
   overflow: hidden;
   border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   box-shadow: var(--shadow);
 }
 
@@ -1527,41 +1548,44 @@ label:not(.sr-only) {
 /* ── Experiments ─────────────────────────────────────────────────────────── */
 
 .status-word {
-  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
   border-radius: 999px;
-  padding: 2px 10px;
+  background: var(--neutral-soft);
+  padding: 2px 9px;
   font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .badge-simulated {
-  border: 1px dashed var(--working);
+  display: inline-flex;
+  align-items: center;
+  border: 1px dashed var(--simulated);
   border-radius: 999px;
-  padding: 2px 10px;
+  background: var(--simulated-soft);
+  padding: 1px 9px;
   font-size: 12px;
-  color: var(--working);
+  font-weight: 500;
+  color: var(--simulated);
   white-space: nowrap;
 }
 
 .verdict-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  padding: 2px 10px;
+  background: var(--neutral-soft);
+  padding: 2px 9px;
   font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
   white-space: nowrap;
-}
-
-.verdict-pill.verdict-good {
-  border-color: var(--success);
-}
-
-.verdict-pill.verdict-warn {
-  border-color: var(--working);
-}
-
-.verdict-pill.verdict-bad {
-  border-color: var(--destructive);
 }
 
 .result-table {
@@ -1667,31 +1691,29 @@ label:not(.sr-only) {
 /* ── Observe ─────────────────────────────────────────────────────────────── */
 
 .badge-live {
-  border: 1px solid var(--success);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
   border-radius: 999px;
-  padding: 2px 10px;
+  background: var(--success-soft);
+  padding: 2px 9px;
   font-size: 12px;
+  font-weight: 500;
   color: var(--success);
   white-space: nowrap;
 }
 
 .class-pill {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: var(--neutral-soft);
+  padding: 1px 6px;
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
-}
-
-.class-pill-own {
-  border-color: var(--success);
-  color: var(--success);
-}
-
-.class-pill-competitor {
-  border-color: var(--warning);
-  color: var(--warning);
 }
 
 .stat-row {
@@ -1734,7 +1756,7 @@ label:not(.sr-only) {
   display: grid;
   align-content: start;
   gap: 2px;
-  border-radius: 20px;
+  border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow);
   padding: 16px 18px;
@@ -1831,7 +1853,7 @@ label:not(.sr-only) {
   justify-items: center;
   gap: 6px;
   border: 1px dashed var(--border);
-  border-radius: 20px;
+  border-radius: 10px;
   padding: 40px 24px;
   text-align: center;
 }
@@ -2114,11 +2136,6 @@ mark.mention-competitor {
   background: var(--hover);
 }
 
-.directness-direct {
-  border-color: var(--success);
-  color: var(--success);
-}
-
 /* Where the project falls out of an answer: the earlier the stage, the bigger the change to test. */
 .gap-no_page {
   border-color: var(--warning);
@@ -2127,11 +2144,6 @@ mark.mention-competitor {
 
 .gap-not_retrieved,
 .gap-retrieved_not_cited {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-
-.directness-indirect {
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -2401,7 +2413,7 @@ html[data-theme="dark"] .tip {
   gap: 8px;
   max-width: 340px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface);
   padding: 12px 14px;
   color: var(--foreground);
@@ -2414,3 +2426,29 @@ html[data-theme="dark"] .tip {
 @media (prefers-reduced-motion: reduce) {
   .tip, .info-tip { animation: none; }
 }
+
+/* Figures line up in tables and stat cards. */
+table, .stat-value, [data-numeric] { font-variant-numeric: tabular-nums; }
+
+/* Status badges: a dot and a word on a soft tint, so the state never rests on colour alone. */
+.badge-live::before, .status-word::before, .verdict-pill::before {
+  width: 6px; height: 6px; border-radius: 999px; background: currentColor; content: "";
+}
+.verdict-pill.verdict-good { background: var(--success-soft); color: var(--success); }
+.verdict-pill.verdict-warn { background: var(--warning-soft); color: var(--warning); }
+.verdict-pill.verdict-bad { background: var(--danger-soft); color: var(--destructive); }
+/* Tags stay neutral; whose a mention is (yours or a competitor's) keeps a thin coloured edge. */
+.class-pill-own { box-shadow: inset 2px 0 0 var(--success); }
+.class-pill-competitor { box-shadow: inset 2px 0 0 var(--warning); }
+
+/* Badge component (components/Badge.tsx). */
+.badge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; font-weight: 500; line-height: 18px; }
+.badge-status { border-radius: 999px; padding: 2px 9px; }
+.badge-status::before { width: 6px; height: 6px; border-radius: 999px; background: currentColor; content: ""; }
+.badge-tag { border-radius: 4px; padding: 1px 6px; font-weight: 400; background: var(--neutral-soft); color: var(--muted); }
+.badge-sim { border: 1px dashed var(--simulated); border-radius: 999px; padding: 1px 9px; background: var(--simulated-soft); color: var(--simulated); }
+.tone-neutral { background: var(--neutral-soft); color: var(--muted); }
+.tone-success { background: var(--success-soft); color: var(--success); }
+.tone-warning { background: var(--warning-soft); color: var(--warning); }
+.tone-danger { background: var(--danger-soft); color: var(--destructive); }
+.tone-info { background: var(--primary-soft); color: var(--primary); }

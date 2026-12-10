@@ -20,6 +20,7 @@ import {
 } from "@/features/validate/types";
 import { Button } from "@/components/Button";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
+import { Badge } from "@/components/Badge";
 
 const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -84,7 +85,7 @@ export function OutcomePage() {
             </p>
           </div>
           <span className="flex shrink-0 items-center gap-2">
-            <Tooltip content="Measured on real AI engines"><span className="badge-live">Live</span></Tooltip>
+            <Tooltip content="Measured on real AI engines"><Badge tone="success">Live</Badge></Tooltip>
             <span className="muted text-sm" role="status">{grade.isPending ? "Grading…" : ""}</span>
           </span>
         </div>
@@ -194,7 +195,7 @@ export function OutcomePage() {
                 {data.ledger.map((row, index) => (
                   <li key={row.id ?? index} className="border-b border-[var(--line)] pb-2 last:border-b-0 last:pb-0">
                     {row.kind === "withdrawn" ? "Withdrawn" : <>Shipped <span className="break-all">{row.url}</span>, applied {dayText(row.applied_on)}</>}
-                    {index === 0 ? <span className="status-word ml-2">In force</span> : null}
+                    {index === 0 ? <Badge tone="success" className="ml-2">In force</Badge> : null}
                     <span className="muted block text-xs">
                       Recorded {row.created_at ? momentText(row.created_at) : ""}
                       {row.note ? ` · ${row.note}` : ""}

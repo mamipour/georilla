@@ -29,6 +29,7 @@ import {
   type TraceStep,
 } from "@/features/conversation/stream";
 import { Button, buttonVariants } from "@/components/Button";
+import { Badge } from "@/components/Badge";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -548,7 +549,7 @@ export function ConversationPage() {
             <p className="mx-auto w-full max-w-[800px] px-4 pb-6 text-sm">
               {conv?.engine_target ? (
                 <>
-                  <span className="badge-live">Live</span>{" "}
+                  <Badge tone="success">Live</Badge>{" "}
                   This answer is one observation of a real AI engine ({conv.engine_target}).{" "}
                   {conv.question_id ? (
                     <Link to={`/projects/${projectId}/questions/${conv.question_id}`}>Back to the question</Link>
@@ -556,7 +557,7 @@ export function ConversationPage() {
                 </>
               ) : (
                 <>
-                  <span className="badge-simulated">Simulated</span>{" "}
+                  <Badge kind="simulated">Simulated</Badge>{" "}
                   This answer is one run of an experiment.{" "}
                   {conv?.experiment_id ? (
                     <Link to={`/projects/${projectId}/experiments/${conv.experiment_id}`}>Back to the experiment</Link>

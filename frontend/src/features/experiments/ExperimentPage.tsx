@@ -19,6 +19,7 @@ import { IntervalBar, scaleOf } from "@/features/experiments/IntervalBar";
 import { WorldDiff } from "@/features/experiments/WorldDiff";
 import { ShareButton } from "@/features/validate/ShareLinks";
 import { Button, buttonVariants } from "@/components/Button";
+import { Badge, EXPERIMENT_STATUS_TONE } from "@/components/Badge";
 import { Tooltip } from "@/components/Tooltip";
 
 const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
@@ -103,8 +104,8 @@ export function ExperimentPage() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Tooltip content="Measured in GeoRilla's simulated engine, not on a live AI engine"><span className="badge-simulated">Simulated</span></Tooltip>
-            <span className="status-word">{STATUS_WORD[row.status]}</span>
+            <Tooltip content="Measured in GeoRilla's simulated engine, not on a live AI engine"><Badge kind="simulated">Simulated</Badge></Tooltip>
+            <Badge tone={EXPERIMENT_STATUS_TONE[row.status]}>{STATUS_WORD[row.status]}</Badge>
           </div>
         </div>
 

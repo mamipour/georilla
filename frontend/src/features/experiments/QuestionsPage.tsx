@@ -232,7 +232,7 @@ export function QuestionsPage() {
                               onChange={(event) => setEditing({ id: row.id, text: event.target.value })}
                             />
                             <Button type="submit" variant="default" disabled={save.isPending || !editing.text.trim()}><Check aria-hidden />Save</Button>
-                            <Button type="button" variant="outline" onClick={() => setEditing(null)}><X aria-hidden />Cancel</Button>
+                            <Button type="button" variant="secondary" onClick={() => setEditing(null)}><X aria-hidden />Cancel</Button>
                           </form>
                         ) : (
                           <>
