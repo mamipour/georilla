@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { LogOut, Menu, Search, X } from "lucide-react";
+import { Menu, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useMatches } from "react-router";
 import { api, setCsrf } from "@/api/client";
 import { SectionIcon } from "@/components/sections";
 import { SiteFavicon } from "@/components/SiteIcon";
-import { AppearanceMenu } from "@/features/shell/AppearanceMenu";
+import { AccountMenu, type Me } from "@/features/shell/AccountMenu";
 import { CommandPalette, type CommandItem } from "@/features/shell/CommandPalette";
 import { Button } from "@/components/Button";
+import { AccountDialog } from "@/features/account/AccountDialog";
 
 type Project = { id: string; name: string; website_url: string; description: string };
 type Conversation = {
@@ -40,10 +41,10 @@ export function Shell() {
     queryKey: ["projects"],
     queryFn: () => api<{ projects: Project[] }>("/api/v1/projects"),
   });
-  useQuery({
+  const me = useQuery({
     queryKey: ["me"],
     queryFn: async () => {
-      const me = await api<{ csrf_token: string }>("/api/v1/auth/me");
+      const me = await api<Me & { csrf_token: string }>("/api/v1/auth/me");
       setCsrf(me.csrf_token);
       return me;
     },
@@ -60,6 +61,7 @@ export function Shell() {
   });
   const [menu, setMenu] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [account, setAccount] = useState<{ open: boolean; opener: HTMLElement | null }>({ open: false, opener: null });
   // What the search finds inside the open project. Read only once the search is opened; the keys are
   // the ones the pages themselves use, so a list already on screen is not fetched twice.
   const searching = palette && Boolean(projectId);
@@ -218,15 +220,9 @@ export function Shell() {
             <ProjectSections projectId={projectId} />
           ) : null}
         </nav>
-        <form method="dialog" className="border-t border-[var(--rail-edge)] p-2">
-          <AppearanceMenu />
-          <RailTip label="Sign out">
-            <button type="button" className="rail-link" onClick={() => void signOut()}>
-              <LogOut aria-hidden size={16} />
-              <span className="rail-label">Sign out</span>
-            </button>
-          </RailTip>
-        </form>
+        <div className="border-t border-[var(--rail-edge)] p-2">
+          <AccountMenu me={me.data} onAccount={(opener) => setAccount({ open: true, opener })} onSignOut={() => void signOut()} />
+        </div>
       </aside>
       <div className="flex min-h-0 min-w-0 flex-col">
         <header className="flex h-14 items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 md:hidden">
@@ -284,7 +280,9 @@ export function Shell() {
                   onNavigate={() => setMenu(false)}
                 />
               ) : null}
-              <AppearanceMenu variant="list" />
+              <div className="mt-4 border-t pt-3">
+                <AccountMenu variant="menu" me={me.data} onAccount={(opener) => { setMenu(false); setAccount({ open: true, opener }); }} onSignOut={() => void signOut()} />
+              </div>
             </nav>
           </div>
         ) : null}
@@ -298,6 +296,7 @@ export function Shell() {
         </main>
       </div>
       <CommandPalette open={palette} items={commands} onClose={() => setPalette(false)} />
+      <AccountDialog open={account.open} returnTo={account.opener} onClose={() => setAccount((now) => ({ ...now, open: false }))} />
     </div>
   );
 }

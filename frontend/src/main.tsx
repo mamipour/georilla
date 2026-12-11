@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { trackInputModality } from "@/lib/inputModality";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { ConversationPage, NewConversation } from "@/features/conversation/ConversationPage";
@@ -61,6 +62,8 @@ const router = createBrowserRouter([
     ],
   },
 ]);
+
+trackInputModality();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

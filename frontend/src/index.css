@@ -230,6 +230,11 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 
+/* After a mouse click, focus handed back by a closing menu or dialog shows no ring (lib/inputModality.ts). */
+html[data-input="pointer"] :is(button, a, summary):focus-visible {
+  outline: none;
+}
+
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
@@ -2549,3 +2554,96 @@ button .lucide-trash, button .lucide-archive, button:not(.icon-plain) .lucide-x 
 }
 .answer-chip:hover { background: var(--primary-soft-hover); }
 .answer-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Account menu at the foot of the navigation */
+.rail-link.account-trigger {
+  height: auto;
+  min-height: 44px;
+  padding-block: 6px;
+}
+
+.nav-row.account-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-trigger[data-state="open"] {
+  background: var(--rail-hover);
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-menu {
+  min-width: 248px;
+  padding: 4px;
+}
+
+.account-menu-head {
+  padding: 8px 10px 6px;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 4px -4px;
+  background: var(--border);
+}
+
+.segmented {
+  display: flex;
+  gap: 2px;
+  margin: 2px 4px 4px;
+  border-radius: 8px;
+  background: var(--neutral-soft);
+  padding: 3px;
+}
+
+.segment {
+  display: flex;
+  flex: 1;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 6px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.segment:focus-visible {
+  outline: none;
+}
+
+.segment[data-highlighted] {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+.segment[data-state="checked"] {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.segment[data-state="checked"][data-highlighted] {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+.account-menu .menu-item {
+  justify-content: flex-start;
+  gap: 10px;
+}

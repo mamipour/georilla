@@ -1,4 +1,4 @@
-import { Check, KeyRound } from "lucide-react";
+import { Check } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
@@ -98,57 +98,7 @@ export function ProjectSettings() {
         <CompetitorSettings projectId={projectId} />
         <EngineSettings projectId={projectId} />
         <ShareLinkSettings projectId={projectId} />
-        <PasswordForm />
       </div>
     </div>
-  );
-}
-
-function PasswordForm() {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const change = useMutation({
-    mutationFn: () =>
-      api("/api/v1/auth/password", {
-        method: "POST",
-        body: JSON.stringify({ current_password: current, new_password: next }),
-      }),
-    onSuccess: () => {
-      setCurrent("");
-      setNext("");
-      setError("");
-      setMessage("Password changed. Other sessions were signed out.");
-    },
-    onError: (err) => {
-      setMessage("");
-      setError(err instanceof ApiError ? err.message : "Could not change the password");
-    },
-  });
-  return (
-    <form
-      className="panel grid gap-4 p-5"
-      aria-label="Password"
-      onSubmit={(event) => {
-        event.preventDefault();
-        change.mutate();
-      }}
-    >
-      <h2 className="text-sm font-medium">Password</h2>
-      <label className="text-[13px] font-medium" htmlFor="current-password">
-        Current password
-        <input id="current-password" type="password" autoComplete="current-password" className={INPUT} value={current} onChange={(e) => setCurrent(e.target.value)} />
-      </label>
-      <label className="text-[13px] font-medium" htmlFor="new-password">
-        New password (12 characters or more)
-        <input id="new-password" type="password" autoComplete="new-password" className={INPUT} value={next} onChange={(e) => setNext(e.target.value)} />
-      </label>
-      {error ? <p role="alert" className="danger text-sm">{error}</p> : null}
-      <div className="flex items-center gap-3">
-        <Button type="submit" variant="default" disabled={!current || next.length < 12 || change.isPending}><KeyRound aria-hidden />Change password</Button>
-        <span className="muted text-sm" role="status">{message}</span>
-      </div>
-    </form>
   );
 }
