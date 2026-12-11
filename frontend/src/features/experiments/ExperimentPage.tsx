@@ -79,7 +79,9 @@ export function ExperimentPage() {
   if (experiment.isPending) return <div className="page"><p className="muted text-sm">Loading…</p></div>;
   if (!row) return <div className="page"><p role="alert" className="danger text-sm">This experiment could not be loaded.</p></div>;
 
-  const worldName = (id: string) => (worlds.data?.worlds ?? []).find((w) => w.id === id)?.name ?? "World";
+  const worldName = (id: string) => (worlds.data?.worlds ?? []).find((w) => w.id === id)?.name ?? "another change";
+  // Until the list has loaded, assume the usual case: the baseline is the web as it is.
+  const isDefault = (id: string) => (worlds.data?.worlds ?? []).find((w) => w.id === id)?.is_default ?? true;
   const result = row.result;
   const settled = row.progress.total - row.progress.active;
   const runCount = row.question_ids.length * 2 * row.n;
@@ -101,11 +103,19 @@ export function ExperimentPage() {
             {row.hypothesis ? <p className="max-w-[70ch] text-sm">{row.hypothesis}</p> : null}
             <p className="muted mt-1 text-sm">
               {row.question_ids.length} question{row.question_ids.length === 1 ? "" : "s"} · {row.n} run
-              {row.n === 1 ? "" : "s"} per world · {row.model}
+              {row.n === 1 ? "" : "s"} per side · {row.model}
               {row.effort !== "default" ? ` · ${row.effort}` : ""} ·{" "}
-              <Link className="link" to={`/projects/${projectId}/worlds/${row.baseline_world_id}`}>{worldName(row.baseline_world_id)}</Link>
-              {" against "}
-              <Link className="link" to={`/projects/${projectId}/worlds/${row.treatment_world_id}`}>{worldName(row.treatment_world_id)}</Link>
+              {row.baseline_world_id === row.treatment_world_id ? (
+                "no change: both sides are the web as it is"
+              ) : (
+                <>
+                  <Link className="link" to={`/projects/${projectId}/changes/${row.treatment_world_id}`}>the change</Link>
+                  {" against "}
+                  {isDefault(row.baseline_world_id) ? "the web as it is" : (
+                    <Link className="link" to={`/projects/${projectId}/changes/${row.baseline_world_id}`}>{worldName(row.baseline_world_id)}</Link>
+                  )}
+                </>
+              )}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -122,8 +132,13 @@ export function ExperimentPage() {
               Starting makes <strong>{runCount}</strong> runs.
             </p>
             <WorldDiff baselineId={row.baseline_world_id} treatmentId={row.treatment_world_id} />
+            {row.baseline_world_id !== row.treatment_world_id ? (
+              <p className="text-sm">
+                <Link className="link" to={`/projects/${projectId}/changes/${row.treatment_world_id}`}>Edit the change</Link>
+              </p>
+            ) : null}
             <div className="flex gap-2">
-              <Tooltip content="Each run calls the model and may search the web. The rules of both worlds are recorded at that moment.">
+              <Tooltip content="Each run calls the model and may search the web. The change is recorded at that moment: later edits to it do not affect this experiment.">
                 <Button type="button" variant="default" disabled={start.isPending} onClick={() => start.mutate()}><Play aria-hidden />Start experiment</Button>
               </Tooltip>
               <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}><Trash2 aria-hidden />Delete draft</Button>
@@ -241,11 +256,11 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
             {result.runs.completed} of {result.runs.expected} runs completed
             {result.runs.not_completed ? `; ${result.runs.not_completed} failed, were cancelled or were interrupted` : ""}.
           </li>
-          <li>Both worlds read the same search results for {checks.pinned_queries} quer{checks.pinned_queries === 1 ? "y" : "ies"}.</li>
+          <li>Both sides read the same search results for {checks.pinned_queries} quer{checks.pinned_queries === 1 ? "y" : "ies"}.</li>
           {!sameWorld ? (
             <li className={allFired ? undefined : "check-warn"}>
-              A rule fired in {checks.treatment_runs_with_rule} of {checks.treatment_runs} treatment runs
-              {allFired ? "." : ". Where no rule fired, the treatment world looked the same as the baseline."}
+              The change took effect in {checks.treatment_runs_with_rule} of {checks.treatment_runs} treatment runs
+              {allFired ? "." : ". Where none fired, the web looked the same as without the change."}
             </li>
           ) : null}
           {checks.effort_ignored_runs ? (

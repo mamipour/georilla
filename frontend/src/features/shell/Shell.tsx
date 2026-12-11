@@ -128,12 +128,6 @@ export function Shell() {
           },
           { id: "new", label: "New conversation", hint: "Workspace", to: `/projects/${projectId}/explore` },
           { id: "settings", label: "Project settings", hint: "Workspace", to: `/projects/${projectId}/settings` },
-          {
-            id: "worlds",
-            label: "Worlds",
-            hint: "Workspace",
-            to: `/projects/${projectId}/worlds`,
-          },
         ]
       : []),
     ...projectItems.map((project) => ({
@@ -318,7 +312,6 @@ function ProjectSections({
     { to: "pathways", label: "Pathways", icon: <SectionIcon section="pathways" /> },
     { to: "experiments", label: "Experiments", icon: <SectionIcon section="experiments" /> },
     { to: "outcomes", label: "Outcomes", icon: <SectionIcon section="outcomes" /> },
-    { to: "worlds", label: "Worlds", icon: <SectionIcon section="worlds" /> },
     { to: "conversations", label: "Explore", icon: <SectionIcon section="explore" /> },
     { to: "settings", label: "Settings", icon: <SectionIcon section="settings" /> },
   ];

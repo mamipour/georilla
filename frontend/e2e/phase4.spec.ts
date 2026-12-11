@@ -57,7 +57,7 @@ test("a need an engine answered without the project becomes a pathway and opens 
   expect(await seriousViolations(page)).toEqual([]);
   await shot(page, "pathway");
 
-  // One action opens it in Simulate: a new world with the rule drafted, and the experiment form filled in.
+  // One action opens it in Simulate: the change drafted, and the experiment form filled in.
   const testIt = page.getByRole("region", { name: "Test it" });
   await expect(testIt.getByText("A new page on your site, put in front of the engine for each question.")).toBeVisible();
   await testIt.getByRole("button", { name: "Open in Simulate" }).click();
@@ -95,7 +95,7 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(page.getByRole("tooltip")).toContainText("One model call on chat-latest.");
   await drafting.getByRole("button", { name: "Draft a rewrite" }).click();
   await expect(drafting.getByText(/The rewrite kept every number and link and added none/)).toBeVisible({ timeout: 30_000 });
-  await expect(drafting.getByRole("link", { name: "Read it in the world" })).toBeVisible();
+  await expect(drafting.getByRole("link", { name: "Read it in the change" })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 
   // A pathway can be set aside.

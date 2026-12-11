@@ -1,7 +1,7 @@
 import { Check, Pencil, X } from "lucide-react";
 import { Select } from "@/components/Select";
 import { markdown } from "@codemirror/lang-markdown";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import CodeMirror from "@uiw/react-codemirror";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -11,8 +11,9 @@ import { searchBrief, searchOperations } from "@/features/conversation/searchOpe
 import type { TraceResult, TraceStep } from "@/features/conversation/stream";
 import { Button } from "@/components/Button";
 import { Tooltip } from "@/components/Tooltip";
+import { changeLabel, liveChanges, useChanges } from "@/features/changes/changes";
 
-type World = { id: string; name: string; is_default?: boolean };
+type World = { id: string; name: string };
 type UrlRule = { id: string; url: string };
 
 const COPY = "__copy__";
@@ -37,7 +38,8 @@ export function StepDetail({
   }, [step.seq]);
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      // An open list or menu takes Escape first and marks it handled: the panel stays.
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       const target = event.target;
       if (target instanceof Element && target.closest(".row-actions, .cm-editor, input, textarea")) return;
       onClose();
@@ -108,7 +110,7 @@ function SearchDetail({ step, projectId, worldId }: { step: TraceStep; projectId
             projectId={projectId}
             worldId={worldId}
             summary={describe(planned)}
-            empty="Change a title or snippet, or insert a result, to create rules."
+            empty="Change a title or snippet, or insert a result, to make a change."
             ready={planned.length > 0 && planned.every((rule) => rule.url.trim())}
             onCancel={() => {
               setRows(original);
@@ -128,12 +130,12 @@ function SearchDetail({ step, projectId, worldId }: { step: TraceStep; projectId
             }}
           />
         ) : (
-          <Tooltip content="Rewrite a listing or insert a result, then save the change as rules in a world. Removing and reordering results are not available, because no rule does that.">
+          <Tooltip content="Reword a listing or insert a result, then save it as a change you can test. Removing and reordering results are not available.">
             <Button type="button" variant="outline" className="w-fit" onClick={() => setEditing(true)}><Pencil aria-hidden />Edit what the model saw</Button>
           </Tooltip>
         )
       ) : null}
-      {step.original?.length ? <ResultList title="Original, before this world's rules" rows={step.original} /> : null}
+      {step.original?.length ? <ResultList title="Original, before the change" rows={step.original} /> : null}
     </div>
   );
 }
@@ -142,12 +144,12 @@ function describe(planned: Planned[]): string {
   const overrides = planned.filter((rule) => rule.kind === "override").length;
   const injections = planned.length - overrides;
   const parts = [];
-  if (overrides) parts.push(`${overrides} listing rewrite${overrides === 1 ? "" : "s"}`);
-  if (injections) parts.push(`${injections} injected result${injections === 1 ? "" : "s"}`);
+  if (overrides) parts.push(`${overrides} reworded listing${overrides === 1 ? "" : "s"}`);
+  if (injections) parts.push(`${injections} added search result${injections === 1 ? "" : "s"}`);
   return parts.join(" and ");
 }
 
-/** Create a URL-keyed rule, or update the live one when the world already has it. */
+/** Create a URL-keyed rule, or update the live one when the change already has it. */
 async function upsertByUrl(worldId: string, path: string, key: string, url: string, body: Record<string, unknown>) {
   try {
     await api(`/api/v1/worlds/${worldId}/${path}`, { method: "POST", body: JSON.stringify({ url, ...body }) });
@@ -178,14 +180,11 @@ function SaveRules({
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
-  const worlds = useQuery({
-    queryKey: ["worlds", projectId],
-    queryFn: () => api<{ worlds: World[] }>(`/api/v1/projects/${projectId}/worlds`),
-  });
-  const list = worlds.data?.worlds ?? [];
-  const current = list.find((world) => world.id === worldId);
-  // Saving into the default world changes every later run, so a copy is the default target.
-  const fallback = current && !current.is_default ? current.id : (list.find((world) => !world.is_default)?.id ?? COPY);
+  const changes = useChanges(projectId);
+  const list = liveChanges(changes.data);
+  // An answer asked with a change saves into that change. One asked on the web as it is starts
+  // a new change: the web as it is must stay unchanged, since observations and baselines use it.
+  const fallback = list.some((change) => change.id === worldId) ? worldId : COPY;
   const [choice, setChoice] = useState("");
   const target = choice || fallback;
   const [saved, setSaved] = useState<string | null>(null);
@@ -194,7 +193,7 @@ function SaveRules({
     mutationFn: async () => {
       let destination = target;
       if (destination === COPY) {
-        destination = (await api<World>(`/api/v1/worlds/${worldId}/copy`, { method: "POST", body: JSON.stringify({ name: "" }) })).id;
+        destination = (await api<World>(`/api/v1/worlds/${worldId}/copy`, { method: "POST", body: JSON.stringify({ name: "Change from an answer" }) })).id;
       }
       await save(destination);
       return destination;
@@ -202,42 +201,49 @@ function SaveRules({
     onSuccess: (destination) => {
       setSaved(destination);
       void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
-      for (const key of ["injections", "overrides", "mock-pages", "rule-activity"]) {
+      void queryClient.invalidateQueries({ queryKey: ["changes", projectId] });
+      for (const key of ["injections", "overrides", "mock-pages", "rule-activity", "world-rules"]) {
         void queryClient.invalidateQueries({ queryKey: [key, destination] });
       }
     },
   });
 
   if (saved) {
+    // A change an experiment already tests gets no second experiment from here: setup would copy it.
+    const tested = changes.data?.find((change) => change.id === saved)?.experiments.length;
     return (
       <p className="rounded-lg border p-3" role="status">
-        Saved. <Link className="link" to={`/projects/${projectId}/worlds/${saved}`}>Open the world</Link> to review the
-        rules, or use it as the treatment world of an experiment.
+        Saved. <Link className="link" to={`/projects/${projectId}/changes/${saved}`}>Open the change</Link> to review it
+        {tested ? "." : (
+          <>
+            , or <Link className="link" to={`/projects/${projectId}/experiments/new?change=${saved}`}>set up an experiment</Link> to test it.
+          </>
+        )}
       </p>
     );
   }
   return (
-    <section aria-label="Save as rules" className="grid gap-2 rounded-lg border p-3">
-      <p>{ready ? `This will create ${summary}.` : empty}</p>
+    <section aria-label="Save as a change" className="grid gap-2 rounded-lg border p-3">
+      <p>{ready ? `This will save ${summary}.` : empty}</p>
       <div className="grid gap-1">
-        <label className="text-[13px] font-medium" htmlFor="rule-target-world">Save into</label>
+        <label className="text-[13px] font-medium" htmlFor="rule-target-change">Save into</label>
         <Select
-          id="rule-target-world"
+          id="rule-target-change"
           block
           value={target}
           options={[
-            { value: COPY, label: "A new copy of this answer's world" },
-            ...list.map((world) => ({ value: world.id, label: `${world.name}${world.is_default ? " (default)" : ""}` })),
+            { value: COPY, label: fallback === COPY ? "A new change" : "A new change, copied from this answer's" },
+            ...list.map((change) => ({ value: change.id, label: changeLabel(change) })),
           ]}
           onChange={setChoice}
         />
       </div>
-      {list.find((world) => world.id === target)?.is_default ? (
-        <p className="muted text-xs">Rules in the default world apply to every later run that uses it.</p>
+      {list.find((change) => change.id === target)?.experiments.some((experiment) => experiment.status !== "draft") ? (
+        <p className="muted text-xs">An experiment that has started keeps the changes it started with. This will not alter it.</p>
       ) : null}
-      {run.error ? <p role="alert" className="danger">{run.error instanceof ApiError ? run.error.message : "Could not save the rules"}</p> : null}
+      {run.error ? <p role="alert" className="danger">{run.error instanceof ApiError ? run.error.message : "Could not save the change"}</p> : null}
       <div className="flex gap-2">
-        <Button type="button" variant="default" disabled={!ready || run.isPending} onClick={() => run.mutate()}><Check aria-hidden />Save as rules</Button>
+        <Button type="button" variant="default" disabled={!ready || run.isPending} onClick={() => run.mutate()}><Check aria-hidden />Save as a change</Button>
         <Button type="button" variant="secondary" onClick={onCancel}><X aria-hidden />Cancel</Button>
       </div>
     </section>
@@ -333,15 +339,15 @@ function PageDetail({ step, projectId, worldId }: { step: TraceStep; projectId?:
       )}
       {projectId && worldId && url ? (
         draft == null ? (
-          <Tooltip content="Save an edited version as a mock page: runs in that world read your text for this URL and do not fetch the page.">
+          <Tooltip content="Save an edited version as a change: runs with that change read your text for this URL and do not fetch the page.">
             <Button type="button" variant="outline" className="w-fit" onClick={() => setDraft(step.text ?? "")}><Pencil aria-hidden />Edit page text</Button>
           </Tooltip>
         ) : (
           <SaveRules
             projectId={projectId}
             worldId={worldId}
-            summary="1 mock page for this URL"
-            empty="Change the text to create a mock page."
+            summary="a page with your text for this URL"
+            empty="Edit the text to make a change."
             ready={draft.trim().length > 0 && draft !== step.text}
             onCancel={() => setDraft(null)}
             save={(target) => upsertByUrl(target, "mock-pages", "mock_pages", url, { content: draft })}

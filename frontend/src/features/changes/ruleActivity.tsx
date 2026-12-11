@@ -7,9 +7,10 @@ import { api } from "@/api/client";
 
 type Activity = Record<string, { runs: number; last_fired_at: string | null }>;
 
-export function useRuleActivity(worldId: string) {
+export function useRuleActivity(worldId: string | null) {
   return useQuery({
     queryKey: ["rule-activity", worldId],
+    enabled: Boolean(worldId),
     queryFn: () => api<{ rules: Activity }>(`/api/v1/worlds/${worldId}/rule-activity`),
   });
 }

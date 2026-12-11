@@ -809,6 +809,9 @@ html[data-theme="dark"] button[class*="3457d5"]:not(:disabled) {
 }
 
 .page {
+  /* Positioned, so that hidden absolutely placed elements inside it (a screen-reader label, the
+     native select behind a Select) scroll with the page instead of stretching the window. */
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -2646,4 +2649,59 @@ button .lucide-trash, button .lucide-archive, button:not(.icon-plain) .lucide-x 
 .account-menu .menu-item {
   justify-content: flex-start;
   gap: 10px;
+}
+
+/* A change: the list of what it does (features/changes/ChangeEditor.tsx) */
+.change-list {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.change-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.change-list-head {
+  background: var(--neutral-soft);
+  padding: 7px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.change-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+}
+
+/* An untested change in a list: dashed, like a tag, because nothing has measured it yet. */
+.panel.change-draft {
+  border-style: dashed;
+}
+
+/* The same switch outside a menu: plain buttons, pressed or not (Explore: as it is / with a change). */
+.segmented-inline {
+  display: inline-flex;
+  margin: 0;
+}
+
+button.segment {
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+
+button.segment:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+button.segment[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }

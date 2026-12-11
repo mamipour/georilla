@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ClipboardCheck, Compass, FlaskConical, Globe, HelpCircle, House, LayoutGrid, Link2, MessageSquare, Settings, Waypoints } from "lucide-react";
+import { ClipboardCheck, Compass, FlaskConical, HelpCircle, House, LayoutGrid, Link2, MessageSquare, Settings, Waypoints } from "lucide-react";
 
 /** Each section's icon, shared by the navigation and the section's own heading. */
 export const SECTION_ICONS = {
@@ -11,7 +11,6 @@ export const SECTION_ICONS = {
   pathways: Waypoints,
   experiments: FlaskConical,
   outcomes: ClipboardCheck,
-  worlds: Globe,
   explore: MessageSquare,
   settings: Settings,
 } satisfies Record<string, LucideIcon>;

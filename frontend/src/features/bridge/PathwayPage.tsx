@@ -171,7 +171,7 @@ export function PathwayPage() {
           <h2 className="flex items-center gap-1.5 text-base font-medium">
             Test it in Simulate
             <InfoTip label="About testing in Simulate">
-              <p>This copies your default world, adds the rule, and opens a new experiment with this pathway's question{detail.questions.length === 1 ? "" : "s"} selected.</p>
+              <p>This drafts the change for you and opens a new experiment with this pathway's question{detail.questions.length === 1 ? "" : "s"} selected.</p>
               <p>No model is called and nothing runs until you start the experiment.</p>
             </InfoTip>
           </h2>
@@ -192,7 +192,7 @@ export function PathwayPage() {
               <h3 className="flex items-center gap-1.5 text-sm font-medium">
                 Draft a rewrite of your page
                 <InfoTip label="About drafting a rewrite">
-                  <p>The rewrite is added to the world only if it keeps every number and link on the page and adds no number, link or name.</p>
+                  <p>The rewrite is added to the change only if it keeps every number and link on the page and adds no number, link or name.</p>
                   <p>Read it before you rely on it: the check cannot tell whether a sentence says something your page does not.</p>
                 </InfoTip>
               </h3>
@@ -201,7 +201,7 @@ export function PathwayPage() {
               </p>
               <div className="flex flex-wrap items-end gap-3">
                 <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="rewrite-world">
-                  World to add it to
+                  Change to add it to
                   <Select id="rewrite-world" value={world} options={opened.map((w) => ({ value: w.id, label: w.name }))} onChange={setRewriteWorld} />
                 </label>
                 <Tooltip content={`One model call on ${data.rewrite_model}.`}>
@@ -216,7 +216,7 @@ export function PathwayPage() {
                 <p className="text-sm" role="status">
                   {rewriteText(data.rewrites[0])}{" "}
                   {data.rewrites[0].result?.kept && data.rewrites[0].world_id ? (
-                    <Link className="link" to={`/projects/${projectId}/worlds/${data.rewrites[0].world_id}`}>Read it in the world</Link>
+                    <Link className="link" to={`/projects/${projectId}/changes/${data.rewrites[0].world_id}`}>Read it in the change</Link>
                   ) : null}
                 </p>
               ) : null}

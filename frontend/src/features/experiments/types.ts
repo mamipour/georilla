@@ -70,6 +70,8 @@ export type Experiment = {
   stop_reason: string | null;
   baseline_world_id: string;
   treatment_world_id: string;
+  /** The treatment's rules by kind: recorded at the start, live while a draft. */
+  change?: { injections: number; overrides: number; page_patches: number; mock_pages: number };
   question_ids: string[];
   target_pages: string[];
   n: number;

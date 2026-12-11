@@ -124,7 +124,7 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
           <h1 className="page-title mb-1">{experiment.name}</h1>
           {experiment.hypothesis ? <p className="max-w-[70ch] text-sm">{experiment.hypothesis}</p> : null}
           <p className="muted mt-1 text-sm">
-            {experiment.questions.length} question{experiment.questions.length === 1 ? "" : "s"} · {experiment.n} run{experiment.n === 1 ? "" : "s"} per world
+            {experiment.questions.length} question{experiment.questions.length === 1 ? "" : "s"} · {experiment.n} run{experiment.n === 1 ? "" : "s"} per side
             {experiment.finished_at ? ` · finished ${dayText(experiment.finished_at)}` : ""}
           </p>
         </div>

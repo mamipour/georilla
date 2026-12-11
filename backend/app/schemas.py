@@ -97,6 +97,18 @@ class WorldOut(BaseModel):
     created_at: datetime
 
 
+class ChangeOut(BaseModel):
+    """A world other than the default, described as the change it holds."""
+    id: uuid.UUID
+    name: str
+    archived_at: datetime | None
+    created_at: datetime
+    counts: dict[str, int]          # live rules by kind: injections, overrides, page_patches, mock_pages
+    experiments: list[dict]         # [{id, name, status}] that use it as the treatment
+    pathway: dict | None            # {id, need} when it was opened from a pathway
+    conversations: int              # Explore conversations asked in it
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # QueryInjection
 # ─────────────────────────────────────────────────────────────────────────────
@@ -476,6 +488,8 @@ class ExperimentOut(BaseModel):
     model: str
     effort: str
     verdict: str | None         # verdict on visibility share
+    # Rules the treatment adds, by kind: recorded at the start, live while it is a draft.
+    change: dict[str, int] = {}
     progress: dict              # {total, completed, active, not_completed, expected}
     result: dict | None = None  # only on GET /experiments/{id}
     created_at: datetime

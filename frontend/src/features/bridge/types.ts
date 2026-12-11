@@ -201,7 +201,7 @@ export function rewriteText(rewrite: Rewrite): string {
   if (rewrite.status === "queued" || rewrite.status === "running") return "Drafting the rewrite…";
   if (rewrite.status === "failed") return `Not drafted: ${REWRITE_FAILURE[rewrite.error ?? ""] ?? rewrite.error ?? "it did not finish"}.`;
   const checks = rewrite.result?.checks;
-  if (rewrite.result?.kept) return "The rewrite kept every number and link and added none. It is now the text the engine reads for your page in that world.";
+  if (rewrite.result?.kept) return "The rewrite kept every number and link and added none. It is now the text the engine reads for your page with that change.";
   if (!checks) return "The rewrite was not added.";
   const found = [
     checks.numbers_added.length ? `added the number${checks.numbers_added.length === 1 ? "" : "s"} ${checks.numbers_added.join(", ")}` : "",

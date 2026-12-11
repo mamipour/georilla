@@ -1,12 +1,13 @@
-import { Check, Copy } from "lucide-react";
+import { Check, Globe } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Select } from "@/components/Select";
 import { GAP_LABEL, ruleText, type FromPathway } from "@/features/bridge/types";
-import type { Experiment, Question, World } from "@/features/experiments/types";
-import { WorldDiff } from "@/features/experiments/WorldDiff";
+import { ChangeEditor } from "@/features/changes/ChangeEditor";
+import { AS_IT_IS, changeLabel, createChange, describeCounts, liveChanges, totalRules, useChanges, useDefaultWorld, type Change } from "@/features/changes/changes";
+import type { Experiment, Question } from "@/features/experiments/types";
 import { Button, buttonVariants } from "@/components/Button";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 
@@ -31,15 +32,20 @@ export function ExperimentSetup() {
   const { projectId = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // Opened from a Pathway: the treatment world and its drafted rule already exist.
+  // Opened from a Pathway: the change and its drafted rule already exist.
   const arrived = useLocation().state as FromPathway | null;
   const from = arrived?.pathway ? arrived : null;
   const [name, setName] = useState(from?.pathway.name ?? "");
   const [hypothesis, setHypothesis] = useState(
     from ? `Testing "${GAP_LABEL[from.pathway.gap_type].toLowerCase()}" for the need "${from.need}": with the drafted rule, answers cite us more often.` : "",
   );
-  const [baseline, setBaseline] = useState(from?.pathway.baseline_world_id ?? "");
-  const [treatment, setTreatment] = useState(from?.pathway.world_id ?? "");
+  // The change under test is a world of its own. None exists until something is added to it,
+  // unless the page was opened for one: from a pathway, or with ?change= from a draft.
+  const [asked] = useSearchParams();
+  const [changeId, setChangeId] = useState<string | null>(from?.pathway.world_id ?? asked.get("change"));
+  // The change the page was opened for. It is shown only once a fresh list says no experiment tests it.
+  const [openedFor] = useState(changeId);
+  const [taken, setTaken] = useState<Change | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set(from?.pathway.question_ids ?? []));
   const [n, setN] = useState(5);
   const [model, setModel] = useState("");
@@ -51,10 +57,8 @@ export function ExperimentSetup() {
     queryKey: ["capabilities"],
     queryFn: () => api<Capabilities>("/api/v1/capabilities"),
   });
-  const worlds = useQuery({
-    queryKey: ["worlds", projectId],
-    queryFn: () => api<{ worlds: World[] }>(`/api/v1/projects/${projectId}/worlds`),
-  });
+  const defaultWorld = useDefaultWorld(projectId);
+  const changes = useChanges(projectId);
   const questions = useQuery({
     queryKey: ["questions", projectId],
     queryFn: () => api<{ questions: Question[] }>(`/api/v1/projects/${projectId}/questions`),
@@ -66,30 +70,64 @@ export function ExperimentSetup() {
     queryFn: () => api<Estimate>(`/api/v1/projects/${projectId}/run-estimate?model=${encodeURIComponent(model)}`),
   });
 
-  const worldList = useMemo(() => worlds.data?.worlds ?? [], [worlds.data]);
+  // Every experiment compares with the web as it is: the project's default world.
+  const baseline = from?.pathway.baseline_world_id ?? defaultWorld.data?.id ?? "";
+  const change = changes.data?.find((row) => row.id === changeId);
+  const others = liveChanges(changes.data).filter((row) => row.id !== changeId && totalRules(row.counts) > 0);
+  const changed = totalRules(change?.counts) > 0;
+  // A list kept from an earlier page may be out of date, so the change waits for a fresh one.
+  const settling = changeId !== null && changeId === openedFor && !changes.isFetchedAfterMount;
   const questionList = useMemo(() => questions.data?.questions ?? [], [questions.data]);
   const models = useMemo(() => capabilities.data?.models ?? [], [capabilities.data]);
 
   useEffect(() => {
     if (!model && models.length) setModel(models[0]);
   }, [model, models]);
+  useLayoutEffect(() => {
+    // A change an experiment already tests is never used as it is: editing it here would alter
+    // that experiment. The page drops it before it is shown and offers a copy instead.
+    if (!change || change.id !== openedFor || !changes.isFetchedAfterMount || change.experiments.length === 0) return;
+    setTaken(change);
+    setChangeId(null);
+  }, [change, openedFor, changes.isFetchedAfterMount]);
   useEffect(() => {
-    if (!baseline && worldList.length) setBaseline((worldList.find((w) => w.is_default) ?? worldList[0]).id);
-  }, [baseline, worldList]);
+    // Opened for a draft change that was given a name: start the experiment with that name.
+    if (change && !change.experiments.length && change.name !== "Untitled change") setName((current) => current || change.name);
+  }, [change]);
   useEffect(() => {
     // Every question is selected until the user changes the selection.
     setChosen((current) => (current.size ? current : new Set(questionList.map((q) => q.id))));
   }, [questionList]);
 
-  const copyBaseline = useMutation({
-    mutationFn: () =>
-      api<World>(`/api/v1/worlds/${baseline}/copy`, { method: "POST", body: JSON.stringify({ name: "" }) }),
-    onSuccess: (world) => {
-      setError("");
-      setTreatment(world.id);
-      void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
+  function adopted(id: string) {
+    setError("");
+    setTaken(null);
+    setChangeId(id);
+    void queryClient.invalidateQueries({ queryKey: ["changes", projectId] });
+    void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
+    return id;
+  }
+
+  /** Make the change on the first thing added to it, never on opening the page. */
+  async function ensureChange() {
+    if (!baseline) throw new Error("The project is still loading");
+    return adopted((await createChange(baseline, name.trim() || "Untitled change")).id);
+  }
+
+  // An untested change is used as it is. One an experiment already tests is copied, so that
+  // editing it here cannot alter the other experiment.
+  const reuse = useMutation({
+    mutationFn: async (id: string) => {
+      const source = others.find((row) => row.id === id);
+      if (!source) throw new Error("That change is gone");
+      if (source.experiments.length === 0) return source.id;
+      return (await api<{ id: string }>(`/api/v1/worlds/${source.id}/copy`, {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim() || `${changeLabel(source)} (copy)` }),
+      })).id;
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Could not copy the world"),
+    onSuccess: adopted,
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Could not reuse that change"),
   });
 
   const create = useMutation({
@@ -100,7 +138,8 @@ export function ExperimentSetup() {
           name,
           hypothesis,
           baseline_world_id: baseline,
-          treatment_world_id: treatment,
+          // With nothing changed both sides are the web as it is: a check of run-to-run noise.
+          treatment_world_id: changeId ?? baseline,
           question_ids: questionList.filter((q) => chosen.has(q.id)).map((q) => q.id),
           target_pages: targetPages.split("\n").map((line) => line.trim()).filter(Boolean),
           pathway_id: from?.pathway.pathway_id ?? null,
@@ -111,6 +150,8 @@ export function ExperimentSetup() {
       }),
     onSuccess: (experiment) => {
       void queryClient.invalidateQueries({ queryKey: ["experiments", projectId] });
+      // The change is tested from now on: a setup page still open for it must learn that.
+      void queryClient.invalidateQueries({ queryKey: ["changes", projectId] });
       navigate(`/projects/${projectId}/experiments/${experiment.id}`);
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : "Could not save the experiment"),
@@ -131,8 +172,7 @@ export function ExperimentSetup() {
   }
 
   const runs = chosen.size * 2 * n;
-  const ready = name.trim() && baseline && treatment && chosen.size > 0 && model;
-  const worldOptions = worldList.map((w) => ({ value: w.id, label: w.is_default ? `${w.name} (default)` : w.name }));
+  const ready = name.trim() && baseline && chosen.size > 0 && model;
 
   return (
     <div className="page">
@@ -142,7 +182,7 @@ export function ExperimentSetup() {
           <section className="panel grid gap-2 p-5" aria-label="From a pathway">
             <h2 className="text-sm font-medium">From the pathway “{from.need}”</h2>
             <p className="muted text-sm">
-              A new world, {from.pathway.world_name}, was made from your default world with {from.pathway.rules.length === 1 ? "this rule" : "these rules"} drafted.
+              {from.pathway.rules.length === 1 ? "This change was" : "These changes were"} drafted from what the engines did.
               Read {from.pathway.rules.length === 1 ? "it" : "them"} before you start: a draft is a starting point.
             </p>
             <ul className="grid list-disc gap-1 pl-5 text-sm">
@@ -168,32 +208,77 @@ export function ExperimentSetup() {
           </label>
         </section>
 
-        <section className="panel grid gap-4 p-5" aria-label="Worlds">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="baseline-world">
-              Baseline world
-              <Select id="baseline-world" block value={baseline} options={worldOptions} onChange={setBaseline} placeholder="Choose a world" />
-            </label>
-            <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="treatment-world">
-              Treatment world
-              <Select id="treatment-world" block value={treatment} options={worldOptions} onChange={setTreatment} placeholder="Choose a world" />
-            </label>
+        <section className="panel grid gap-3.5 p-5" aria-label="The change">
+          <div className="grid gap-1">
+            <h2 className="flex items-center gap-1.5 text-base font-semibold">
+              What are you changing?
+              <InfoTip label="About the change">
+                <p>Add the one thing you want to test: a page you could publish, a rewrite, or a place in search results.</p>
+                <p>The experiment keeps the changes it starts with; later edits do not affect it.</p>
+              </InfoTip>
+            </h2>
+            <p className="muted text-[13px]">
+              Every question is asked on the web as it is today, and again on the same web with this change. Nothing here touches your real site.
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <Button type="button" variant="outline" disabled={!baseline || copyBaseline.isPending} onClick={() => copyBaseline.mutate()}><Copy aria-hidden />
-              Copy the baseline as a new treatment world
-            </Button>
-            {treatment ? (
-              <Link className="link" to={`/projects/${projectId}/worlds/${treatment}`} target="_blank">
-                Edit the treatment world's rules
-              </Link>
-            ) : null}
-            <InfoTip label="About the treatment world">
-              <p>The treatment world should be the baseline plus the one change you are testing.</p>
-              <p>Its rules are recorded when the experiment starts; later edits do not affect it.</p>
-            </InfoTip>
+          {settling ? (
+            // Until it is known whether an experiment already tests this change, it cannot be edited.
+            <p className="muted text-sm" role="status">Loading the change…</p>
+          ) : (
+            <ChangeEditor
+              projectId={projectId}
+              worldId={changeId}
+              ensure={ensureChange}
+              heading={change?.pathway ? <>Drafted from the pathway “{change.pathway.need}”</> : change && changed ? describeCounts(change.counts) : undefined}
+            />
+          )}
+          {taken ? (
+            <p className="notice flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm" role="status">
+              <span>
+                “{changeLabel(taken)}” is already tested by the experiment “{taken.experiments[0].name}”, so it is not used here.
+                Nothing is changed until you start from a copy or add a change.
+              </span>
+              {others.some((row) => row.id === taken.id) ? (
+                <Button type="button" variant="outline" size="sm" disabled={reuse.isPending} onClick={() => reuse.mutate(taken.id)}>
+                  Start from a copy
+                </Button>
+              ) : null}
+            </p>
+          ) : null}
+          {!changed && !taken && !settling ? (
+            <p className="notice text-sm">
+              Nothing is changed yet, so both sides would see the same web and the experiment would only measure run-to-run noise.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-3.5 text-[13px]">
+            <span className="inline-flex items-center gap-1.5">
+              <Globe aria-hidden size={14} className="text-[var(--muted)]" />
+              <span className="muted">Compared with</span>
+              <strong className="font-medium">{AS_IT_IS.toLowerCase()} today</strong>
+            </span>
+            <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-2">
+              {!changed && others.length ? (
+                <label className="inline-flex items-center gap-2" htmlFor="reuse-change">
+                  Start from a change you already have
+                  <Select
+                    id="reuse-change"
+                    className="max-w-[260px]"
+                    value=""
+                    placeholder="Choose one"
+                    options={others.map((row) => ({
+                      value: row.id,
+                      label: changeLabel(row),
+                      group: row.experiments.length ? "Tested in an experiment (copied)" : "Not tested yet",
+                    }))}
+                    onChange={(id) => reuse.mutate(id)}
+                  />
+                </label>
+              ) : null}
+              {changeId && changed ? (
+                <Link className="link" to={`/projects/${projectId}/explore?change=${changeId}`} target="_blank">Try this change in Explore</Link>
+              ) : null}
+            </span>
           </div>
-          <WorldDiff baselineId={baseline} treatmentId={treatment} />
         </section>
 
         <section className="panel grid gap-3 p-5" aria-label="Questions">
@@ -222,7 +307,7 @@ export function ExperimentSetup() {
         <section className="panel grid gap-4 p-5" aria-label="Runs">
           <div className="flex flex-wrap items-end gap-4">
             <label className="text-[13px] font-medium" htmlFor="experiment-n">
-              Runs per question, per world
+              Runs per question, per side
               <input id="experiment-n" type="number" min={1} max={20} className={`${INPUT} w-28`} value={n} onChange={(e) => setN(Number(e.target.value))} />
             </label>
             <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="experiment-model">
@@ -246,7 +331,7 @@ export function ExperimentSetup() {
           </label>
           <p className="text-sm" role="status">
             This experiment will make <strong>{runs}</strong> run{runs === 1 ? "" : "s"}: {chosen.size} question
-            {chosen.size === 1 ? "" : "s"} × 2 worlds × {n}. Each run calls the model and may search the web.
+            {chosen.size === 1 ? "" : "s"} × 2 sides (as it is, with the change) × {n}. Each run calls the model and may search the web.
           </p>
           <p className="muted text-sm">{estimateText(estimate.data, runs)}</p>
         </section>

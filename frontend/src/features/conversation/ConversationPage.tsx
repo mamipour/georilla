@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, FolderRoot, GitBranch, X } from "lucide-react";
+import { Copy, FolderRoot, GitBranch, Globe, PencilLine, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, ApiError, setCsrf } from "@/api/client";
 import { Select } from "@/components/Select";
 import { Dialog, DialogTitle } from "@/components/Dialog";
@@ -28,8 +28,9 @@ import {
   type SseEvent,
   type TraceStep,
 } from "@/features/conversation/stream";
-import { Button, buttonVariants } from "@/components/Button";
+import { Button } from "@/components/Button";
 import { Badge } from "@/components/Badge";
+import { AS_IT_IS, changeLabel, createChange, describeCounts, liveChanges, useChanges, useDefaultWorld } from "@/features/changes/changes";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -76,14 +77,6 @@ type Message = {
   ordinal: number;
 };
 
-type WorldSummary = {
-  id: string;
-  name: string;
-  archived_at?: string | null;
-  created_at: string;
-  is_default?: boolean;
-};
-
 const ACTIVE = new Set(["queued", "running", "cancelling"]);
 
 function draftKey(user: string, id: string) {
@@ -103,7 +96,10 @@ export function NewConversation() {
   const [effort, setEffort] = useState("default");
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
-  const [selectedWorldId, setSelectedWorldId] = useState<string | null>(null);
+  // Asked on the web as it is unless a change is chosen: here, or by ?change= from a change's page.
+  const [asked] = useSearchParams();
+  const [changeId, setChangeId] = useState<string | null>(asked.get("change"));
+  const [withChange, setWithChange] = useState(Boolean(asked.get("change")));
   const storageId = `new:${projectId ?? ""}`;
   const draftScope = useRef(storageId);
 
@@ -114,31 +110,23 @@ export function NewConversation() {
     }
   }, [capabilities, model]);
 
-  const worlds = useQuery({
-    queryKey: ["worlds", projectId],
-    enabled: Boolean(projectId),
-    queryFn: () => api<{ worlds: WorldSummary[] }>(`/api/v1/projects/${projectId}/worlds`),
-  });
+  const defaultWorld = useDefaultWorld(projectId);
+  const changes = useChanges(projectId);
+  const changeList = liveChanges(changes.data);
+  const change = changeList.find((row) => row.id === changeId);
 
-  const worldList = (worlds.data?.worlds ?? []).filter((w) => !w.archived_at);
-
-  // Start in the default world: a question asked without choosing one should not meet another world's rules.
-  useEffect(() => {
-    if (worldList.length > 0 && selectedWorldId === null) {
-      setSelectedWorldId((worldList.find((w) => w.is_default) ?? worldList[0]).id);
-    }
-  }, [worldList, selectedWorldId]);
-
-  const createWorld = useMutation({
-    mutationFn: () =>
-      api<WorldSummary>(`/api/v1/projects/${projectId}/worlds`, {
-        method: "POST",
-        body: JSON.stringify({ name: "" }),
-      }),
-    onSuccess: (world) => {
-      void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
-      setSelectedWorldId(world.id);
+  // A new change opens on its own page, where what it does is added; that page links back here.
+  const newChange = useMutation({
+    mutationFn: () => {
+      if (!defaultWorld.data) throw new Error("The project is still loading");
+      return createChange(defaultWorld.data.id, "Untitled change");
     },
+    onSuccess: (world) => {
+      void queryClient.invalidateQueries({ queryKey: ["changes", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
+      navigate(`/projects/${projectId}/changes/${world.id}`);
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Could not make a new change"),
   });
 
   // Restore draft from sessionStorage
@@ -161,8 +149,8 @@ export function NewConversation() {
 
   const send = useMutation({
     mutationFn: async () => {
-      const worldId = selectedWorldId ?? (worldList.find((w) => w.is_default) ?? worldList[0])?.id;
-      if (!worldId) throw new Error("No world selected");
+      const worldId = withChange ? changeId : defaultWorld.data?.id;
+      if (!worldId) throw new Error("Choose a change first");
       const title = value.trim().slice(0, 80) || "New conversation";
       // 1. Create conversation
       const conv = await api<Conversation>(
@@ -190,8 +178,6 @@ export function NewConversation() {
       setError(err instanceof ApiError ? err.message : "Could not send"),
   });
 
-  const selectedWorld = worldList.find((w) => w.id === selectedWorldId);
-
   return (
     <ConversationFrame
       title="New conversation"
@@ -218,35 +204,48 @@ export function NewConversation() {
             options={capabilities?.efforts ?? [effort]}
             onChange={setEffort}
           />
-          <div className="flex min-w-0 max-w-full items-center gap-2">
-            <label className="inline-flex min-w-0 items-center gap-2 text-[13px] leading-none" htmlFor="setting-world">
-              World
-              <Select
-                id="setting-world"
-                className="min-w-0 max-w-[280px] shrink"
-                value={selectedWorldId ?? ""}
-                options={[...worldList.map((w) => ({ value: w.id, label: w.name })), { value: "__new__", label: "+ New world" }]}
-                onChange={(next) => (next === "__new__" ? createWorld.mutate() : setSelectedWorldId(next))}
-              />
-            </label>
-            {selectedWorld ? (
-              <Link
-                to={`/projects/${projectId}/worlds/${selectedWorld.id}`}
-                className={buttonVariants({ variant: "outline" })}
-                aria-label={`Edit ${selectedWorld.name}`}
-              >
-                Edit
-              </Link>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+            <span className="text-[13px] leading-none">Ask on</span>
+            <div className="segmented segmented-inline" role="group" aria-label="Which web to ask on">
+              <button type="button" className="segment" aria-pressed={!withChange} onClick={() => setWithChange(false)}>
+                <Globe aria-hidden size={14} />{AS_IT_IS}
+              </button>
+              <button type="button" className="segment" aria-pressed={withChange} onClick={() => setWithChange(true)}>
+                <PencilLine aria-hidden size={14} />With a change
+              </button>
+            </div>
+            {withChange ? (
+              <>
+                <label className="sr-only" htmlFor="setting-change">Change</label>
+                <Select
+                  id="setting-change"
+                  className="min-w-0 max-w-[280px] shrink"
+                  value={change ? change.id : ""}
+                  placeholder="Choose a change"
+                  options={[...changeList.map((row) => ({ value: row.id, label: changeLabel(row) })), { value: "__new__", label: "+ New change" }]}
+                  onChange={(next) => (next === "__new__" ? newChange.mutate() : setChangeId(next))}
+                />
+                {change ? (
+                  <Link to={`/projects/${projectId}/changes/${change.id}`} className="link text-[13px]">Edit this change</Link>
+                ) : null}
+              </>
             ) : null}
           </div>
         </div>
+        <p className="muted mb-4 text-[13px]">
+          {!withChange
+            ? "The engine searches the real web and reads the real pages. Nothing is changed."
+            : change
+              ? `The engine will see the web with this change: ${describeCounts(change.counts).toLowerCase()}.`
+              : "Choose the change the engine should see, or start a new one."}
+        </p>
       </div>
       <div className="mx-auto w-full max-w-[800px]">
         <Composer
           value={value}
           onChange={remember}
           onSubmit={() => send.mutate()}
-          disabled={!canAsk(capabilities) || send.isPending || worlds.isPending || !selectedWorldId || !model}
+          disabled={!canAsk(capabilities) || send.isPending || !defaultWorld.data || (withChange && !change) || !model}
         />
       </div>
     </ConversationFrame>
@@ -260,6 +259,7 @@ export function ConversationPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const me = useMe();
+  const defaultWorld = useDefaultWorld(projectId);
   const capabilities = useCapabilities().data;
 
   const conversation = useQuery({
@@ -526,9 +526,13 @@ export function ConversationPage() {
               {messages.isPending ? <p className="muted text-sm">Loading…</p> : null}
             </div>
             {observation.data ? <ObservationPanel observation={observation.data} /> : null}
-            {conv?.world_id && !running && !conv.engine_target ? (
+            {conv?.world_id && !running && !conv.engine_target && defaultWorld.data ? (
               <p className="mx-auto w-full max-w-[800px] px-4 pb-4 text-sm">
-                <Link className="link" to={`/projects/${projectId}/worlds/${conv.world_id}`}>Edit the world this answer saw</Link>
+                {conv.world_id === defaultWorld.data.id ? (
+                  <span className="muted">Asked on the web as it is.</span>
+                ) : (
+                  <Link className="link" to={`/projects/${projectId}/changes/${conv.world_id}`}>See the change this answer saw</Link>
+                )}
               </p>
             ) : null}
             {!following ? (

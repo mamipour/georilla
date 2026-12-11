@@ -322,6 +322,26 @@ def on_run_settled(experiment_id: uuid.UUID) -> None:
         row.finished_at = datetime.now(UTC)
 
 
+def change_counts(db: Session, rows: list[Experiment]) -> dict[uuid.UUID, dict[str, int]]:
+    """Per experiment, the treatment's rules by kind: the ones recorded when it started, or the
+    live ones while it is still a draft. All zero when both sides use the same world."""
+    from backend.app.services import worlds
+
+    empty = dict.fromkeys(_RULE_MODELS, 0)
+    drafts = [row.treatment_world_id for row in rows if not row.rule_ids]
+    live = worlds.rule_counts(db, list(set(drafts)))
+    out = {}
+    for row in rows:
+        if row.treatment_world_id == row.baseline_world_id:
+            out[row.id] = dict(empty)
+        elif row.rule_ids:
+            recorded = row.rule_ids.get("treatment") or {}
+            out[row.id] = {kind: len(recorded.get(kind) or []) for kind in _RULE_MODELS}
+        else:
+            out[row.id] = live[row.treatment_world_id]
+    return out
+
+
 # ── Experiments: results ──────────────────────────────────────────────────────
 
 def progress(db: Session, row: Experiment) -> dict:

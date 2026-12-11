@@ -16,10 +16,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.models import (
+    Conversation,
+    Experiment,
     ListingOverride,
     MockPage,
+    Need,
     PagePatch,
     PagePatchOutput,
+    Pathway,
     QueryInjection,
     Snapshot,
     World,
@@ -72,6 +76,65 @@ def copy_world(db: Session, user, world_id: uuid.UUID, name: str) -> World:
         db.add(WorldSearchCache(world_id=copy.id, query=entry.query, results=entry.results, source=entry.source))
     db.flush()
     return copy
+
+
+RULE_MODELS = {
+    "injections": QueryInjection, "overrides": ListingOverride,
+    "page_patches": PagePatch, "mock_pages": MockPage,
+}
+
+
+def rule_counts(db: Session, world_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
+    """Live rules per world, by kind."""
+    counts = {world_id: dict.fromkeys(RULE_MODELS, 0) for world_id in world_ids}
+    if not world_ids:
+        return counts
+    for kind, model in RULE_MODELS.items():
+        rows = db.execute(
+            select(model.world_id, func.count(model.id))
+            .where(model.world_id.in_(world_ids), model.retired_at.is_(None))
+            .group_by(model.world_id)
+        )
+        for world_id, count in rows:
+            counts[world_id][kind] = count
+    return counts
+
+
+def list_changes(db: Session, user, project_id: uuid.UUID) -> list[dict]:
+    """Every world of the project but the default, described as the change it holds:
+    its rules by kind, the experiments that test it, the pathway it was opened from, and how
+    many Explore conversations used it. A change is a world; the default world is the web as it is."""
+    owned_project(db, project_id, user)
+    worlds = list(db.scalars(
+        select(World).where(World.project_id == project_id, World.is_default.is_(False)).order_by(World.created_at.desc())
+    ))
+    ids = [world.id for world in worlds]
+    counts = rule_counts(db, ids)
+    experiments: dict[uuid.UUID, list[dict]] = {world_id: [] for world_id in ids}
+    for row in db.scalars(
+        select(Experiment).where(Experiment.project_id == project_id, Experiment.treatment_world_id.in_(ids))
+        .order_by(Experiment.created_at)
+    ) if ids else []:
+        experiments[row.treatment_world_id].append({"id": str(row.id), "name": row.name, "status": row.status})
+    pathways: dict[str, dict] = {}
+    for pathway, need in db.execute(
+        select(Pathway, Need).join(Need, Need.id == Pathway.need_id).where(Pathway.project_id == project_id)
+    ):
+        for world_id in pathway.world_ids or []:
+            pathways[world_id] = {"id": str(pathway.id), "need": need.text}
+    conversations = dict(db.execute(
+        select(Conversation.world_id, func.count(Conversation.id))
+        .where(Conversation.world_id.in_(ids), Conversation.kind == "explore")
+        .group_by(Conversation.world_id)
+    ).all()) if ids else {}
+    return [
+        {
+            "id": world.id, "name": world.name, "archived_at": world.archived_at, "created_at": world.created_at,
+            "counts": counts[world.id], "experiments": experiments[world.id],
+            "pathway": pathways.get(str(world.id)), "conversations": conversations.get(world.id, 0),
+        }
+        for world in worlds
+    ]
 
 
 def get_world(db: Session, user, world_id: uuid.UUID) -> World:

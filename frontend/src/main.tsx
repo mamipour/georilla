@@ -21,8 +21,7 @@ import { ProjectSettings } from "@/features/projects/ProjectSettings";
 import { OutcomePage } from "@/features/validate/OutcomePage";
 import { OutcomesPage } from "@/features/validate/OutcomesPage";
 import { SharedPage } from "@/features/validate/SharedPage";
-import { WorldPage } from "@/features/worlds/WorldPage";
-import { WorldsPage } from "@/features/worlds/WorldsPage";
+import { ChangePage, WorldRedirect, WorldsRedirect } from "@/features/changes/ChangePage";
 import { ProjectList } from "@/features/projects/ProjectHome";
 import { installAppearance } from "@/features/shell/appearance";
 import { Shell } from "@/features/shell/Shell";
@@ -56,8 +55,10 @@ const router = createBrowserRouter([
       { path: "projects/:projectId/settings", element: <ProjectSettings /> },
       { path: "projects/:projectId/conversations", element: <ConversationsPage /> },
       { path: "projects/:projectId/conversations/:conversationId", element: <ConversationPage /> },
-      { path: "projects/:projectId/worlds", element: <WorldsPage /> },
-      { path: "projects/:projectId/worlds/:worldId", element: <WorldPage /> },
+      { path: "projects/:projectId/changes/:worldId", element: <ChangePage /> },
+      // Old addresses: the Worlds list is now part of Experiments, a world is a change.
+      { path: "projects/:projectId/worlds", element: <WorldsRedirect /> },
+      { path: "projects/:projectId/worlds/:worldId", element: <WorldRedirect /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

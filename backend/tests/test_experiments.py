@@ -125,6 +125,36 @@ def test_rules_are_frozen_when_the_experiment_starts(client, monkeypatch):
     assert done["result"]["metrics"]["visibility_share"]["treatment"] > 0.5
 
 
+def test_changes_describe_every_world_but_the_default(client, monkeypatch):
+    ws = Workspace(client)
+    install(monkeypatch, ScriptedEngine(research), FakeSearch())
+    experiment_id, treatment, injection, _ = build(ws, n=1)
+    spare = ws.post(f"/worlds/{ws.world_id}/copy", {"name": "Untested"}).json()["id"]
+    ws.conversation(spare)
+
+    def changes():
+        listed = client.get(f"/api/v1/projects/{ws.project_id}/changes").json()["changes"]
+        return {row["id"]: row for row in listed}
+
+    found = changes()
+    assert set(found) == {treatment, spare}
+    assert found[treatment]["counts"] == {"injections": 1, "overrides": 0, "page_patches": 0, "mock_pages": 0}
+    assert [(e["name"], e["status"]) for e in found[treatment]["experiments"]] == [("Inject Acme", "draft")]
+    assert found[spare]["experiments"] == [] and found[spare]["conversations"] == 1 and found[spare]["pathway"] is None
+
+    # A draft reports the change's live rules; a started experiment the ones recorded at its start.
+    assert client.get(f"/api/v1/experiments/{experiment_id}").json()["change"]["injections"] == 1
+    ws.post(f"/experiments/{experiment_id}/start")
+    assert client.delete(f"/api/v1/worlds/{treatment}/injections/{injection}").status_code == 200
+    assert changes()[treatment]["counts"]["injections"] == 0
+    listed = client.get(f"/api/v1/projects/{ws.project_id}/experiments").json()["experiments"]
+    assert listed[0]["change"] == {"injections": 1, "overrides": 0, "page_patches": 0, "mock_pages": 0}
+
+    # An archived change stays listed, marked.
+    assert client.delete(f"/api/v1/worlds/{spare}").status_code == 200
+    assert changes()[spare]["archived_at"] is not None
+
+
 def test_fewer_than_five_questions_gives_no_verdict(client, monkeypatch):
     ws = Workspace(client)
     install(monkeypatch, ScriptedEngine(research), FakeSearch())

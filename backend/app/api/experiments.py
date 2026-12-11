@@ -27,8 +27,9 @@ def _question(db, q: Question) -> QuestionOut:
     return QuestionOut(**discover.describe(db, [q])[0])
 
 
-def _experiment(db, e: Experiment, *, with_result: bool = False) -> ExperimentOut:
+def _experiment(db, e: Experiment, *, with_result: bool = False, change: dict | None = None) -> ExperimentOut:
     return ExperimentOut(
+        change=change if change is not None else svc.change_counts(db, [e])[e.id],
         id=e.id, project_id=e.project_id, name=e.name, hypothesis=e.hypothesis, status=e.status,
         stop_reason=e.stop_reason, baseline_world_id=e.baseline_world_id,
         treatment_world_id=e.treatment_world_id, question_ids=[uuid.UUID(q) for q in e.question_ids],
@@ -77,7 +78,9 @@ def run_estimate(project_id: uuid.UUID, model: str, user: CurrentUser, db: DB) -
 
 @router.get("/projects/{project_id}/experiments")
 def list_experiments(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[ExperimentOut]]:
-    return {"experiments": [_experiment(db, e) for e in svc.list_experiments(db, user, project_id)]}
+    rows = svc.list_experiments(db, user, project_id)
+    counts = svc.change_counts(db, rows)
+    return {"experiments": [_experiment(db, e, change=counts[e.id]) for e in rows]}
 
 
 @router.post("/projects/{project_id}/experiments", status_code=201)

@@ -21,8 +21,14 @@ TEST_DATABASE_URL = os.environ.get(
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["ENVIRONMENT"] = "test"
 os.environ["SECRET_KEY"] = "test-secret-key"
+# Every provider key is blanked, not only OpenAI's: a key left in a developer's .env would make
+# its engine count as configured, and a test that observes "every configured engine" would then
+# call the real, paid API.
 os.environ["OPENAI_API_KEY"] = ""
 os.environ["SEARCH_API_KEY"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["PERPLEXITY_API_KEY"] = ""
+os.environ["FIXTURE_MODE"] = "false"
 os.environ["EMBEDDING_WARM_ON_STARTUP"] = "false"
 os.environ["SESSION_COOKIE_SECURE"] = "false"
 

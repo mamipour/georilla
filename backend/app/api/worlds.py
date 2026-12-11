@@ -16,6 +16,7 @@ from backend.app.models import (
 from backend.app.schemas import (
     CacheEntryIn,
     CacheEntryOut,
+    ChangeOut,
     Deleted,
     ListingOverrideIn,
     ListingOverrideOut,
@@ -89,6 +90,12 @@ def _cache(r: WorldSearchCache) -> CacheEntryOut:
 @router.get("/projects/{project_id}/worlds")
 def list_worlds(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[WorldOut]]:
     return {"worlds": [_world(w) for w in svc.list_worlds(db, user, project_id)]}
+
+
+@router.get("/projects/{project_id}/changes")
+def list_changes(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[ChangeOut]]:
+    """Every world but the default, as the change it holds. Archived ones are included, marked."""
+    return {"changes": [ChangeOut(**row) for row in svc.list_changes(db, user, project_id)]}
 
 
 @router.post("/projects/{project_id}/worlds", status_code=201)

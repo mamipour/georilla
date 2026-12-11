@@ -138,7 +138,7 @@ export function QuestionsPage() {
           <div className="flex items-center gap-1.5">
             <PageHeading section="questions">Questions</PageHeading>
             <InfoTip label="About questions">
-              <p>An experiment runs a set of these questions in two worlds. A verdict needs at least five.</p>
+              <p>An experiment asks a set of these questions twice: on the web as it is, and with your change. A verdict needs at least five.</p>
               <p>Rates come from answers by real AI engines; each engine's column is how often it cited you. Open ground sorts first.</p>
             </InfoTip>
           </div>

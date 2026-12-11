@@ -17,8 +17,8 @@ async function seriousViolations(page: Page) {
     .map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(" | ")}`);
 }
 
-// Phases 1 and 2 on scripted engines: questions in, live observations, two worlds, a measured verdict out.
-test("a question is observed on real engines and an experiment measures a treatment world", async ({ page }) => {
+// Phases 1 and 2 on scripted engines: questions in, live observations, one change, a measured verdict out.
+test("a question is observed on real engines and an experiment measures a change", async ({ page }) => {
   // Sign in and create a project.
   await page.goto("/login");
   await page.getByLabel("Username").fill(E2E_USER);
@@ -131,36 +131,37 @@ test("a question is observed on real engines and an experiment measures a treatm
   await expect(page.getByText("15 of 200 runs used today")).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 
-  // A treatment world with one rule: the project's page injected first.
-  await page.goto(`${projectUrl}/worlds`);
-  await page.getByLabel("New world name").fill("Acme listed first");
-  await page.getByRole("button", { name: "New world" }).click();
-  await page.getByRole("link", { name: "Acme listed first" }).click();
-  await page.getByRole("button", { name: "Add" }).click();
-  await page.getByLabel("Topic (the kind of search this applies to)").fill("best crm for");
-  await page.getByLabel("URL").fill("https://acme.com/crm");
-  await page.getByLabel("Title").fill("Acme CRM");
-  await page.getByLabel("Snippet").fill("Acme keeps email and pipeline together");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Has not fired yet in this version.")).toBeVisible();
-
-  // Set up the experiment: default world against the treatment world.
+  // Set up the experiment and add the one change inside it: the project's page listed first.
   await page.goto(`${projectUrl}/experiments/new`);
   await page.getByLabel("Name").fill("List Acme first");
   await page.getByLabel("Hypothesis").fill("If Acme is the first result, the engine cites it.");
-  await page.locator("#treatment-world").click();
-  await page.getByRole("option", { name: "Acme listed first" }).click();
-  await expect(page.getByText("Adds injected result")).toBeVisible();
-  await page.getByLabel("Runs per question, per world").fill("2");
+  const change = page.getByRole("region", { name: "The change" });
+  await expect(change.getByText(/Nothing is changed yet, so both sides would see the same web/)).toBeVisible();
+  await expect(change.getByText("the web as it is today", { exact: true })).toBeVisible();
+  await change.getByRole("button", { name: "Put a page in search results" }).click();
+  const rule = page.getByRole("dialog", { name: "Put a page in search results" });
+  await rule.getByLabel("Topic (the kind of search this applies to)").fill("best crm for");
+  await rule.getByLabel("URL").fill("https://acme.com/crm");
+  await rule.getByLabel("Title").fill("Acme CRM");
+  await rule.getByLabel("Snippet").fill("Acme keeps email and pipeline together");
+  expect(await seriousViolations(page)).toEqual([]);
+  await rule.getByRole("button", { name: "Save" }).click();
+  await expect(change.getByText("Shown at position 1 when an engine searches for “best crm for”")).toBeVisible();
+  await expect(change.getByText(/Nothing is changed yet/)).toHaveCount(0);
+  // Saving the change did not save the experiment: this is still the setup form.
+  await expect(page.getByRole("heading", { name: "New experiment", level: 1 })).toBeVisible();
+  await page.getByLabel("Runs per question, per side").fill("2");
   await expect(page.getByText("This experiment will make 20 runs")).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
   await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("heading", { name: "List Acme first", level: 1 })).toBeVisible();
+  await expect(page.getByText("Adds search result")).toBeVisible();
 
   // Start it and wait for the verdict.
   await page.getByRole("button", { name: "Start experiment" }).click();
   await expect(page.getByText("Supported: ship it")).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText("20 of 20 runs completed.")).toBeVisible();
-  await expect(page.getByText("A rule fired in 10 of 10 treatment runs.")).toBeVisible();
+  await expect(page.getByText("The change took effect in 10 of 10 treatment runs.")).toBeVisible();
   // The one observed question lets the simulated baseline be compared with the real engines.
   await expect(page.getByText(/Simulated baseline against live answers, on 1 of 5 questions/)).toBeVisible();
   const primary = page.getByRole("row", { name: /Visibility share \(primary\)/ });
@@ -179,8 +180,25 @@ test("a question is observed on real engines and an experiment measures a treatm
   await expect(page.getByText("This answer is one run of an experiment.")).toBeVisible();
   await expect(page.getByLabel("Question")).toHaveCount(0);
 
-  // The rule now shows that it fired.
-  await page.goto(`${projectUrl}/worlds`);
-  await page.getByRole("link", { name: "Acme listed first" }).click();
+  // The list says what the experiment changed, and the change shows that it fired.
+  await page.goto(`${projectUrl}/experiments`);
+  const listed = page.getByRole("list", { name: "Experiments" }).getByRole("link", { name: /List Acme first/ });
+  await expect(listed).toContainText("Adds 1 search result");
+  await expect(page.getByRole("region", { name: "Changes not tested yet" })).toHaveCount(0);
+  await listed.click();
+  await page.getByRole("link", { name: "the change", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "List Acme first", level: 1 })).toBeVisible();
   await expect(page.getByText(/Fired in 10 runs/)).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // Explore asks on the web as it is unless a change is chosen. The old Worlds address leads to Experiments.
+  await page.getByRole("link", { name: "Try in Explore" }).click();
+  await expect(page.getByRole("button", { name: "With a change" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("The engine will see the web with this change: adds 1 search result.")).toBeVisible();
+  await page.getByRole("button", { name: "The web as it is" }).click();
+  await expect(page.getByText("The engine searches the real web and reads the real pages. Nothing is changed.")).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.goto(`${projectUrl}/worlds`);
+  await expect(page.getByRole("heading", { name: "Experiments", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Worlds" })).toHaveCount(0);
 });

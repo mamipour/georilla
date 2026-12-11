@@ -19,22 +19,22 @@ export async function worldRules(worldId: string): Promise<Rule[]> {
   );
   return [
     ...(a.injections ?? []).map((r) => ({
-      kind: "Injected result",
+      kind: "Search result",
       key: JSON.stringify(["i", r.topic, r.url, r.title, r.snippet, r.position]),
       label: `${r.url} at position ${r.position || "last"} for “${r.topic}”`,
     })),
     ...(b.overrides ?? []).map((r) => ({
-      kind: "Listing rewrite",
+      kind: "Search listing",
       key: JSON.stringify(["o", r.url, r.title, r.snippet]),
       label: r.url,
     })),
     ...(c.page_patches ?? []).map((r) => ({
-      kind: "Page patch",
+      kind: "Page rewrite",
       key: JSON.stringify(["p", r.url, r.prompt]),
       label: `${r.url}: ${r.prompt}`,
     })),
     ...(d.mock_pages ?? []).map((r) => ({
-      kind: "Mock page",
+      kind: "New page",
       key: JSON.stringify(["m", r.url, r.title, r.content]),
       label: r.url,
     })),
@@ -50,29 +50,29 @@ export function diffRules(baseline: Rule[], treatment: Rule[]) {
   };
 }
 
-/** What the treatment world changes relative to the baseline. */
+/** What the change does: the rules the treatment side has and the baseline side does not. */
 export function WorldDiff({ baselineId, treatmentId }: { baselineId: string; treatmentId: string }) {
   const baseline = useQuery({ queryKey: ["world-rules", baselineId], queryFn: () => worldRules(baselineId), enabled: Boolean(baselineId) });
   const treatment = useQuery({ queryKey: ["world-rules", treatmentId], queryFn: () => worldRules(treatmentId), enabled: Boolean(treatmentId) });
 
   if (!baselineId || !treatmentId) return null;
   if (baselineId === treatmentId) {
-    return <p className="notice text-sm">Both sides use the same world, so this experiment measures run-to-run noise only.</p>;
+    return <p className="notice text-sm">Nothing is changed: both sides are the web as it is, so this experiment measures run-to-run noise only.</p>;
   }
-  if (!baseline.data || !treatment.data) return <p className="muted text-sm">Comparing the two worlds…</p>;
+  if (!baseline.data || !treatment.data) return <p className="muted text-sm">Reading the change…</p>;
 
   const { added, removed } = diffRules(baseline.data, treatment.data);
   const changes = added.length + removed.length;
   if (changes === 0) {
     return (
       <p className="notice text-sm">
-        The treatment world has the same rules as the baseline. Add the change you want to test to the treatment world.
+        Nothing is changed yet. Add the change you want to test before you start.
       </p>
     );
   }
   return (
-    <section aria-label="What the treatment changes" className="grid gap-2 rounded-lg border p-3 text-sm">
-      <h3 className="font-medium">What the treatment changes</h3>
+    <section aria-label="What the change does" className="grid gap-2 rounded-lg border p-3 text-sm">
+      <h3 className="font-medium">What the change does</h3>
       <ul className="grid gap-1">
         {added.map((rule) => (
           <li key={`a-${rule.key}`} className="min-w-0 break-words">
