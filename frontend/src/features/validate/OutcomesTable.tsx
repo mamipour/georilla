@@ -78,7 +78,7 @@ export function OutcomesTable({ data, base }: { data: OutcomesSummary; base?: st
           <th scope="col">Experiment, its prediction and the change</th>
           <th scope="col">Engine</th>
           {data.checkpoints.map((days) => <th key={days} scope="col">Day {days}</th>)}
-          <th scope="col"><Tooltip content="Live rate per day, from two weeks before the change to day 28"><span>Live trend</span></Tooltip></th>
+          <th scope="col"><span className="inline-flex items-center gap-1">Live trend<InfoTip label="About the live trend"><p>The live rate per day, from two weeks before the change to day 28.</p></InfoTip></span></th>
         </tr>
       </thead>
       <tbody>

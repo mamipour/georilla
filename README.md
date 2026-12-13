@@ -183,8 +183,9 @@ fell out of the answer and what to test. Nothing on it calls a model except the 
   neither. Listing a page on an offering (Discover, edit the offering) is how you say one exists.
 - **Three scores, shown separately.** Relevance is how alike the need and the offering's
   description are. Openness is the share of those answers with no competitor named or cited; it
-  is empty until the project has a competitor. Reach counts the questions, once per engine, that
-  issue the same searches or cite the same sources. Pathways are sorted by their product. A
+  is empty until the project has a competitor. Reach counts the other questions, once per engine, that
+  issue the same searches or cite the same sources; the pathway's own are left out. Pathways are
+  sorted by relevance × openness × (the pathway's own questions + its reach). A
   pathway shows how many answers it rests on; one or two answers can change with the next
   observation.
 - **Open in Simulate** copies your default world, adds the rule that tests the gap, and opens a

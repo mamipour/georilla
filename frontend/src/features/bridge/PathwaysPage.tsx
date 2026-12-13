@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Select } from "@/components/Select";
-import { GAP_HINT, GAP_LABEL, evidenceText, type PathwayRow, type PathwaysOverview } from "@/features/bridge/types";
+import { GAP_HINT, GAP_LABEL, evidenceText, type GapType, type PathwayRow, type PathwaysOverview } from "@/features/bridge/types";
 import type { Offering } from "@/features/discover/types";
 import { percent } from "@/features/experiments/types";
 import { PageHeading } from "@/components/sections";
@@ -15,6 +15,8 @@ import { ModalLink } from "@/components/ModalLink";
 import { SETTINGS_PARAM, SettingsDialog } from "@/features/projects/SettingsDialog";
 
 type Shown = "open" | "dismissed";
+/** In the order an answer is built: page, search, citation. */
+const GAPS: GapType[] = ["no_page", "not_retrieved", "retrieved_not_cited"];
 
 export function PathwaysPage() {
   const { projectId = "" } = useParams();
@@ -121,7 +123,7 @@ export function PathwaysPage() {
               <h2 className="flex items-center gap-1.5 text-sm font-medium">
                 {shown === "open" ? "Open" : "Dismissed"} ({rows.length})
                 <InfoTip label="About the pathway list">
-                  <p>Sorted by relevance × openness × reach.</p>
+                  <p>Sorted by relevance × openness × how much a fix could touch: the pathway's own questions plus those under Reach, each counted once per engine.</p>
                   <p>A pathway that rests on one or two answers can change with the next observation.</p>
                 </InfoTip>
               </h2>
@@ -139,10 +141,10 @@ export function PathwaysPage() {
                 <thead>
                   <tr>
                     <th scope="col">Need and offering</th>
-                    <th scope="col"><Tooltip content="Where you fall out of the answer"><span>Gap</span></Tooltip></th>
-                    <th scope="col"><Tooltip content="How alike the need and the offering's description are"><span>Relevance</span></Tooltip></th>
-                    <th scope="col"><Tooltip content="Share of these answers in which no competitor was named or cited"><span>Openness</span></Tooltip></th>
-                    <th scope="col"><Tooltip content="Questions, counted once per engine, that issue the same searches or cite the same sources"><span>Reach</span></Tooltip></th>
+                    <th scope="col"><span className="inline-flex items-center gap-1">Gap<InfoTip label="About the gap"><p>Where you fall out of the answer.</p>{GAPS.map((gap) => <p key={gap}><strong className="font-medium">{GAP_LABEL[gap]}:</strong> {GAP_HINT[gap]}</p>)}</InfoTip></span></th>
+                    <th scope="col"><span className="inline-flex items-center gap-1">Relevance<InfoTip label="About relevance"><p>How alike the need and the offering's description are.</p></InfoTip></span></th>
+                    <th scope="col"><span className="inline-flex items-center gap-1">Openness<InfoTip label="About openness"><p>The share of these answers in which no competitor was named or cited.</p><p>Empty until the project has a competitor.</p></InfoTip></span></th>
+                    <th scope="col"><span className="inline-flex items-center gap-1">Reach<InfoTip label="About reach"><p>Other questions, counted once per engine, where the engine ran the same searches or cited the same pages.</p><p>A fix here may help them too. 0 means nothing is shared.</p></InfoTip></span></th>
                     <th scope="col">Evidence</th>
                     <th scope="col">Tested</th>
                   </tr>

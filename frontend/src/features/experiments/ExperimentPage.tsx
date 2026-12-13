@@ -20,7 +20,7 @@ import { WorldDiff } from "@/features/experiments/WorldDiff";
 import { ShareButton } from "@/features/validate/ShareLinks";
 import { Button, buttonVariants } from "@/components/Button";
 import { Badge, EXPERIMENT_STATUS_TONE } from "@/components/Badge";
-import { Tooltip } from "@/components/Tooltip";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { AnswerLink, AnswerPanel, type AnswerRef } from "@/features/conversation/AnswerPanel";
 import { useSort } from "@/lib/useSort";
 import { ModalLink } from "@/components/ModalLink";
@@ -280,8 +280,8 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
               <th scope="col">Metric</th>
               <th scope="col">Baseline</th>
               <th scope="col">Treatment</th>
-              <th scope="col"><Tooltip content="The mean over questions of treatment minus baseline"><span>Difference</span></Tooltip></th>
-              <th scope="col"><Tooltip content="Green lies above zero, red below, grey crosses zero"><span>95% interval around zero</span></Tooltip></th>
+              <th scope="col"><span className="inline-flex items-center gap-1">Difference<InfoTip label="About the difference"><p>The mean over questions of treatment minus baseline.</p></InfoTip></span></th>
+              <th scope="col"><span className="inline-flex items-center gap-1">95% interval around zero<InfoTip label="About the interval"><p>Green lies above zero, red below, grey crosses zero.</p></InfoTip></span></th>
             </tr>
           </thead>
           <tbody>

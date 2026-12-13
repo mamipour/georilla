@@ -95,9 +95,9 @@ def test_a_question_one_engine_answers_without_the_project_becomes_a_pathway(cli
     assert listed["stale"] is False and listed["has_competitors"] is False and listed["unassigned_questions"] == []
     [row] = listed["pathways"]
     assert (row["need"]["text"], row["offering"]["name"], row["gap_type"]) == ("Keep a workshop quiet", "Workshop widgets", "not_retrieved")
-    assert row["targets"] == [CLAUDE] and (row["questions"], row["runs"], row["reach"]) == (1, 1, 1)
+    assert row["targets"] == [CLAUDE] and (row["questions"], row["runs"], row["reach"]) == (1, 1, 0)      # nothing else shares its ground
     assert row["openness"] is None                     # no competitors on record, so it is not read as open
-    assert 0 < row["relevance"] <= 1 and row["score"] == round(row["relevance"] * row["reach"], 4)
+    assert 0 < row["relevance"] <= 1 and row["score"] == round(row["relevance"] * 1, 4)        # sorted on its own one Question and engine
     assert row["page_url"] == OWN
 
     detail = client.get(f"/api/v1/pathways/{row['id']}").json()
@@ -176,8 +176,8 @@ def test_openness_and_reach_come_from_the_observations(client, db):
     [row] = pathways(ws)["pathways"]
     assert row["targets"] == [CHATGPT, CLAUDE] and row["runs"] == 3
     assert row["openness"] == round(1 - 1 / 3, 4)          # a competitor appeared in one of three runs
-    assert row["reach"] == 3                                # the Question on two engines, and the other Question on one
-    assert row["score"] == round(row["relevance"] * row["openness"] * 3, 4)
+    assert row["reach"] == 1                                # the other Question on one engine; its own two are not counted
+    assert row["score"] == round(row["relevance"] * row["openness"] * 3, 4)    # its own two and the one shared
     assert [q["text"] for q in pathways(ws)["unassigned_questions"]] == ["Are humming widgets safe?"]
 
 

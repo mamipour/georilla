@@ -145,8 +145,8 @@ export function OutcomePage() {
                 <tr>
                   <th scope="col">Checkpoint</th>
                   <th scope="col">Grade</th>
-                  <th scope="col"><Tooltip content={`The ${data.before_days} days before ${dayText(data.reference_date)}`}><span>Before</span></Tooltip></th>
-                  <th scope="col"><Tooltip content={`The ${data.after_days} days before the checkpoint`}><span>After</span></Tooltip></th>
+                  <th scope="col"><span className="inline-flex items-center gap-1">Before<InfoTip label="About before"><p>The {data.before_days} days before {dayText(data.reference_date)}.</p></InfoTip></span></th>
+                  <th scope="col"><span className="inline-flex items-center gap-1">After<InfoTip label="About after"><p>The {data.after_days} days before the checkpoint.</p></InfoTip></span></th>
                   <th scope="col">Live change</th>
                   <th scope="col">95% interval</th>
                   <th scope="col">Answers</th>

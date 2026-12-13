@@ -232,3 +232,76 @@ Once runs finish, you read them in four places. No model is called.
 - `backend/app/services/overview.py`: the Home and Sources figures
 - `frontend/src/features/observe/`: the Home, question and Sources screens
 - `frontend/src/features/experiments/QuestionsPage.tsx`: the question list
+
+## 7. Pathways (where you are missing, and why)
+
+The Pathways page turns the figures from step 6 into a list of things to fix. No model is called.
+
+### What a pathway is
+
+A pathway joins three things:
+
+1. A **need**: the customer's problem, in their words (step 3).
+2. An **offering** of yours that answers it.
+3. At least one accepted question about that need, where an engine cited you in none of its
+   answers over the last 30 days.
+
+A need is only the problem. It becomes a pathway when an engine answers one of its questions
+without citing you. A need where every engine cites you, or whose questions were never observed,
+is not a pathway.
+
+Engines are judged one at a time. If ChatGPT always cites you for a question and Claude never
+does, it is a pathway on Claude.
+
+### The gap
+
+Each pathway says where you fell out of the answer:
+
+| Gap | What happened |
+| --- | --- |
+| **Found, not cited** | Your page was in the engine's search results, and it cited others |
+| **Not found** | You have a page, and this engine's search did not bring it back |
+| **No page** | No engine has shown a page of yours, and the offering lists none |
+
+"You have a page" means another engine found one for the same question, or you listed one on
+the offering in Discover. When a pathway's questions and engines disagree, it takes the most
+common gap.
+
+### The three scores
+
+The list is sorted by the first two multiplied by how much a fix could touch: the pathway's own
+questions plus those under Reach, each counted once per engine.
+
+- **Relevance:** how alike the need and the offering's description are.
+- **Openness:** the share of those answers with no competitor named or cited. Empty until the
+  project has a competitor.
+- **Reach:** how many other questions, counted once per engine, ran the same searches or cited
+  the same pages. A fix here may help those too. The pathway's own questions are not counted,
+  so 0 means nothing is shared.
+
+### A pathway's page
+
+Click a need to see the evidence. For each question and engine: how often you were cited, your
+page if one is known, what the engine searched for, and the sources it cited instead.
+
+### Worth knowing
+
+- A question joins a pathway only through its need. Questions you typed have none, so they wait
+  under **Questions with no need** until you choose one. You can also add a need there and say
+  which offering answers it.
+- A need whose offering was removed cannot be on a pathway. Discover shows it as "Offering
+  removed". Adding the same need again with another offering links the existing one.
+- A need linked to two offerings gives two pathways with the same name.
+- The list is rebuilt from stored answers when you open the page, and by the worker when it is
+  idle.
+- A pathway that rests on one or two answers can change with the next observation. The Evidence
+  column says how many it rests on.
+- **Dismiss** hides a pathway, and it stays hidden after a rebuild.
+- When the latest answers no longer support a pathway, it leaves the list. Its page still opens
+  from an old link, says so, and cannot be opened in Simulate.
+
+### Code
+
+- `backend/app/bridge/graph.py`: building the pathways, the gap and the scores
+- `backend/app/services/bridge.py`: the list, one pathway, and needs
+- `frontend/src/features/bridge/`: the Pathways screens

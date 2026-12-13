@@ -9,6 +9,7 @@ export type PathwayRow = {
   gap_type: GapType;
   relevance: number;
   openness: number | null;
+  /** Other questions, once per engine, that share its searches or cited pages. Its own are not counted. */
   reach: number;
   score: number;
   questions: number;
@@ -165,10 +166,6 @@ export function uncitedText(engine: Pick<EngineEvidence, "target" | "runs" | "ci
 /** How much evidence a Pathway rests on, in words. One answer is said to be one answer. */
 export function evidenceText(row: Pick<PathwayRow, "questions" | "runs" | "targets">): string {
   return `${count(row.questions, "question")}, ${count(row.runs, "answer")} on ${engineList(row.targets)}`;
-}
-
-export function reachText(detail: PathwayDetail["detail"]): string {
-  return `${count(detail.reach_questions, "question")} on ${engineList(detail.reach_targets) || "no engine"}`;
 }
 
 /** One line for a rule the server drafted, as it appears before the experiment is saved. */

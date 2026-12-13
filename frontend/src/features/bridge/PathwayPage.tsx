@@ -6,7 +6,7 @@ import { Flag, FlaskConical, PenLine, Target, Waypoints } from "lucide-react";
 import { Select } from "@/components/Select";
 import { Bar, StatCard } from "@/components/widgets";
 import {
-  GAP_HINT, GAP_LABEL, GAP_TEST, engineName, reachText, rewriteText, uncitedText,
+  GAP_HINT, GAP_LABEL, GAP_TEST, engineName, rewriteText, uncitedText,
   type EngineEvidence, type FromPathway, type GapType, type Opened, type PathwayDetail, type PathwayEdge,
 } from "@/features/bridge/types";
 import { percent, STATUS_WORD, verdictLabel, type Experiment, type Verdict, type World } from "@/features/experiments/types";
@@ -128,7 +128,9 @@ export function PathwayPage() {
           >
             {data.openness === null ? null : <Bar value={data.openness} />}
           </StatCard>
-          <StatCard icon={Waypoints} label="Reach" value={String(data.reach)} note={`${reachText(detail)} share its searches or the sources it cites`} />
+          <StatCard icon={Waypoints} label="Reach" value={String(data.reach)} note={data.reach
+              ? "Other questions, counted once per engine, where the engine ran the same searches or cited the same pages. A fix here may help them too"
+              : "No other question shares its searches or the pages its answers cite"} />
         </dl>
         {detail.runs < 3 ? (
           <p className="notice text-sm">

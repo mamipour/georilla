@@ -42,11 +42,14 @@ def owned_pathway(db: Session, pathway_id: uuid.UUID, user) -> Pathway:
 
 def _row(pathway: Pathway, need: Need, offering: Offering, experiments: int = 0) -> dict:
     detail = pathway.detail or {}
+    # The stored reach counts the Pathway's own Questions, once per engine, and the others that share
+    # its searches or sources. The score is sorted on that total; what a person is shown is the others.
+    own = sum(len(q["engines"]) for q in detail.get("questions", []))
     return {
         "id": str(pathway.id), "status": pathway.status, "active": pathway.active,
         "need": {"id": str(need.id), "text": need.text}, "offering": {"id": str(offering.id), "name": offering.name},
         "gap_type": pathway.gap_type, "relevance": pathway.relevance, "openness": pathway.openness,
-        "reach": pathway.reach, "score": pathway.score,
+        "reach": max(0, pathway.reach - own), "score": pathway.score,
         "questions": len(detail.get("questions", [])), "runs": detail.get("runs", 0),
         "targets": sorted({e["target"] for q in detail.get("questions", []) for e in q["engines"]}),
         "page_url": detail.get("page_url"), "experiments": experiments, "updated_at": pathway.updated_at,

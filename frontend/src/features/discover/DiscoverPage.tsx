@@ -176,8 +176,8 @@ function Needs({ projectId, hasOfferings }: { projectId: string; hasOfferings: b
               <tr>
                 <th scope="col">Need</th>
                 <th scope="col">Offering</th>
-                <th scope="col"><Tooltip content="Questions for this need that you accepted"><span>Accepted</span></Tooltip></th>
-                <th scope="col"><Tooltip content="Candidates for this need that wait for your review below"><span>To review</span></Tooltip></th>
+                <th scope="col"><span className="inline-flex items-center gap-1">Accepted<InfoTip label="About accepted"><p>Questions for this need that you accepted.</p></InfoTip></span></th>
+                <th scope="col"><span className="inline-flex items-center gap-1">To review<InfoTip label="About to review"><p>Candidates for this need that wait for your review below.</p></InfoTip></span></th>
               </tr>
             </thead>
             <tbody>
