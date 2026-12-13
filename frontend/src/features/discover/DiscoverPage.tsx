@@ -15,6 +15,7 @@ import {
   type JobKind,
   type Offering,
 } from "@/features/discover/types";
+import type { NeedRow } from "@/features/bridge/types";
 import { PageHeading } from "@/components/sections";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { Button, buttonVariants } from "@/components/Button";
@@ -49,6 +50,7 @@ export function DiscoverPage() {
     if (lastStatus.current && lastStatus.current !== job?.status && !working) {
       void queryClient.invalidateQueries({ queryKey: ["offerings", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["candidates", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["needs", projectId] });
     }
     lastStatus.current = job?.status;
   }, [job?.status, working, projectId, queryClient]);
@@ -57,6 +59,8 @@ export function DiscoverPage() {
     setError("");
     void queryClient.invalidateQueries({ queryKey: ["discover", projectId] });
     void queryClient.invalidateQueries({ queryKey: ["candidates", projectId] });
+    // Reviewing a candidate moves it between a need's two counts; removing an offering unlinks its needs.
+    void queryClient.invalidateQueries({ queryKey: ["needs", projectId] });
   };
   const start = useMutation({
     mutationFn: (kind: JobKind) =>
@@ -129,9 +133,81 @@ export function DiscoverPage() {
           ) : null}
         </section>
 
+        <Needs projectId={projectId} hasOfferings={Boolean(data?.offerings)} />
+
         <Candidates projectId={projectId} overview={data} onReviewed={refresh} />
       </div>
     </div>
+  );
+}
+
+const SHOWN_NEEDS = 10;
+
+/** The customer needs worked out from the offerings: what the need-based questions and the pathways are built on. */
+function Needs({ projectId, hasOfferings }: { projectId: string; hasOfferings: boolean }) {
+  const [all, setAll] = useState(false);
+  const needs = useQuery({
+    queryKey: ["needs", projectId],
+    queryFn: () => api<{ needs: NeedRow[] }>(`/api/v1/projects/${projectId}/needs`),
+  });
+  const total = needs.data?.needs.length ?? 0;
+  const rows = all ? needs.data?.needs ?? [] : (needs.data?.needs ?? []).slice(0, SHOWN_NEEDS);
+  return (
+    <section className="panel grid gap-3 p-5" aria-label="Customer needs">
+      <h2 className="flex items-center gap-1.5 text-base font-medium">
+        Customer needs{needs.isSuccess ? ` (${total})` : ""}
+        <InfoTip label="About customer needs">
+          <p>A need is the problem a customer has before they know your kind of product is the answer.</p>
+          <p>“Find questions” works them out from each offering and writes questions around them.</p>
+          <p>A need where an AI engine answers without citing you becomes a <Link className="link" to={`/projects/${projectId}/pathways`}>pathway</Link>.</p>
+        </InfoTip>
+      </h2>
+      {needs.isPending ? <p className="muted text-sm">Loading…</p> : null}
+      {needs.isError ? <p role="alert" className="danger text-sm">The needs could not be loaded.</p> : null}
+      {needs.isSuccess && total === 0 ? (
+        <p className="muted text-sm">
+          {hasOfferings ? "No needs yet. “Find questions” works them out from your offerings." : "No needs yet. They are worked out from what you sell, so add an offering first."}
+        </p>
+      ) : null}
+      {rows.length ? (
+        <div className="overflow-x-auto" role="region" aria-label="Customer needs table" tabIndex={0}>
+          <table className="result-table" data-num="3 4">
+            <thead>
+              <tr>
+                <th scope="col">Need</th>
+                <th scope="col">Offering</th>
+                <th scope="col"><Tooltip content="Questions for this need that you accepted"><span>Accepted</span></Tooltip></th>
+                <th scope="col"><Tooltip content="Candidates for this need that wait for your review below"><span>To review</span></Tooltip></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <th scope="row" className="min-w-[260px] font-normal">
+                    {row.text}
+                    {row.origin === "manual" ? <Tooltip content="You added this need on the Pathways page."><span className="class-pill ml-2">Added by you</span></Tooltip> : null}
+                  </th>
+                  <td>
+                    {row.offerings.length
+                      ? row.offerings.map((offering) => offering.name).join(", ")
+                      : <Tooltip content="The offering this need came from was removed, so it cannot be on a pathway."><span className="muted">Offering removed</span></Tooltip>}
+                  </td>
+                  <td>{row.questions}</td>
+                  <td>{row.candidates}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {total > SHOWN_NEEDS ? (
+        <div>
+          <Button type="button" variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? `Show the first ${SHOWN_NEEDS}` : `Show all ${total} needs`}
+          </Button>
+        </div>
+      ) : null}
+    </section>
   );
 }
 

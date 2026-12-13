@@ -35,6 +35,9 @@ test("a person reviews what discover proposes", async ({ page }) => {
   const candidates = page.getByRole("region", { name: "Candidates" });
   const list = candidates.getByRole("list", { name: "Candidate questions" });
   await expect(candidates.getByRole("heading", { name: "Candidates (0)" })).toBeVisible();
+  const needs = page.getByRole("region", { name: "Customer needs", exact: true });
+  await expect(needs.getByRole("heading", { name: "Customer needs (0)" })).toBeVisible();
+  await expect(needs.getByText("No needs yet. They are worked out from what you sell, so add an offering first.")).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 
   // Say what the business sells: suggested from the site, then one added by hand and removed again.
@@ -62,6 +65,12 @@ test("a person reviews what discover proposes", async ({ page }) => {
   await expect(finding.getByText(/Last run: 9 candidates proposed \(4 from your site, 5 from 3 new needs\)\. 3 model calls/)).toBeVisible({ timeout: 60_000 });
   await expect(candidates.getByRole("heading", { name: "Candidates (9)" })).toBeVisible();
   await expect(list.getByRole("listitem")).toHaveCount(9);
+  // The needs it worked out are listed, each with its offering and how many of its questions wait for review.
+  await expect(needs.getByRole("heading", { name: "Customer needs (3)" })).toBeVisible();
+  await expect(needs.getByRole("row")).toHaveCount(4);
+  const weekends = needs.getByRole("row", { name: /Losing weekends to small repairs/ });
+  await expect(weekends.getByRole("cell")).toHaveText(["Workshop widgets", "0", "2"]);
+  await expect(needs.getByRole("row", { name: /Not knowing when equipment is about to fail/ }).getByRole("cell").first()).toHaveText("Care plan");
   expect(await seriousViolations(page)).toEqual([]);
   await list.focus();
   await shot(page, "discover");
@@ -77,6 +86,7 @@ test("a person reviews what discover proposes", async ({ page }) => {
   await list.focus();
   await page.keyboard.press("a");
   await expect(list.getByRole("listitem")).toHaveCount(4);
+  await expect(weekends.getByRole("cell")).toHaveText(["Workshop widgets", "1", "1"]);
   await page.keyboard.press("j");
   await page.keyboard.press("r");
   await expect(list.getByRole("listitem")).toHaveCount(3);

@@ -23,7 +23,10 @@ export type NeedRow = {
   text: string;
   origin: "generated" | "manual";
   offerings: { id: string; name: string; origin: string }[];
+  /** Accepted questions that express the need. */
   questions: number;
+  /** Candidates written for the need that still wait for review. */
+  candidates: number;
 };
 
 export type PathwaysOverview = {

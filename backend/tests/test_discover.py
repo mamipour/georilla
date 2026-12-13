@@ -38,6 +38,10 @@ def review(ws, ids, decision):
     return ws.post(f"/projects/{ws.project_id}/candidates/review", {"question_ids": ids, "decision": decision})
 
 
+def need_rows(ws):
+    return ws.client.get(f"/api/v1/projects/{ws.project_id}/needs").json()["needs"]
+
+
 def overview(ws):
     return ws.client.get(f"/api/v1/projects/{ws.project_id}/discover").json()
 
@@ -236,6 +240,10 @@ def test_generation_suggests_offerings_then_proposes_seeded_and_need_based_quest
     assert need_based["need"]["text"] == "Losing weekends to small repairs"
     assert need_based["need"]["offering_id"] == offerings[0]["id"]
     assert overview(ws)["candidates_by_origin"] == {"seeded": 4, "generated": 5} and overview(ws)["needs"] == 3
+    # Each Need is listed with its Offering and the questions written for it, which still wait for review.
+    listed = need_rows(ws)
+    assert [(n["offerings"][0]["name"], n["origin"]) for n in listed].count(("Workshop widgets", "generated")) >= 1
+    assert sum(n["candidates"] for n in listed) == 5 and all(n["candidates"] and not n["questions"] for n in listed)
     # Nothing is tracked until a person accepts it.
     assert client.get(f"/api/v1/projects/{ws.project_id}/questions").json()["questions"] == []
     assert client.get(f"/api/v1/projects/{ws.project_id}/home").json()["questions"]["candidates"] == 9
@@ -248,6 +256,8 @@ def test_generation_suggests_offerings_then_proposes_seeded_and_need_based_quest
 
     accepted = [c["id"] for c in candidates(ws) if c["directness"] == "indirect"]
     assert review(ws, accepted, "accept").json()["changed"] == len(accepted) == 6
+    # Accepting moves them from waiting to tracked.
+    assert sum(n["questions"] for n in need_rows(ws)) == 5 and not any(n["candidates"] for n in need_rows(ws))
     assert len(client.get(f"/api/v1/projects/{ws.project_id}/questions").json()["questions"]) == 6
 
 

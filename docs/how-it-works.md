@@ -93,6 +93,8 @@ For a bread flour seller, a need might be "my homemade bread comes out dense", w
 
 - Questions marked as **candidates**. None is tracked until you accept it.
 - **Needs**, each linked to the offering it came from. Pathways are built on this link later.
+  They are listed under **Customer needs** on the same page, each with its offering and how many
+  of its questions you accepted and how many wait for review.
 
 ### Worth knowing
 

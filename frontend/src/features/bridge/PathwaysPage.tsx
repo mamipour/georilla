@@ -72,6 +72,7 @@ export function PathwaysPage() {
       setNeedText("");
       setAdding(false);
       void refresh();
+      void queryClient.invalidateQueries({ queryKey: ["needs", projectId] });
     },
     onError: fail("Could not add the need"),
   });

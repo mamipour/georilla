@@ -11,6 +11,7 @@ from backend.app.adapters import engine as engines
 from backend.app.bridge import drafts, graph, rewrite
 from backend.app.config import settings
 from backend.app.discover import generate
+from backend.app.discover.searches import offered
 from backend.app.models import (
     Competitor,
     Experiment,
@@ -194,13 +195,15 @@ def list_needs(db: Session, user, project_id: uuid.UUID) -> list[dict]:
         .where(Need.project_id == project_id, Offering.archived_at.is_(None)).order_by(NeedOffering.created_at, NeedOffering.id)
     ):
         links.setdefault(link.need_id, []).append({"id": str(offering.id), "name": offering.name, "origin": link.origin})
-    counts = dict(db.execute(
-        select(Question.need_id, func.count(Question.id)).where(
-            Question.project_id == project_id, Question.status == "accepted", Question.archived_at.is_(None), Question.need_id.is_not(None),
-        ).group_by(Question.need_id)
-    ).all())
+    counts: dict[tuple[uuid.UUID, str], int] = {(need_id, status): n for need_id, status, n in db.execute(
+        select(Question.need_id, Question.status, func.count(Question.id)).where(
+            Question.project_id == project_id, Question.status.in_(["accepted", "candidate"]), Question.archived_at.is_(None),
+            Question.need_id.is_not(None), offered(),
+        ).group_by(Question.need_id, Question.status)
+    )}
+    # "questions" are the accepted ones, which is what a Pathway can rest on; "candidates" still wait for review.
     return [{"id": str(n.id), "text": n.text, "origin": n.origin, "offerings": links.get(n.id, []),
-             "questions": counts.get(n.id, 0)} for n in needs]
+             "questions": counts.get((n.id, "accepted"), 0), "candidates": counts.get((n.id, "candidate"), 0)} for n in needs]
 
 
 def create_need(db: Session, user, project_id: uuid.UUID, text: str, offering_id: uuid.UUID) -> dict:
