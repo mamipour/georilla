@@ -371,10 +371,6 @@ class RunReviewOut(BaseModel):
 class QuestionIn(BaseModel):
     text: str
     tags: list[str] = []
-    # "mined": taken from a search query a real engine issued for another Question.
-    origin: Literal["manual", "mined"] = "manual"
-    # With "mined": the Question the engine was answering when it ran the search.
-    parent_question_id: uuid.UUID | None = None
 
 class QuestionPatch(BaseModel):
     text: str | None = None

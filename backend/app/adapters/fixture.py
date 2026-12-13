@@ -147,7 +147,7 @@ class FixtureSearch:
 
 def follow_up(question: str) -> str:
     """The second search the scripted Perplexity issues: different enough from the question
-    to be a question of its own when a person adds it."""
+    to be told apart from it."""
     words = re.findall(r"[A-Za-z0-9']+", question)
     return "common mistakes to avoid with " + " ".join(words[-3:]).lower()
 

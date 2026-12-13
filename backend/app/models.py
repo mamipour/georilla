@@ -623,7 +623,7 @@ class Question(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
     text: Mapped[str] = mapped_column(Text)
     # How it was found: "manual" (typed), "seeded" (from the site), "generated" (from a Need),
-    # "mined" (a search an engine ran, which a person added as a Question).
+    # "mined" (a search an engine ran; only rows from earlier versions have it).
     origin: Mapped[str] = mapped_column(String(20), default="manual")
     # "candidate" | "accepted" | "rejected"
     status: Mapped[str] = mapped_column(String(20), default="accepted")

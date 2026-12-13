@@ -48,6 +48,10 @@ export type ObservedRun = {
   cited: boolean | null;
   searched: boolean | null;
   visibility_share: number | null;
+  // Null for a run that did not complete.
+  searches: number | null;
+  cited_sites: number | null;
+  competitors: string[] | null;
 };
 
 export type TargetObservations = Rates & {
@@ -58,11 +62,6 @@ export type TargetObservations = Rates & {
   can_force_search: false | "required" | "asked";
   search_forced: boolean;
   other_mode_runs: number;
-  calibration_overlap: number | null;
-  calibration_missing: "no_simulated_runs" | "no_completed_runs" | "nothing_cited" | null;
-  live_also_simulated: number | null;
-  live_domains: number;
-  simulated_domains: number;
   trend: {
     date: string;
     runs: number;
@@ -80,7 +79,6 @@ export type TargetObservations = Rates & {
 export type QuestionObservations = {
   question_id: string;
   text: string;
-  simulated_runs: number;
   has_competitors: boolean;
   queued_today: number;
   targets: TargetObservations[];

@@ -11,6 +11,9 @@ const QUESTIONS = [
 ];
 
 async function seriousViolations(page: Page) {
+  // A dialog still fading in reads as low contrast, so the page is checked once it has stopped moving.
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
   const results = await new AxeBuilder({ page }).analyze();
   return results.violations
     .filter((violation) => violation.impact === "critical" || violation.impact === "serious")
@@ -79,9 +82,6 @@ test("a question is observed on real engines and an experiment measures a change
   await expect(chatgpt.getByText("100% (5 of 5)").first()).toBeVisible();     // searched the web in every run
   await expect(chatgpt.getByText(QUESTIONS[0]).first()).toBeVisible();        // the engine's own search query
   await expect(chatgpt.getByRole("link", { name: "Example Reviews" })).toBeVisible();
-  // A search the engine ran can be kept as a question of its own (here it is the question itself).
-  await chatgpt.getByRole("button", { name: `Add as a question: ${QUESTIONS[0]}` }).click();
-  await expect(chatgpt.getByText("Already a question")).toBeVisible();
   await expect(page.getByRole("region", { name: "Claude (Anthropic API with web search)" }).getByText("5 completed")).toBeVisible({ timeout: 60_000 });
   expect(await seriousViolations(page)).toEqual([]);
   // An answer opens in a side panel beside the figures, and the address names it.

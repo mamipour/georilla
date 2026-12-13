@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_PASSWORD, E2E_USER } from "../playwright.config";
 
-const MINED = "common mistakes to avoid with crm for startups";
+const TYPED = "best crm for small teams";
 
 async function seriousViolations(page: Page) {
   const results = await new AxeBuilder({ page }).analyze();
@@ -18,7 +18,7 @@ async function shot(page: Page, name: string) {
 
 // Phase 3 on scripted engines. Runs after phase1.spec.ts and uses the project it left behind:
 // "Acme", with one question observed fifteen times.
-test("a person adds an engine search as a question, and reviews what discover proposes", async ({ page }) => {
+test("a person reviews what discover proposes", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Username").fill(E2E_USER);
   await page.locator("#password").fill(E2E_PASSWORD);
@@ -27,12 +27,8 @@ test("a person adds an engine search as a question, and reviews what discover pr
   await expect(page.getByRole("heading", { name: "Acme", level: 1 })).toBeVisible();
 
   // The scripted Perplexity ran a second search in each of its five runs. A search is not proposed
-  // as a candidate: a person adds it from the answers of the question that was being asked.
+  // as a candidate.
   await expect(page.getByRole("link", { name: /engines ran/ })).toHaveCount(0);
-  await page.getByRole("link", { name: "Questions", exact: true }).click();
-  await page.getByRole("region", { name: "Questions" }).getByRole("link", { name: "best crm for startups" }).click();
-  await page.getByRole("button", { name: `Add as a question: ${MINED}` }).click();
-  await expect(page.getByText("Added to questions")).toBeVisible();
 
   await page.getByRole("link", { name: "Discover", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Discover", level: 1 })).toBeVisible();
@@ -90,24 +86,21 @@ test("a person adds an engine search as a question, and reviews what discover pr
   await candidates.getByRole("button", { name: /^Put back:/ }).click();
   await expect(list.getByRole("listitem")).toHaveCount(4);
 
-  // Both accepted questions are now tracked, with where they came from and how direct they are.
+  // The accepted question is now tracked, with where it came from and how direct it is.
   await page.getByRole("link", { name: "Questions", exact: true }).click();
   const table = page.getByRole("region", { name: "Questions" });
-  await expect(table.getByRole("row")).toHaveCount(8);          // a header, five typed, one added from a search, one accepted
-  const minedRow = table.getByRole("row", { name: new RegExp(MINED) });
-  await expect(minedRow.getByText("Engine search", { exact: true })).toBeVisible();
-  await expect(minedRow.getByText("Not observed on a real engine yet")).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(7);          // a header, five typed, one accepted
   await expect(table.getByRole("row", { name: /How do I stop small repairs/ }).getByText("Need: Losing weekends to small repairs")).toBeVisible();
   await expect(page.getByRole("link", { name: "8 candidate questions to review" })).toBeVisible();
   await shot(page, "questions-after-review");
 
   // Removing a question can be undone.
-  await table.getByRole("button", { name: `Remove: ${MINED}` }).click();
-  await expect(table.getByRole("row")).toHaveCount(7);
+  await table.getByRole("button", { name: `Remove: ${TYPED}` }).click();
+  await expect(table.getByRole("row")).toHaveCount(6);
   await page.getByText("Removed (1)").click();
   expect(await seriousViolations(page)).toEqual([]);
-  await page.getByRole("button", { name: `Put back: ${MINED}` }).click();
-  await expect(table.getByRole("row")).toHaveCount(8);
+  await page.getByRole("button", { name: `Put back: ${TYPED}` }).click();
+  await expect(table.getByRole("row")).toHaveCount(7);
   await expect(page.getByText(/^Removed \(/)).toHaveCount(0);
 
   // What is left from one source can be rejected in one go, after a second click, and put back later.

@@ -79,8 +79,7 @@ be recomputed when the parsing improves.
    every retrieved and cited domain and page up across questions.
 4. The question's page shows, per engine: how often it searched, named you and cited you, your
    share of the cited text, how often no competitor appeared ("open ground"), the searches it
-   ran, the sources it retrieved and cited, rates by day, and how far its cited domains match
-   the simulator's. A search the engine ran can be kept as a question of its own.
+   ran, the sources it retrieved and cited, and rates by day.
 5. Each answer opens with your and your competitors' names highlighted, the engine's searches,
    every source with its owner, and the provider's response exactly as stored.
 
@@ -132,10 +131,9 @@ you accept it.
    and J and K move.
 
 The searches a real engine runs are not proposed as candidates: they are its own wording for a
-lookup, not something a customer asked. Each question's page lists them with the number of runs,
-and "Add as a question" keeps one you want to track. It then shares the need of the question it
-was searched for. Only search operators (`site:example.com`) and quotes are left out. Earlier
-versions made a candidate of every search; those rows are kept but no longer listed.
+lookup, not something a customer asked. Each question's page lists them with the number of answers
+that used each. Earlier versions made a candidate of every search; those rows are kept but no
+longer listed.
 
 Things to know:
 
@@ -162,7 +160,7 @@ fell out of the answer and what to test. Nothing on it calls a model except the 
 
 - **A question joins a pathway through its need.** Questions written in Discover have one. For a
   question you typed, choose its need on the Pathways page, or add a need and the offering that
-  answers it. A search added as a question takes that need too.
+  answers it.
 - **Only recent observations count.** A question is on a pathway when at least one engine cited
   you in none of its answers over the last `BRIDGE_WINDOW_DAYS` days (30), under the project's
   current search setting. Engines are judged one at a time: a question ChatGPT always cites you

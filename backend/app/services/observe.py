@@ -18,6 +18,7 @@ from backend.app.models import (
     Project,
     Question,
     Run,
+    RunMention,
     RunQuery,
     SourceObservation,
     World,
@@ -365,12 +366,6 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
     project = db.get(Project, question.project_id)
     rivals = has_competitors(db, project.id)
     runs = native_runs(db, question_id=question.id)
-    simulated = list(db.scalars(select(Run.id).where(
-        Run.question_id == question.id, Run.mode != "native", Run.status == "completed",
-        (Run.condition.is_(None)) | (Run.condition == "baseline"),
-    )))
-    simulated_hosts = cited_hosts(db, simulated)
-
     by_target: dict[str, list[Run]] = {}
     for run in runs:
         by_target.setdefault(run.engine_target or "", []).append(run)
@@ -387,6 +382,20 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
                 .where(RunQuery.run_id.in_(ids)).group_by(RunQuery.query)
             ):
                 queries[query] = count
+        # What each answer did by itself, for the list of answers.
+        searches: dict[uuid.UUID, int] = {}
+        named: dict[uuid.UUID, list[str]] = {}
+        cited: dict[uuid.UUID, set[str]] = {}
+        if ids:
+            searches = dict(db.execute(
+                select(RunQuery.run_id, func.count(func.distinct(RunQuery.query)))
+                .where(RunQuery.run_id.in_(ids)).group_by(RunQuery.run_id)
+            ).all())
+            for run_id, name in db.execute(
+                select(RunMention.run_id, RunMention.name)
+                .where(RunMention.run_id.in_(ids), RunMention.kind == "competitor").order_by(RunMention.position)
+            ):
+                named.setdefault(run_id, []).append(name)
         sources: dict[str, dict] = {}
         if ids:
             for observation in db.scalars(select(SourceObservation).where(SourceObservation.run_id.in_(ids))):
@@ -396,8 +405,8 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
                 })
                 entry["retrieved_runs"] += 1
                 entry["cited_runs"] += 1 if observation.cited else 0
-        live_hosts = cited_hosts(db, ids)
-        union = live_hosts | simulated_hosts
+                if observation.cited:
+                    cited.setdefault(observation.run_id, set()).add(host_of(observation.url))
         target = registry.get(key)
         out.append({
             "target": key,
@@ -409,19 +418,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
             # Runs made under the other search setting: kept, but left out of every figure here.
             "other_mode_runs": other_mode,
             **rates(rows, rivals=rivals),
-            # Domains cited by both the simulated baseline and this engine, over domains cited by either.
-            # None when the engine cited nothing: that says it did not search, not that the simulator is off.
-            "calibration_overlap": len(live_hosts & simulated_hosts) / len(union) if simulated and live_hosts else None,
-            # Of the domains this engine cited, the share the simulated baseline cited too.
-            "live_also_simulated": len(live_hosts & simulated_hosts) / len(live_hosts) if simulated and live_hosts else None,
-            "live_domains": len(live_hosts), "simulated_domains": len(simulated_hosts),
             "trend": _trend(rows, rivals),
-            "calibration_missing": (
-                None if simulated and live_hosts
-                else "no_simulated_runs" if not simulated
-                else "no_completed_runs" if not ids
-                else "nothing_cited"
-            ),
             "queries": sorted(({"query": q, "runs": n} for q, n in queries.items()), key=lambda r: (-r["runs"], r["query"])),
             "sources": sorted(sources.values(), key=lambda s: (-s["cited_runs"], -s["retrieved_runs"], s["url"]))[:50],
             "run_list": [
@@ -432,6 +429,10 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
                     "not_found": bool((r.metrics or {}).get("not_found")),
                     "searched": (r.metrics or {}).get("searched"),
                     "visibility_share": (r.metrics or {}).get("visibility_share"),
+                    # None for a run that did not complete: it has no answer to count in.
+                    "searches": searches.get(r.id, 0) if r.status == "completed" else None,
+                    "cited_sites": len(cited.get(r.id, set()) - {""}) if r.status == "completed" else None,
+                    "competitors": named.get(r.id, []) if r.status == "completed" else None,
                 }
                 for r in rows[:40]
             ],
@@ -439,7 +440,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
     out.sort(key=lambda row: row["target"])
     return {
         "question_id": str(question.id), "text": question.text,
-        "simulated_runs": len(simulated), "targets": out, "has_competitors": rivals,
+        "targets": out, "has_competitors": rivals,
         "queued_today": runs_queued_today(db, question.project_id),
     }
 

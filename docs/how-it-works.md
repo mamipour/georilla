@@ -102,9 +102,9 @@ For a bread flour seller, a need might be "my homemade bread comes out dense", w
 ### Engine searches are not candidates
 
 The searches a real engine runs while answering are stored and listed on each question's page.
-They are the engine's own wording for a lookup, so they are not proposed as questions. **Add as
-a question** keeps one you want to track, and it shares the need of the question it was searched
-for. Candidates that earlier versions made from searches are still stored but no longer listed.
+They are the engine's own wording for a lookup, so they are not proposed as questions. To track
+one, type it on the Questions page. Candidates that earlier versions made from searches are still
+stored but no longer listed.
 
 ### Code
 
@@ -194,3 +194,39 @@ When a name could also be an ordinary word, one extra small model call checks wh
 - `backend/app/observe/targets.py`: the engines
 - `backend/app/observe/runner.py`: one run and how its answer is read
 - `backend/app/jobs/worker.py`: the background worker
+
+## 6. Reading the results
+
+Once runs finish, you read them in four places. No model is called.
+
+| Where | What it tells you |
+| --- | --- |
+| **Home** | How many questions have been observed, how many are on open ground, what is waiting for you, and today's runs against the limit |
+| **Questions** | One row per question: how often you were named and cited, and open ground. Each engine's column is how often it cited you |
+| **A question's page** | Per engine: the rates, your share of the cited text, what it searched for, the sources, the answers, and a chart by day once there are two days |
+| **Sources** | Across all questions: which domains and pages were retrieved and cited, and whether each is yours, a competitor's or a third party's |
+
+### Retrieved and cited
+
+- **Retrieved:** the engine found the page in a search.
+- **Cited:** it used the page in its answer.
+
+### What to look for
+
+- **Named but not cited:** the engine mentions you, but does not cite your site.
+- **Your page retrieved but not cited:** it was found, and something else was used.
+- **Third-party pages cited often:** they shape the answers to your questions.
+- **High open ground:** no competitor shows up there yet.
+
+### Worth knowing
+
+- With fewer than five runs, a rate is a first look, not a measurement.
+- Figures only count runs made under the current search setting.
+- The rates show what happened, not why. Testing a change is what experiments are for.
+
+### Code
+
+- `backend/app/services/observe.py`: the rates per question
+- `backend/app/services/overview.py`: the Home and Sources figures
+- `frontend/src/features/observe/`: the Home, question and Sources screens
+- `frontend/src/features/experiments/QuestionsPage.tsx`: the question list

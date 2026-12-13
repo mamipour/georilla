@@ -61,7 +61,7 @@ def restore_question(question_id: uuid.UUID, user: AuthedUser, db: DB) -> Questi
 
 @router.post("/projects/{project_id}/questions", status_code=201)
 def create_question(project_id: uuid.UUID, body: QuestionIn, user: AuthedUser, db: DB) -> QuestionOut:
-    return _question(db, svc.create_question(db, user, project_id, body.text, body.tags, body.origin, body.parent_question_id))
+    return _question(db, svc.create_question(db, user, project_id, body.text, body.tags))
 
 
 @router.patch("/questions/{question_id}")

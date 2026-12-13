@@ -7,9 +7,9 @@ import { api, ApiError } from "@/api/client";
 import { RateChart } from "@/components/charts";
 import { Bar, CountBar, Rate } from "@/components/widgets";
 import { percent } from "@/features/experiments/types";
-import { CLASS_LABEL, rate, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
+import { CLASS_LABEL, rate, type ObservedRun, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
 import { Button } from "@/components/Button";
-import { Tooltip } from "@/components/Tooltip";
+import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { AnswerLink, AnswerPanel } from "@/features/conversation/AnswerPanel";
 import { Badge } from "@/components/Badge";
 
@@ -81,7 +81,7 @@ export function QuestionPage() {
         ) : null}
 
         {targets.map((target) => (
-          <TargetSection key={target.target} target={target} projectId={projectId} questionId={questionId} simulatedRuns={data?.simulated_runs ?? 0} hasCompetitors={data?.has_competitors ?? false} />
+          <TargetSection key={target.target} target={target} hasCompetitors={data?.has_competitors ?? false} />
         ))}
         <AnswerPanel
           projectId={projectId}
@@ -94,7 +94,7 @@ export function QuestionPage() {
   );
 }
 
-function TargetSection({ target, projectId, questionId, simulatedRuns, hasCompetitors }: { target: TargetObservations; projectId: string; questionId: string; simulatedRuns: number; hasCompetitors: boolean }) {
+function TargetSection({ target, hasCompetitors }: { target: TargetObservations; hasCompetitors: boolean }) {
   const runs = target.runs;
   const collecting = target.active > 0;
   return (
@@ -164,63 +164,48 @@ function TargetSection({ target, projectId, questionId, simulatedRuns, hasCompet
               </dd>
             </div>
             <div className="stat">
-              <dt>Open ground</dt>
+              <dt>
+                Open{" "}
+                {/* The icon stays with the last word when the label wraps. */}
+                <span className="whitespace-nowrap">ground{" "}
+                <InfoTip label="About open ground" className="-my-1">
+                  <p>{hasCompetitors ? "Runs with no competitor named or cited." : "Add a competitor in Settings to measure this."}</p>
+                </InfoTip>
+                </span>
+              </dt>
               <dd><Rate value={target.openness} runs={runs} /></dd>
-              <dd className="stat-note">
-                {hasCompetitors ? "Runs with no competitor named or cited" : "Add a competitor in Settings to measure this"}
-              </dd>
-            </div>
-            <div className="stat">
-              <dt>Match with simulator</dt>
-              <dd>{target.calibration_overlap === null ? "–" : percent(target.calibration_overlap)}</dd>
-              <dd className="stat-note">
-                {target.calibration_missing === "nothing_cited"
-                  ? "No figure: the engine cited no source in these runs"
-                  : target.calibration_missing === "no_simulated_runs" || simulatedRuns === 0
-                    ? "No simulated run of this question yet"
-                    : `The simulator cited ${Math.round((target.live_also_simulated ?? 0) * target.live_domains)} of this engine's ${target.live_domains} cited domain${target.live_domains === 1 ? "" : "s"}, and ${target.simulated_domains} in all`}
-              </dd>
             </div>
           </dl>
           {runs < 5 ? <p className="muted text-xs">Fewer than five runs: read these rates as a first look, not a measurement.</p> : null}
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div>
-              <h3 className="mb-2 text-sm font-medium">What the engine searched for</h3>
-              {target.queries.length ? (
-                <ul className="grid gap-1 text-sm">
-                  {target.queries.map((row) => (
-                    <li key={row.query} className="flex items-baseline gap-2">
-                      <span className="min-w-0 flex-1 break-words">{row.query}</span>
-                      <span className="muted shrink-0">{row.runs} run{row.runs === 1 ? "" : "s"}</span>
-                      <KeepQuery projectId={projectId} questionId={questionId} query={row.query} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="muted text-sm">
-                  {target.exposes?.queries ? "It issued no search in these runs." : "This engine does not expose its searches."}
-                </p>
-              )}
-            </div>
-            <div>
-              <h3 className="mb-2 text-sm font-medium">Answers</h3>
-              <ul className="answer-list">
-                {target.run_list.map((run, index) => {
-                  const note = run.status !== "completed"
-                    ? `${run.status}${run.error_category ? ` (${run.error_category})` : ""}`
-                    : run.cited ? "cited you" : run.mentioned ? (run.not_found ? "could not find you" : "named you") : "";
-                  return (
-                    <li key={run.id}>
-                      <AnswerLink id={run.conversation_id} className="link">
-                        Answer {target.run_list.length - index}
-                      </AnswerLink>
-                      {note ? <span className="muted"> {note}</span> : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
+          <Answers target={target} hasCompetitors={hasCompetitors} />
+
+          <div>
+            <h3 className="mb-2 text-sm font-medium">What the engine searched for</h3>
+            {target.queries.length ? (
+              <div className="overflow-x-auto" role="region" aria-label="Searches table" tabIndex={0}>
+                <table className="result-table" data-num="2">
+                  <thead>
+                    <tr>
+                      <th scope="col">Search</th>
+                      <th scope="col">In answers</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {target.queries.map((row) => (
+                      <tr key={row.query}>
+                        <th scope="row" className="font-normal"><span className="inline-block min-w-[12rem] [overflow-wrap:anywhere]">{row.query}</span></th>
+                        <td className="whitespace-nowrap">{row.runs} of {runs}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted text-sm">
+                {target.exposes?.queries ? "It issued no search in these runs." : "This engine does not expose its searches."}
+              </p>
+            )}
           </div>
 
           {target.trend.length > 1 ? (
@@ -312,32 +297,71 @@ function TargetSection({ target, projectId, questionId, simulatedRuns, hasCompet
   );
 }
 
+const SHOWN_ANSWERS = 10;
+
+/** What one answer did about the project, or why there is no answer. */
+function aboutYou(run: ObservedRun): string {
+  if (run.status !== "completed") return `${run.status}${run.error_category ? ` (${run.error_category})` : ""}`;
+  if (run.cited) return run.mentioned ? "Named and cited you" : "Cited you";
+  if (run.mentioned) return run.not_found ? "Could not find you" : "Named you";
+  return "Not named";
+}
+
+/** One row per answer, so that answers to the same question can be told apart before opening them. */
+function Answers({ target, hasCompetitors }: { target: TargetObservations; hasCompetitors: boolean }) {
+  const [all, setAll] = useState(false);
+  const total = target.run_list.length;
+  const rows = all ? target.run_list : target.run_list.slice(0, SHOWN_ANSWERS);
+  const searches = Boolean(target.exposes?.queries);
+  const first = hasCompetitors ? 4 : 3;          // the first column that holds a number
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-medium">Answers</h3>
+      <div className="overflow-x-auto" role="region" aria-label="Answers table" tabIndex={0}>
+        <table className="result-table" data-num={searches ? `${first} ${first + 1}` : `${first}`}>
+          <thead>
+            <tr>
+              <th scope="col">Answer</th>
+              <th scope="col">You</th>
+              {hasCompetitors ? <th scope="col">Competitors named</th> : null}
+              <th scope="col">Sites cited</th>
+              {searches ? <th scope="col">Searches</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((run, index) => (
+              <tr key={run.id}>
+                <th scope="row" className="whitespace-nowrap font-normal">
+                  <AnswerLink id={run.conversation_id} className="link">Answer {total - index}</AnswerLink>
+                </th>
+                {run.status !== "completed" ? (
+                  <td className="muted" colSpan={(hasCompetitors ? 3 : 2) + (searches ? 1 : 0)}>{aboutYou(run)}</td>
+                ) : (
+                  <>
+                    <td>{aboutYou(run)}</td>
+                    {hasCompetitors ? <td>{run.competitors?.join(", ") || "None"}</td> : null}
+                    <td>{run.cited_sites}</td>
+                    {searches ? <td>{run.searches}</td> : null}
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {total > SHOWN_ANSWERS ? (
+        <Button type="button" variant="ghost" size="sm" className="mt-2" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? `Show the latest ${SHOWN_ANSWERS}` : `Show all ${total} answers`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** What the search setting of these runs means for the figures. */
 function searchHint(target: TargetObservations): string {
   if (!target.search_forced) return "Search: left to the engine, as when a person asks.";
   return target.can_force_search === "asked"
     ? "Search: asked for in every run (the engine can still decline). These figures show what it finds, not whether it would search unprompted."
     : "Search: required in every run. These figures show what it finds, not whether it would search unprompted.";
-}
-
-/** Keep a search the engine ran as a question of its own, so it gets observed too. */
-function KeepQuery({ projectId, questionId, query }: { projectId: string; questionId: string; query: string }) {
-  const queryClient = useQueryClient();
-  const [state, setState] = useState<"idle" | "added" | "exists" | "failed">("idle");
-  const keep = useMutation({
-    mutationFn: () =>
-      api(`/api/v1/projects/${projectId}/questions`, { method: "POST", body: JSON.stringify({ text: query, origin: "mined", parent_question_id: questionId }) }),
-    onSuccess: () => {
-      setState("added");
-      void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
-    },
-    onError: (err) => setState(err instanceof ApiError && err.code === "question_exists" ? "exists" : "failed"),
-  });
-  if (state === "added") return <span className="muted shrink-0 text-xs" role="status">Added to questions</span>;
-  if (state === "exists") return <span className="muted shrink-0 text-xs" role="status">Already a question</span>;
-  return (
-    <Button type="button" variant="ghost" size="sm" disabled={keep.isPending} aria-label={`Add as a question: ${query}`} onClick={() => keep.mutate()}>
-      {state === "failed" ? "Try again" : "Add as a question"}
-    </Button>
-  );
 }

@@ -31,10 +31,10 @@ test("a need an engine answered without the project becomes a pathway and opens 
   const list = page.getByRole("region", { name: "Pathways" });
   await expect(list.getByText(/No pathways in the last 30 days/)).toBeVisible();
   const loose = page.getByRole("region", { name: "Questions with no need" });
-  await expect(loose.getByRole("heading", { name: "Questions with no need (6)" })).toBeVisible();
+  await expect(loose.getByRole("heading", { name: "Questions with no need (5)" })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 
-  // Say which need the observed question expresses. The search added from it takes the same need.
+  // Say which need the observed question expresses.
   await loose.getByRole("combobox", { name: `Need for: ${OBSERVED}`, exact: true }).click();
   await page.getByRole("option", { name: NEED }).click();
   await expect(loose.getByRole("heading", { name: "Questions with no need (4)" })).toBeVisible();
@@ -66,7 +66,7 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(from.getByText(/A new page at https:\/\/acme\.com\/answers\/losing-weekends-to-small-repairs\. It is an outline/)).toBeVisible();
   await expect(from.getByText(new RegExp(`first in results for "${OBSERVED}"`))).toBeVisible();
   await expect(page.getByLabel("Name")).toHaveValue(NEED);
-  await expect(page.getByRole("heading", { name: "Questions (1 of 7)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Questions (1 of 6)" })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("heading", { name: NEED, level: 1 })).toBeVisible();

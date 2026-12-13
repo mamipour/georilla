@@ -13,7 +13,6 @@ from backend.app.config import settings
 from backend.app.discover import generate
 from backend.app.discover import jobs as discover_jobs
 from backend.app.discover.directness import directness, names_any
-from backend.app.discover.searches import searched_for
 from backend.app.discover.similar import QuestionIndex, normalise
 from backend.app.main import app
 from backend.app.models import Job, Need, Question, RunQuery
@@ -98,11 +97,6 @@ def observed(client, monkeypatch, **patches):
     return ws, asked
 
 
-def keep(ws, text, parent=None):
-    body = {"text": text, "origin": "mined"} | ({"parent_question_id": parent} if parent else {})
-    return ws.post(f"/projects/{ws.project_id}/questions", body)
-
-
 def search_candidate(ws, db, parent, status="candidate", text=FOLLOW_UP):
     """A candidate as earlier versions made one out of a search."""
     row = Question(project_id=ws.project_id, text=text, origin="mined", status=status, parent_question_id=parent)
@@ -140,38 +134,11 @@ def test_search_candidates_from_earlier_versions_are_kept_but_not_offered(client
     assert [db.get(Question, uuid.UUID(i)).status for i in (waiting, rejected)] == ["candidate", "rejected"]
 
 
-def test_search_operators_and_quotes_are_not_part_of_what_was_searched_for():
-    assert searched_for('site:example.org  "crm for startups"  pricing') == "crm for startups pricing"
-    assert searched_for("crm -site:reddit.com filetype:pdf \u201cstartups\u201d") == "crm startups"
-    assert searched_for("website: how to build one") == "website: how to build one"      # a word, not an operator
-    assert searched_for(' site:example.org ') == ""
-
-
-def test_a_person_adds_a_search_as_a_question_of_the_one_being_answered(client, db, monkeypatch):
-    typed = f'site:reviews.example.org "{FOLLOW_UP}"'
-    ws, asked = observed(client, monkeypatch, follow_up=lambda question: typed)
-
-    # The Question page offers the search as the engine typed it.
-    kept = keep(ws, typed, asked)
-    assert kept.status_code == 201, kept.text
-    assert (kept.json()["text"], kept.json()["origin"], kept.json()["status"]) == (FOLLOW_UP, "mined", "accepted")
-    assert kept.json()["parent"] == {"id": asked, "text": ASKED}
-    again = keep(ws, FOLLOW_UP, asked)
-    assert again.status_code == 409 and again.json()["detail"] == "question_exists"
-    nothing = keep(ws, "site:example.org", asked)
-    assert nothing.status_code == 422 and nothing.json()["detail"] == "question_text_required"
-    stranger = keep(ws, "another search", str(uuid.uuid4()))
-    assert stranger.status_code == 422 and stranger.json()["detail"] == "question_not_in_project"
-    # A question a person types is kept as typed.
-    typed_by_hand = ws.post(f"/projects/{ws.project_id}/questions", {"text": 'What does "CRM" mean?'})
-    assert typed_by_hand.json()["text"] == 'What does "CRM" mean?'
-
-
-def test_adding_a_search_that_an_earlier_version_proposed_accepts_that_candidate(client, db):
+def test_typing_a_search_that_an_earlier_version_proposed_accepts_that_candidate(client, db):
     ws = Workspace(client)
     asked = question(ws)
     old = search_candidate(ws, db, asked)
-    kept = keep(ws, FOLLOW_UP, asked)
+    kept = ws.post(f"/projects/{ws.project_id}/questions", {"text": FOLLOW_UP})
     assert kept.status_code == 201 and kept.json()["id"] == old and kept.json()["status"] == "accepted"
     assert kept.json()["parent"] == {"id": asked, "text": ASKED}
 

@@ -1908,16 +1908,6 @@ label:not(.sr-only) {
   max-width: 46ch;
 }
 
-/* The answers behind a figure, in columns that line up however many there are. */
-.answer-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-  gap: 4px 12px;
-  max-height: 15rem;
-  overflow-y: auto;
-  font-size: 14px;
-}
-
 .rate-chart {
   display: grid;
   gap: 10px;

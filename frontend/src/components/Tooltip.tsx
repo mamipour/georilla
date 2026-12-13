@@ -29,7 +29,7 @@ export function InfoTip({ label, children, className }: { label: string; childre
         <Info aria-hidden size={15} />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content side="bottom" align="start" sideOffset={6} collisionPadding={12} className="info-tip">
+        <Popover.Content side="bottom" align="start" sideOffset={6} collisionPadding={12} className="info-tip" aria-label={label}>
           {children}
         </Popover.Content>
       </Popover.Portal>

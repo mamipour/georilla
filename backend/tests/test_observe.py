@@ -154,7 +154,7 @@ def test_a_batch_runs_every_target_and_reports_rates_openness_and_calibration(cl
     assert set(overall["targets"]) == set(ALL) and overall["targets"][CHATGPT]["runs"] == 2
 
     detail = client.get(f"/api/v1/questions/{first}/observations").json()
-    assert detail["simulated_runs"] == 0 and [t["target"] for t in detail["targets"]] == sorted(ALL)
+    assert [t["target"] for t in detail["targets"]] == sorted(ALL)
     chatgpt = next(t for t in detail["targets"] if t["target"] == CHATGPT)
     assert chatgpt["queries"] == [{"query": "best crm for startups", "runs": 2}]
     assert next(s for s in chatgpt["sources"] if s["domain_class"] == "competitor") == {
@@ -162,18 +162,11 @@ def test_a_batch_runs_every_target_and_reports_rates_openness_and_calibration(cl
         "retrieved_runs": 2, "cited_runs": 2,
     }
     assert [s["cited_runs"] for s in chatgpt["sources"]] == [2, 2, 0]
-    assert chatgpt["calibration_overlap"] is None and len(chatgpt["run_list"]) == 2
-
-    # A simulated baseline for the same question makes the overlap measurable.
-    experiment = ws.post(f"/projects/{ws.project_id}/experiments", {
-        "name": "baseline", "baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id,
-        "question_ids": [first], "n": 1, "model": MODEL,
-    }).json()["id"]
-    ws.post(f"/experiments/{experiment}/start")
-    drain()
-    detail = client.get(f"/api/v1/questions/{first}/observations").json()
-    assert detail["simulated_runs"] == 1
-    assert all(t["calibration_overlap"] == 1.0 for t in detail["targets"])
+    assert len(chatgpt["run_list"]) == 2
+    # Each answer says what it did by itself. The retrieved page it did not cite is no cited site.
+    assert [(r["searches"], r["cited_sites"], r["competitors"]) for r in chatgpt["run_list"]] == [
+        (1, len({s["url"].split("/")[2] for s in chatgpt["sources"] if s["cited_runs"]}), ["Example Reviews"]),
+    ] * 2
 
 
 def test_the_daily_cap_refuses_a_manual_batch_and_trims_a_scheduled_one(client, db, monkeypatch):
@@ -307,29 +300,6 @@ def test_an_engine_that_cannot_be_forced_is_never_recorded_as_forced(client, db,
     assert run.metrics["forced_search"] is False and run.config["force_search"] is False
     row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
     assert row["can_force_search"] is False and row["search_forced"] is False and row["runs"] == 1
-
-
-def test_no_match_figure_when_the_engine_cited_nothing(client, monkeypatch):
-    ws = Workspace(client, name="King Arthur Baking", website="kingarthurbaking.com")
-    monkeypatch.setattr(targets, "override", lambda key: Canned(recorded("openai_no_search.json")) if key == CHATGPT else None)
-    qid = question(ws)
-    ws.post(f"/questions/{qid}/observe", {"targets": [CHATGPT], "k": 1})
-    assert drain() == ["completed"]
-    row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
-    assert row["calibration_overlap"] is None and row["calibration_missing"] == "no_simulated_runs"
-
-    # With a simulated baseline on record, the missing figure is explained by the engine citing nothing.
-    monkeypatch.setattr(settings, "fixture_mode", True)
-    experiment = ws.post(f"/projects/{ws.project_id}/experiments", {
-        "name": "baseline", "baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id,
-        "question_ids": [qid], "n": 1, "model": MODEL,
-    }).json()["id"]
-    ws.post(f"/experiments/{experiment}/start")
-    drain()
-    detail = client.get(f"/api/v1/questions/{qid}/observations").json()
-    assert detail["simulated_runs"] == 1
-    assert detail["targets"][0]["calibration_overlap"] is None
-    assert detail["targets"][0]["calibration_missing"] == "nothing_cited"
 
 
 def test_sources_home_and_experiment_calibration_add_up_the_observations(client, monkeypatch):
@@ -605,10 +575,9 @@ def test_one_observation_can_be_read_in_full_with_its_raw_response(client, db, m
     assert seen["has_raw"] is True and "raw" not in seen and seen["extractor_version"] == EXTRACTOR_VERSION
     assert client.get(f"/api/v1/runs/{run.id}/observation?raw=1").json()["raw"] == body
 
-    # The detail page reports rates by day and both one-sided views of the simulator match.
+    # The detail page reports rates by day.
     row = client.get(f"/api/v1/questions/{qid}/observations").json()["targets"][0]
     assert [(d["runs"], d["citation_rate"]) for d in row["trend"]] == [(1, 1.0)] and len(row["trend"][0]["date"]) == 10
-    assert row["live_domains"] == 1 and row["live_also_simulated"] is None
 
     # A simulated run has no observation record; another person cannot read this one.
     monkeypatch.setattr(settings, "fixture_mode", True)
@@ -620,12 +589,3 @@ def test_one_observation_can_be_read_in_full_with_its_raw_response(client, db, m
     with TestClient(app) as other:
         other.post("/api/v1/auth/login", json={"username": "other", "password": "another long password"})
         assert other.get(f"/api/v1/runs/{run.id}/observation").status_code == 403
-
-
-def test_an_engine_query_can_be_kept_as_a_question_once(client):
-    ws = Workspace(client)
-    made = ws.post(f"/projects/{ws.project_id}/questions", {"text": "  sourdough starter   day 1 feeding ", "origin": "mined"})
-    assert made.status_code == 201 and made.json()["origin"] == "mined" and made.json()["text"] == "sourdough starter day 1 feeding"
-    again = ws.post(f"/projects/{ws.project_id}/questions", {"text": "Sourdough starter day 1 feeding", "origin": "mined"})
-    assert again.status_code == 409 and again.json()["detail"] == "question_exists"
-    assert ws.post(f"/projects/{ws.project_id}/questions", {"text": "x", "origin": "generated"}).status_code == 422
