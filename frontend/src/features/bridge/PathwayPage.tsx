@@ -7,8 +7,9 @@ import { Select } from "@/components/Select";
 import { Bar, StatCard } from "@/components/widgets";
 import {
   GAP_HINT, GAP_LABEL, GAP_TEST, engineName, rewriteText, uncitedText,
-  type EngineEvidence, type FromPathway, type GapType, type Opened, type PathwayDetail, type PathwayEdge,
+  type EngineAnswers, type EngineEvidence, type FromPathway, type GapType, type Opened, type PathwayDetail, type PathwayEdge,
 } from "@/features/bridge/types";
+import { AnswerLink, AnswerPanel } from "@/features/conversation/AnswerPanel";
 import { percent, STATUS_WORD, verdictLabel, type Experiment, type Verdict, type World } from "@/features/experiments/types";
 import { CLASS_LABEL } from "@/features/observe/types";
 import { Button } from "@/components/Button";
@@ -92,6 +93,7 @@ export function PathwayPage() {
   const opened = (worlds.data?.worlds ?? []).filter((world) => data.world_ids.includes(world.id));
   const world = rewriteWorld || opened[opened.length - 1]?.id || "";
   const drafting = data.rewrites.some((r) => r.status === "queued" || r.status === "running");
+  const answers = data.answers ?? [];
   const pageUrl = detail.page_url ?? detail.questions.flatMap((q) => q.engines).find((e) => e.page_url)?.page_url ?? null;
 
   return (
@@ -160,7 +162,12 @@ export function PathwayPage() {
                   <span className="class-pill">{BASIS[question.basis] ?? question.basis}</span>
                 </p>
                 {question.engines.map((engine) => (
-                  <Engine key={engine.target} engine={engine} edges={data.edges.filter((e) => e.question_id === question.id && e.target === engine.target)} />
+                  <Engine
+                    key={engine.target} engine={engine}
+                    edges={data.edges.filter((e) => e.question_id === question.id && e.target === engine.target)}
+                    answers={answers.find((a) => a.question_id === question.id && a.target === engine.target)}
+                    questionPage={`/projects/${projectId}/questions/${question.id}`}
+                  />
                 ))}
                 {detail.cited_elsewhere.filter((c) => c.question_id === question.id).map((c) => (
                   <p key={c.target} className="muted text-[13px]">{uncitedText(c)} to the same question.</p>
@@ -248,14 +255,21 @@ export function PathwayPage() {
             </div>
           ) : null}
         </section>
+        <AnswerPanel
+          projectId={projectId}
+          answers={answers.flatMap((group) =>
+            group.answers.map((answer) => ({ id: answer.conversation_id, label: `${engineName(group.target)}: answer ${answer.number}` })),
+          )}
+        />
       </div>
     </div>
   );
 }
 
 /** One engine's answers to one question: how often it cited the project, what it searched and what it cited instead. */
-function Engine({ engine, edges }: { engine: EngineEvidence; edges: PathwayEdge[] }) {
+function Engine({ engine, edges, answers, questionPage }: { engine: EngineEvidence; edges: PathwayEdge[]; answers?: EngineAnswers; questionPage: string }) {
   const cited = edges.filter((edge) => edge.kind === "answer_source");
+  const more = answers ? answers.total - answers.answers.length : 0;
   return (
     <div className="grid gap-1.5 rounded-lg border border-[var(--line)] p-3 text-[13px]">
       <p>
@@ -263,6 +277,19 @@ function Engine({ engine, edges }: { engine: EngineEvidence; edges: PathwayEdge[
         <Tooltip content={GAP_HINT[engine.gap]}><span className={`class-pill gap-${engine.gap}`}>{GAP_LABEL[engine.gap]}</span></Tooltip>
         {engine.competitor_runs ? <span className="muted"> A competitor appeared in {engine.competitor_runs}.</span> : null}
       </p>
+      {answers?.answers.length ? (
+        <p>
+          <span className="muted">Answers: </span>
+          {answers.answers.map((answer, index) => (
+            <span key={answer.conversation_id}>
+              {index ? " · " : ""}
+              <AnswerLink id={answer.conversation_id} className="link whitespace-nowrap">Answer {answer.number}</AnswerLink>
+              {answer.mentioned ? <span className="muted"> ({answer.not_found ? "could not find you" : "named you"})</span> : null}
+            </span>
+          ))}
+          {more > 0 ? <> · <Link className="link whitespace-nowrap" to={questionPage}>and {more} more</Link></> : null}
+        </p>
+      ) : null}
       {engine.page_url ? (
         <p>
           Your page: <a className="link break-all" href={engine.page_url} target="_blank" rel="noreferrer">{engine.page_url}</a>{" "}

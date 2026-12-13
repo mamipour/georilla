@@ -112,6 +112,10 @@ def test_a_question_one_engine_answers_without_the_project_becomes_a_pathway(cli
         ("question_query", "why widgets rattle"),
     ]
     assert {e["run_id"] for e in detail["edges"]} == {claude_run} and not any(e["simulated"] for e in detail["edges"])
+    # The engine's answers are linked, and only that engine's: ChatGPT cited the project, so it has no box.
+    [linked] = detail["answers"]
+    assert (linked["question_id"], linked["target"], linked["total"]) == (asked, CLAUDE, engine["runs"])
+    assert [(a["conversation_id"], a["number"]) for a in linked["answers"]] == [(str(db.get(Run, uuid.UUID(claude_run)).conversation_id), 1)]
     # The same holds for the whole stored graph, not only the edges this Pathway shows: an
     # edge is either evidence with its Observation, or a need-side link with how it was made.
     stored = db.scalars(select(GraphEdge)).all()
@@ -130,6 +134,32 @@ def test_a_question_one_engine_answers_without_the_project_becomes_a_pathway(cli
     assert rebuild(ws)["pathways"] == 0 and pathways(ws)["pathways"] == []
     db.expire_all()
     assert db.get(Pathway, uuid.UUID(row["id"])).active is False
+
+
+def test_a_pathway_links_the_answers_it_rests_on(client, db):
+    ws = Workspace(client)
+    asked = question(ws, need_id=need(ws, offering(ws)))
+    # Neither of these is evidence: one is older than the window, one was made under the other search setting.
+    observed(db, ws, asked, CLAUDE, age_days=settings.bridge_window_days + 5)
+    observed(db, ws, asked, CLAUDE, forced=True)
+    runs = [observed(db, ws, asked, CLAUDE, age_days=7 - n) for n in range(7)]      # oldest first
+    named = db.get(Run, uuid.UUID(runs[-2]))
+    named.metrics = {**named.metrics, "mentioned": True, "not_found": True}
+    db.commit()
+    rebuild(ws)
+    [row] = pathways(ws)["pathways"]
+
+    detail = client.get(f"/api/v1/pathways/{row['id']}").json()
+    [engine] = detail["detail"]["questions"][0]["engines"]
+    [linked] = detail["answers"]
+    assert linked["total"] == engine["runs"] == 7
+    # The latest five, newest first. The number is the answer's place on the Question's page, which
+    # also lists the one from before the window as answer 1.
+    conversations = [str(db.get(Run, uuid.UUID(run)).conversation_id) for run in reversed(runs)]
+    assert [(a["conversation_id"], a["number"]) for a in linked["answers"]] == list(zip(conversations[:5], [8, 7, 6, 5, 4], strict=True))
+    assert [(a["mentioned"], a["not_found"]) for a in linked["answers"]] == [(False, False), (True, True), *[(False, False)] * 3]
+    listed = client.get(f"/api/v1/questions/{asked}/observations").json()["targets"][0]["run_list"]
+    assert len(listed) == 8 and [r["conversation_id"] for r in listed[:5]] == conversations[:5]
 
 
 def test_the_gap_is_read_from_what_each_engine_retrieved(client, db):

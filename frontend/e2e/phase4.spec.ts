@@ -6,6 +6,9 @@ const NEED = "Losing weekends to small repairs";
 const OBSERVED = "best crm for startups";
 
 async function seriousViolations(page: Page) {
+  // A dialog still fading in reads as low contrast, so the page is checked once it has stopped moving.
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
   const results = await new AxeBuilder({ page }).analyze();
   return results.violations
     .filter((violation) => violation.impact === "critical" || violation.impact === "serious")
@@ -56,6 +59,16 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(page.getByLabel("Scores")).toContainText("Openness");
   expect(await seriousViolations(page)).toEqual([]);
   await shot(page, "pathway");
+  // Each engine's answers are one click away, and open beside the evidence without leaving the page.
+  await expect(did.getByRole("link", { name: /^Answer \d+$/ })).toHaveCount(15);
+  await did.getByRole("link", { name: "Answer 5" }).first().click();
+  const sheet = page.getByRole("dialog", { name: /: answer 5$/ });
+  await expect(sheet.getByText(`Asked: ${OBSERVED}`)).toBeVisible();
+  await expect(page).toHaveURL(/[?&]answer=/);
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: NEED, level: 1 })).toBeVisible();
 
   // One action opens it in Simulate: the change drafted, and the experiment form filled in.
   const testIt = page.getByRole("region", { name: "Test it" });

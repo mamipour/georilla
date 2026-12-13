@@ -247,6 +247,9 @@ def run_due_schedules() -> int:
 
 # ── What the observations say ─────────────────────────────────────────────────
 
+# How many answers a Question's page lists per engine. An answer's number is its place in that list.
+LISTED_RUNS = 40
+
 def _forced(run: Run) -> bool:
     """Whether this run was (or will be) made to search, rather than left to choose."""
     if run.metrics and "forced_search" in run.metrics:
@@ -434,7 +437,7 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
                     "cited_sites": len(cited.get(r.id, set()) - {""}) if r.status == "completed" else None,
                     "competitors": named.get(r.id, []) if r.status == "completed" else None,
                 }
-                for r in rows[:40]
+                for r in rows[:LISTED_RUNS]
             ],
         })
     out.sort(key=lambda row: row["target"])

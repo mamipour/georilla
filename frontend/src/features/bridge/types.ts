@@ -56,6 +56,12 @@ export type EngineEvidence = {
   cited_sources: number;
 };
 
+/** One answer a Pathway rests on. `number` is its place on the Question's page, so the two pages agree. */
+export type PathwayAnswer = { conversation_id: string; number: number; created_at: string; mentioned: boolean; not_found: boolean };
+
+/** The latest answers one engine gave to one Question, newest first, and how many there are in all. */
+export type EngineAnswers = { question_id: string; target: string; total: number; answers: PathwayAnswer[] };
+
 export type PathwayEdge = {
   kind: "question_query" | "query_source" | "answer_source";
   question_id: string;
@@ -82,6 +88,7 @@ export type PathwayDetail = PathwayRow & {
     reach_targets: string[];
   };
   edges: PathwayEdge[];
+  answers: EngineAnswers[];
   offering_summary: string;
   offering_pages: string[];
   experiment_list: { id: string; name: string; status: string; verdict: string | null }[];

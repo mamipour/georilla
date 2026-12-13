@@ -284,6 +284,10 @@ questions plus those under Reach, each counted once per engine.
 Click a need to see the evidence. For each question and engine: how often you were cited, your
 page if one is known, what the engine searched for, and the sources it cited instead.
 
+Each engine's box also links its latest five answers. A link opens the chat in a panel beside
+the evidence. An answer has the same number here as on the question's page, and a note says
+when it named you or said it could not find you.
+
 ### Worth knowing
 
 - A question joins a pathway only through its need. Questions you typed have none, so they wait
@@ -305,3 +309,48 @@ page if one is known, what the engine searched for, and the sources it cited ins
 - `backend/app/bridge/graph.py`: building the pathways, the gap and the scores
 - `backend/app/services/bridge.py`: the list, one pathway, and needs
 - `frontend/src/features/bridge/`: the Pathways screens
+
+## 8. Testing a pathway in Simulate
+
+A pathway says where you are missing and why. The **Test it in Simulate** panel at the bottom of
+its page turns that into a draft fix you can test. No model is called.
+
+### What you choose
+
+**Gap to test** starts on the gap the evidence shows. You can pick another. "Not found" and
+"Found, not cited" are offered only when an engine has shown a page of yours.
+
+### What "Open in Simulate" does
+
+1. It copies the project's default world ("the web as it is") into a new change named
+   "Pathway: " and the need.
+2. It drafts the fix into that change, depending on the gap:
+
+| Gap | What is drafted |
+| --- | --- |
+| **No page** | A new page on your site at `/answers/` and the need, placed first in the search results for each question. The page is an outline: the need as its title, each question as a heading, and your offering's summary |
+| **Not found** | Your existing page, placed first in the search results for each question. It is listed with the title and snippet a real engine was shown, or with your offering's name and summary when none was observed |
+| **Found, not cited** | A new search listing for your page that says it answers the question, and an instruction to add a direct answer near the top of the page, using only what the page already says |
+
+3. It opens the new experiment page with the name, a hypothesis, the new change and the
+   pathway's questions filled in. A box at the top lists what was drafted.
+
+Nothing runs until you start the experiment.
+
+### Worth knowing
+
+- A draft is a starting point. Read it before you start, and write the answer into an outline
+  page before reading much into a result.
+- Every click makes a new change, so opening the same pathway twice leaves two drafts.
+- The button is off when the latest answers no longer support the pathway.
+- Experiments run on a pathway are listed on its page. A draft you have not tested yet is on
+  the Experiments page.
+- Once a pathway has been opened and has a page, the panel also offers **Draft a rewrite of
+  your page**. That is one model call.
+
+### Code
+
+- `backend/app/services/bridge.py`: `simulate` copies the world and hands over to the experiment
+- `backend/app/bridge/drafts.py`: the drafted rules for each gap
+- `frontend/src/features/bridge/PathwayPage.tsx`: the panel
+- `frontend/src/features/experiments/ExperimentSetup.tsx`: the experiment page it opens

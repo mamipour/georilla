@@ -23,13 +23,15 @@ from backend.app.models import (
     Pathway,
     Project,
     Question,
+    Run,
 )
-from backend.app.services import worlds
+from backend.app.services import observe, worlds
 from backend.app.services.observe import _default_world
 from backend.app.services.ownership import owned_project, owned_question
 
 STATUSES = ("open", "dismissed")
 LISTED = 100
+SHOWN_ANSWERS = 5      # answers linked per Question and engine on a Pathway's page
 
 
 def owned_pathway(db: Session, pathway_id: uuid.UUID, user) -> Pathway:
@@ -86,6 +88,37 @@ def rebuild(db: Session, user, project_id: uuid.UUID) -> dict:
     return graph.build(db, project)
 
 
+def _answers(db: Session, project: Project, detail: dict) -> list[dict]:
+    """The answers a Pathway rests on, per Question and engine, newest first.
+
+    They are the same Observations the graph was built from: completed, inside the window and made
+    under the project's search setting. Each carries the number the Question's page gives it, so
+    "Answer 3" is the same answer on both pages. They are read here, not stored with the Pathway.
+    """
+    pairs = {(q["id"], e["target"]) for q in detail.get("questions", []) for e in q["engines"]}
+    if not pairs:
+        return []
+    by_pair: dict[tuple[str, str], list[Run]] = {}
+    for run in db.scalars(select(Run).where(
+        Run.mode == "native", Run.question_id.in_({uuid.UUID(question_id) for question_id, _ in pairs}),
+    ).order_by(Run.created_at.desc(), Run.id)):
+        by_pair.setdefault((str(run.question_id), run.engine_target or ""), []).append(run)
+    since = graph.window_start()
+    out = []
+    for question in detail.get("questions", []):
+        for engine in question["engines"]:
+            listed = observe.in_mode(by_pair.get((question["id"], engine["target"]), []), project)[0][:observe.LISTED_RUNS]
+            answers = [
+                {"conversation_id": str(run.conversation_id), "number": len(listed) - index, "created_at": run.created_at,
+                 "mentioned": bool(run.metrics.get("mentioned")), "not_found": bool(run.metrics.get("not_found"))}
+                for index, run in enumerate(listed)
+                if run.status == "completed" and run.metrics and run.created_at >= since
+            ]
+            out.append({"question_id": question["id"], "target": engine["target"], "total": len(answers),
+                        "answers": answers[:SHOWN_ANSWERS]})
+    return out
+
+
 def get_pathway(db: Session, user, pathway_id: uuid.UUID) -> dict:
     pathway = owned_pathway(db, pathway_id, user)
     need, offering = db.get(Need, pathway.need_id), db.get(Offering, pathway.offering_id)
@@ -109,6 +142,7 @@ def get_pathway(db: Session, user, pathway_id: uuid.UUID) -> dict:
     ]
     return {
         **_row(pathway, need, offering, len(experiments)), "detail": pathway.detail or {}, "edges": edges,
+        "answers": _answers(db, db.get(Project, pathway.project_id), pathway.detail or {}),
         "offering_summary": offering.summary, "offering_pages": list(offering.page_urls or []),
         "experiment_list": experiments, "world_ids": list(pathway.world_ids or []),
         "rewrites": [_rewrite(job) for job in _rewrites(db, pathway.id)],
