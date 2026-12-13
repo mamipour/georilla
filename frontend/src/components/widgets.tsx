@@ -5,11 +5,14 @@ import { cn } from "@/lib/utils";
 
 /** One headline figure with what it means underneath. The figure links to the list behind it. */
 export function StatCard({
-  label, value, note, to, icon: Icon, children,
+  label, value, note, to, icon: Icon, info, children,
 }: {
   label: string;
   value: ReactNode;
+  /** One line under the value. A longer explanation goes in `info`. */
   note?: ReactNode;
+  /** An InfoTip shown beside the label. */
+  info?: ReactNode;
   to?: string;
   icon?: LucideIcon;
   children?: ReactNode;
@@ -19,6 +22,7 @@ export function StatCard({
       <dt>
         {Icon ? <span className="stat-card-icon" aria-hidden><Icon size={15} /></span> : null}
         {label}
+        {info}
       </dt>
       <dd className="stat-card-value">{to ? <Link to={to}>{value}</Link> : value}</dd>
       {children ? <dd className="my-1">{children}</dd> : null}

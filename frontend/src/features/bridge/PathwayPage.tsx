@@ -128,9 +128,16 @@ export function PathwayPage() {
           >
             {data.openness === null ? null : <Bar value={data.openness} />}
           </StatCard>
-          <StatCard icon={Waypoints} label="Reach" value={String(data.reach)} note={data.reach
-              ? "Other questions, counted once per engine, where the engine ran the same searches or cited the same pages. A fix here may help them too"
-              : "No other question shares its searches or the pages its answers cite"} />
+          <StatCard
+            icon={Waypoints} label="Reach" value={String(data.reach)}
+            note={data.reach ? "Other questions that share its searches or cited pages" : "No other question shares its searches or cited pages"}
+            info={
+              <InfoTip label="About reach">
+                <p>Other questions, counted once per engine, where the engine ran the same searches or cited the same pages.</p>
+                <p>A fix here may help them too. 0 means nothing is shared.</p>
+              </InfoTip>
+            }
+          />
         </dl>
         {detail.runs < 3 ? (
           <p className="notice text-sm">
