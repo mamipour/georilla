@@ -112,3 +112,40 @@ for. Candidates that earlier versions made from searches are still stored but no
 - `backend/app/discover/jobs.py`: saving questions and needs
 - `backend/app/discover/similar.py`: recognising repeats
 - `backend/app/discover/searches.py`: engine searches
+
+## 4. Reviewing the candidates (Discover page)
+
+You decide which questions to track, under **Candidates**. No model is called.
+
+Each candidate shows the question, where it came from, how direct it is and, if it was written
+for a need, that need.
+
+| You do | What happens |
+| --- | --- |
+| **Accept** | It moves to **Questions**, keeps its need, and can be observed and used in experiments |
+| **Reject** | It goes to **Rejected** and is not proposed again, even reworded |
+| **Put back** | A rejected question returns to the candidates |
+
+Click the list to use the keyboard: J and K move, A accepts, R rejects. **Reject all shown**
+clears a whole group after a second click. The page has no "accept all".
+
+### Worth knowing
+
+- Accepting asks nothing. No engine is called until you observe or switch on the daily schedule.
+- Each accepted question costs money every time it is observed. With 5 runs on 3 engines,
+  10 questions make 150 runs, against a daily limit of 200.
+- An experiment needs at least five questions for a verdict.
+
+### After accepting (Questions page)
+
+- **Edit:** earlier answers stay counted under the new wording.
+- **Remove:** one click, no confirmation. The question and its answers are kept, and it can be
+  brought back with **Put back** under **Removed**, below the table. Putting back is refused if
+  the same question has been added again.
+
+### Code
+
+- `backend/app/services/discover.py`: accept, reject and put back
+- `backend/app/services/experiments.py`: edit, remove and restore
+- `frontend/src/features/discover/DiscoverPage.tsx`: the review screen
+- `frontend/src/features/experiments/QuestionsPage.tsx`: the question list

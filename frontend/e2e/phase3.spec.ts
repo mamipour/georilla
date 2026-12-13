@@ -101,6 +101,15 @@ test("a person adds an engine search as a question, and reviews what discover pr
   await expect(page.getByRole("link", { name: "8 candidate questions to review" })).toBeVisible();
   await shot(page, "questions-after-review");
 
+  // Removing a question can be undone.
+  await table.getByRole("button", { name: `Remove: ${MINED}` }).click();
+  await expect(table.getByRole("row")).toHaveCount(7);
+  await page.getByText("Removed (1)").click();
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.getByRole("button", { name: `Put back: ${MINED}` }).click();
+  await expect(table.getByRole("row")).toHaveCount(8);
+  await expect(page.getByText(/^Removed \(/)).toHaveCount(0);
+
   // What is left from one source can be rejected in one go, after a second click, and put back later.
   await page.getByRole("link", { name: "8 candidate questions to review" }).click();
   await candidates.getByRole("button", { name: "From your site 4" }).click();

@@ -65,6 +65,35 @@ def list_questions(db: Session, user, project_id: uuid.UUID) -> list[Question]:
     ))
 
 
+def list_removed_questions(db: Session, user, project_id: uuid.UUID) -> list[Question]:
+    """Accepted Questions that were removed, the last removed first."""
+    owned_project(db, project_id, user)
+    return list(db.scalars(
+        select(Question)
+        .where(Question.project_id == project_id, Question.archived_at.is_not(None), Question.status == "accepted")
+        .order_by(Question.archived_at.desc(), Question.id)
+    ))
+
+
+def restore_question(db: Session, user, question_id: uuid.UUID) -> Question:
+    """Put a removed Question back, with the answers it already has. Refused when the same
+    words were added again in the meantime."""
+    row = db.get(Question, question_id)
+    if row is None:
+        raise HTTPException(404, "not_found")
+    owned_project(db, row.project_id, user)
+    if row.archived_at is None:
+        return row
+    if db.scalar(select(Question.id).where(
+        Question.project_id == row.project_id, Question.archived_at.is_(None), Question.status == "accepted",
+        func.lower(Question.text) == row.text.lower(),
+    ).limit(1)):
+        raise HTTPException(409, "question_exists")
+    row.archived_at = None
+    db.flush()
+    return row
+
+
 def _clean_text(text: str) -> str:
     text = " ".join(text.split())
     if not text:

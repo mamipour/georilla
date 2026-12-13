@@ -1,4 +1,4 @@
-import { Check, Pencil, Plus, Radar, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Radar, Trash2, X, Undo2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -76,6 +76,15 @@ export function QuestionsPage() {
     mutationFn: (id: string) => api(`/api/v1/questions/${id}`, { method: "DELETE" }),
     onSuccess: done,
     onError: fail("Could not remove the question"),
+  });
+  // Under the list's key, so removing and putting back refresh both.
+  const removed = useQuery({
+    queryKey: [...key, "removed"],
+    queryFn: () => api<{ questions: Question[] }>(`/api/v1/projects/${projectId}/questions/removed`),
+  });
+  const restore = useMutation({
+    mutationFn: (id: string) => api(`/api/v1/questions/${id}/restore`, { method: "POST" }),
+    onSuccess: done,
   });
 
   const stats = useQuery({
@@ -276,6 +285,21 @@ export function QuestionsPage() {
               </tbody>
             </table>
           </section>
+        ) : null}
+        {removed.data?.questions.length ? (
+          <details className="text-sm">
+            <summary className="muted cursor-pointer">Removed ({removed.data.questions.length})</summary>
+            {/* Here and not at the top of the page, where a long list would hide it. */}
+            {restore.error ? <p role="alert" className="danger mt-2">{restore.error instanceof ApiError ? restore.error.message : "Could not put the question back"}</p> : null}
+            <ul className="mt-2 grid gap-1" aria-label="Removed questions">
+              {removed.data.questions.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="min-w-0 flex-1">{row.text}</span>
+                  <Button type="button" variant="ghost" size="sm" disabled={restore.isPending} aria-label={`Put back: ${row.text}`} onClick={() => restore.mutate(row.id)}><Undo2 aria-hidden />Put back</Button>
+                </li>
+              ))}
+            </ul>
+          </details>
         ) : null}
       </div>
     </div>

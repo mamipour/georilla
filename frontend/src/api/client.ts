@@ -47,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   question_required: "Write a question first.",
   question_text_required: "Write the question first.",
   question_text_too_long: "The question is too long (2,000 characters at most).",
+  question_exists: "That question is already in the list.",
   questions_required: "Choose at least one question.",
   question_not_in_project: "One of the questions belongs to another project.",
   experiment_name_required: "Give the experiment a name.",

@@ -48,6 +48,17 @@ def list_questions(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str
     return {"questions": [QuestionOut(**row) for row in discover.describe(db, rows)]}
 
 
+@router.get("/projects/{project_id}/questions/removed")
+def list_removed_questions(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str, list[QuestionOut]]:
+    rows = svc.list_removed_questions(db, user, project_id)
+    return {"questions": [QuestionOut(**row) for row in discover.describe(db, rows)]}
+
+
+@router.post("/questions/{question_id}/restore")
+def restore_question(question_id: uuid.UUID, user: AuthedUser, db: DB) -> QuestionOut:
+    return _question(db, svc.restore_question(db, user, question_id))
+
+
 @router.post("/projects/{project_id}/questions", status_code=201)
 def create_question(project_id: uuid.UUID, body: QuestionIn, user: AuthedUser, db: DB) -> QuestionOut:
     return _question(db, svc.create_question(db, user, project_id, body.text, body.tags, body.origin, body.parent_question_id))

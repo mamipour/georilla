@@ -176,6 +176,31 @@ def test_adding_a_search_that_an_earlier_version_proposed_accepts_that_candidate
     assert kept.json()["parent"] == {"id": asked, "text": ASKED}
 
 
+# ── Removing ──────────────────────────────────────────────────────────────────
+
+def test_a_removed_question_can_be_put_back_with_what_it_had(client, db):
+    ws = Workspace(client)
+    first, second = question(ws), question(ws, "Which crm suits a two-person shop?")
+
+    def texts(path="questions"):
+        return [q["id"] for q in client.get(f"/api/v1/projects/{ws.project_id}/{path}").json()["questions"]]
+
+    assert client.delete(f"/api/v1/questions/{first}").status_code == 200
+    assert texts() == [second] and texts("questions/removed") == [first]
+    back = ws.post(f"/questions/{first}/restore", {})
+    assert back.status_code == 200 and back.json()["id"] == first
+    assert texts() == [first, second] and texts("questions/removed") == []
+    # Putting back a question that was never removed changes nothing.
+    assert ws.post(f"/questions/{first}/restore", {}).status_code == 200
+
+    # Typed again in the meantime: the old row stays removed, so the question is not there twice.
+    client.delete(f"/api/v1/questions/{first}")
+    again = question(ws)
+    refused = ws.post(f"/questions/{first}/restore", {})
+    assert refused.status_code == 409 and refused.json()["detail"] == "question_exists"
+    assert texts() == [second, again] and texts("questions/removed") == [first]
+
+
 # ── Offerings ─────────────────────────────────────────────────────────────────
 
 def test_offering_terms_and_brand_names_decide_directness_of_every_question(client):
@@ -395,6 +420,8 @@ def test_another_person_cannot_read_or_review_discover(client, db):
         assert other.post(f"/api/v1/projects/{ws.project_id}/candidates/review", json={"question_ids": [mine], "decision": "accept"}).status_code == 403
         assert other.post(f"/api/v1/projects/{ws.project_id}/discover/jobs", json={"kind": "discover_offerings"}).status_code == 403
         assert other.patch(f"/api/v1/offerings/{offering}", json={"name": "x"}).status_code == 403
+        assert other.get(f"/api/v1/projects/{ws.project_id}/questions/removed").status_code == 403
+        assert other.post(f"/api/v1/questions/{mine}/restore").status_code == 403
         # A candidate of another project cannot be reviewed through one's own.
         theirs = other.post("/api/v1/projects", json={"name": "Theirs", "website_url": "theirs.example"}).json()["id"]
         assert other.post(f"/api/v1/projects/{theirs}/candidates/review", json={"question_ids": [mine], "decision": "accept"}).status_code == 404
