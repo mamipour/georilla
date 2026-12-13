@@ -149,3 +149,48 @@ clears a whole group after a second click. The page has no "accept all".
 - `backend/app/services/experiments.py`: edit, remove and restore
 - `frontend/src/features/discover/DiscoverPage.tsx`: the review screen
 - `frontend/src/features/experiments/QuestionsPage.tsx`: the question list
+
+## 5. Observing (asking the real engines)
+
+GeoRilla asks real AI engines your accepted questions. You start it in one of three ways:
+
+| How | Where | What is asked |
+| --- | --- | --- |
+| **Observe all** | Questions page | Every accepted question |
+| **Observe now** | A question's own page: click its text on the Questions page | That question |
+| Daily schedule (off unless you switch it on) | Settings → AI engines and the daily schedule | Every accepted question, every 24 hours |
+
+### What happens
+
+1. Runs are queued: questions × engines × runs per question (5 unless you change it). The engines
+   are the ones you ticked, or every engine that has an API key on the server.
+2. The background worker takes them one at a time. It sends the question to the engine with web
+   search available, and tells it nothing about you.
+3. The raw answer is saved, with its searches and sources, and then read.
+
+| Result | Meaning |
+| --- | --- |
+| **Searched the web** | The engine searched before answering |
+| **Named you** | Your brand name, or one of your other names, is in the answer |
+| **Cited you** | It cites a page on one of your domains |
+| **Open ground** | No competitor is named or cited. Empty until you add one |
+
+When a name could also be an ordinary word, one extra small model call checks what it meant.
+
+### Worth knowing
+
+- Every run is a paid call. The two buttons start at once, with no confirmation.
+- **Daily limit:** 200 runs per project per day (UTC). If what you start does not fit in what is
+  left, nothing is queued. The schedule queues as many as fit. Failed runs count too.
+- Answers to the same question vary, which is why each is asked several times.
+- **Search:** normally the engine decides, and may answer from memory. A setting can force it:
+  ChatGPT must then search, Claude is only asked to, and Perplexity cannot be forced. Runs made
+  under the other setting are kept but not counted.
+- These are answers from the engines' APIs. The ChatGPT or Claude apps may answer differently.
+
+### Code
+
+- `backend/app/services/observe.py`: queueing, the limit and the schedule
+- `backend/app/observe/targets.py`: the engines
+- `backend/app/observe/runner.py`: one run and how its answer is read
+- `backend/app/jobs/worker.py`: the background worker

@@ -239,7 +239,7 @@ export function QuestionsPage() {
                           </form>
                         ) : (
                           <>
-                            <Link className="hover:underline" to={`/projects/${projectId}/questions/${row.id}`}>{row.text}</Link>
+                            <Link className="link" to={`/projects/${projectId}/questions/${row.id}`}>{row.text}</Link>
                             <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                               {row.origin !== "manual" ? <Tooltip content={ORIGIN_HINT[row.origin]}><span className="class-pill">{ORIGIN_LABEL[row.origin] ?? row.origin}</span></Tooltip> : null}
                               {row.directness ? (
