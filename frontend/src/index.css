@@ -47,10 +47,11 @@
   --primary-press: #1a45c4;
   --primary-disabled: #b9c9f5;
   --primary-foreground: #ffffff;
-  /* The filled button: the same soft blue with dark text as in dark mode. */
-  --button-primary: #8eb0ff;
-  --button-primary-hover: #7a9ff7;
-  --button-primary-text: #0d1320;
+  /* The filled button is the strongest thing on the page in both themes: dark ink on a light
+     page, light blue on a dark one. A soft blue fill looked faded on white. */
+  --button-primary: #0f172a;
+  --button-primary-hover: #1e293b;
+  --button-primary-text: #ffffff;
   --danger-border: rgba(185, 28, 28, 0.3);
   --danger-soft: #fef2f2;
   /* The navigation follows the theme: light beside a light page, dark beside a dark one. */

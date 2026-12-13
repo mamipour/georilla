@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 /** Every button in the app, after shadcn/ui's Button: a few variants and sizes, nothing else.
  *
- *  - default: the one main action in a section (filled blue).
+ *  - default: the one main action in a section (filled blue; grey until it can be used).
  *  - tinted: an action repeated on every row, such as Accept (soft blue).
  *  - secondary: the second choice beside a main action, such as Cancel or Reject (soft grey).
  *  - outline: toolbar and header actions.
@@ -27,7 +27,9 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-[var(--button-primary)] text-[var(--button-primary-text)] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:bg-[var(--button-primary-hover)]",
+        // Not ready yet, it is plain grey: a faded blue reads as ready on a white page. While it is
+        // working (aria-busy) it keeps its blue.
+        default: "bg-[var(--button-primary)] text-[var(--button-primary-text)] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] hover:bg-[var(--button-primary-hover)] disabled:not-aria-busy:bg-[var(--neutral-soft-hover)] disabled:not-aria-busy:text-[var(--muted)] disabled:not-aria-busy:opacity-70 disabled:not-aria-busy:shadow-none",
         tinted: "bg-[var(--primary-soft)] text-[var(--primary)] hover:bg-[var(--primary-soft-hover)]",
         secondary: "bg-[var(--neutral-soft)] text-[var(--foreground)] hover:bg-[var(--neutral-soft-hover)]",
         outline: "border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--hover)]",
