@@ -60,12 +60,6 @@ def start_discover_job(project_id: uuid.UUID, body: DiscoverStartIn, user: Authe
     return svc.start(db, user, project_id, body.kind)
 
 
-@router.post("/projects/{project_id}/discover/mine")
-def mine_searches(project_id: uuid.UUID, user: AuthedUser, db: DB) -> dict:
-    """Turn stored engine searches into candidates. No model call; safe to repeat."""
-    return svc.mine(db, user, project_id)
-
-
 @router.get("/projects/{project_id}/candidates")
 def list_candidates(
     project_id: uuid.UUID, user: CurrentUser, db: DB,

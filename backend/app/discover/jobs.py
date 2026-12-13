@@ -17,7 +17,7 @@ from backend.app.adapters.engine import EngineError, cost_of
 from backend.app.config import settings
 from backend.app.db import session_scope
 from backend.app.discover import directness as rule
-from backend.app.discover import generate, mining
+from backend.app.discover import generate
 from backend.app.discover.generate import Business, GenerationError
 from backend.app.discover.similar import (
     QuestionIndex,
@@ -184,8 +184,7 @@ def _save_offerings(project_id: uuid.UUID, suggested: list[dict]) -> dict:
 def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tuple[dict, list[dict]]]) -> dict:
     with session_scope() as db:
         project = db.get(Project, project_id)
-        lock_project(db, project_id)                      # no observation mines this project meanwhile
-        mined = mining.mine_project(db, project_id)       # stored searches first, so they are not proposed twice
+        lock_project(db, project_id)
         index = QuestionIndex(db, project_id)
         brand, terms = rule.brand_names(project), rule.offering_terms(db, project_id)
         counts = {"seeded": 0, "generated": 0, "duplicates": 0, "needs_created": 0}
@@ -231,6 +230,5 @@ def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tup
                     propose(text, "generated", need.id)
     return {
         "candidates_seeded": counts["seeded"], "candidates_generated": counts["generated"],
-        "candidates_mined": mined["candidates"], "duplicates_skipped": counts["duplicates"],
-        "needs_created": counts["needs_created"],
+        "duplicates_skipped": counts["duplicates"], "needs_created": counts["needs_created"],
     }

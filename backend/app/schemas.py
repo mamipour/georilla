@@ -373,6 +373,8 @@ class QuestionIn(BaseModel):
     tags: list[str] = []
     # "mined": taken from a search query a real engine issued for another Question.
     origin: Literal["manual", "mined"] = "manual"
+    # With "mined": the Question the engine was answering when it ran the search.
+    parent_question_id: uuid.UUID | None = None
 
 class QuestionPatch(BaseModel):
     text: str | None = None
@@ -412,8 +414,6 @@ class QuestionOut(BaseModel):
     directness: str | None = None       # direct | adjacent | indirect; null without Offering terms
     need: NeedRef | None = None
     parent: QuestionRef | None = None   # for a mined Question: the Question that was being answered
-    searched_in_runs: int = 0           # runs in which a real engine issued this as a search
-    searched_by: list[str] = []
     reviewed_at: datetime | None = None
     created_at: datetime
 

@@ -623,7 +623,7 @@ class Question(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
     text: Mapped[str] = mapped_column(Text)
     # How it was found: "manual" (typed), "seeded" (from the site), "generated" (from a Need),
-    # "mined" (a search an engine issued while answering another Question).
+    # "mined" (a search an engine ran, which a person added as a Question).
     origin: Mapped[str] = mapped_column(String(20), default="manual")
     # "candidate" | "accepted" | "rejected"
     status: Mapped[str] = mapped_column(String(20), default="accepted")
@@ -633,7 +633,7 @@ class Question(Base):
     # parent's when the graph is built.
     need_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("needs.id"), index=True)
     need_basis: Mapped[str | None] = mapped_column(String(20))
-    # For a mined Question: the Question whose observation first produced the search.
+    # For a mined Question: the Question that was being answered when the engine ran the search.
     parent_question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"))
     # "direct" (names the brand) | "adjacent" (names an Offering's category, not the brand) |
     # "indirect" (names neither). Null while the project has no Offering terms to tell them apart.
@@ -868,8 +868,7 @@ class RunQuery(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("runs.id"), index=True)
     position: Mapped[int] = mapped_column(Integer)
     query: Mapped[str] = mapped_column(Text)
-    # Set by mining: the Question this search was recognised as (an existing one, in the same
-    # or other words) or the candidate created from it. Null until mining has looked at it.
+    # No longer written. Earlier versions recorded here the candidate made from the search.
     question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

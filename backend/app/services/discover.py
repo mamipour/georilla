@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 
 from backend.app.adapters import engine as engines
 from backend.app.discover import directness as rule
-from backend.app.discover import generate, jobs, mining
-from backend.app.models import Job, Need, Offering, Project, Question, Run, RunQuery
+from backend.app.discover import generate, jobs
+from backend.app.discover.searches import offered
+from backend.app.models import Job, Need, Offering, Project, Question
 from backend.app.services.ownership import owned_project
 
 DECISIONS = {"accept": "accepted", "reject": "rejected", "reopen": "candidate"}
@@ -93,36 +94,23 @@ def archive_offering(db: Session, user, offering_id: uuid.UUID) -> uuid.UUID:
 # ── Questions as Discover shows them ──────────────────────────────────────────
 
 def describe(db: Session, questions: list[Question]) -> list[dict]:
-    """Each Question with the Need it expresses, the Question it was mined from, and how
-    often real engines issued it as a search."""
+    """Each Question with the Need it expresses and, for one added from an engine's search,
+    the Question that was being answered."""
     if not questions:
         return []
-    ids = [q.id for q in questions]
     needs = {n.id: n for n in db.scalars(select(Need).where(Need.id.in_({q.need_id for q in questions if q.need_id})))}
     parents = {p.id: p for p in db.scalars(
         select(Question).where(Question.id.in_({q.parent_question_id for q in questions if q.parent_question_id}))
     )}
-    seen: dict[uuid.UUID, dict] = {}
-    for question_id, run_id, target in db.execute(
-        select(RunQuery.question_id, RunQuery.run_id, Run.engine_target)
-        .join(Run, Run.id == RunQuery.run_id).where(RunQuery.question_id.in_(ids))
-    ):
-        entry = seen.setdefault(question_id, {"runs": set(), "engines": set()})
-        entry["runs"].add(run_id)
-        if target:
-            entry["engines"].add(target)
     out = []
     for q in questions:
-        need, parent, found = needs.get(q.need_id), parents.get(q.parent_question_id), seen.get(q.id)
+        need, parent = needs.get(q.need_id), parents.get(q.parent_question_id)
         out.append({
             "id": q.id, "project_id": q.project_id, "text": q.text, "origin": q.origin, "status": q.status,
             "tags": list(q.tags or []), "directness": q.directness, "created_at": q.created_at,
             "reviewed_at": q.reviewed_at,
             "need": {"id": need.id, "text": need.text, "offering_id": need.offering_id} if need else None,
             "parent": {"id": parent.id, "text": parent.text} if parent else None,
-            # Searched for by real engines: in how many runs, and by which engines.
-            "searched_in_runs": len(found["runs"]) if found else 0,
-            "searched_by": sorted(found["engines"]) if found else [],
         })
     return out
 
@@ -133,14 +121,10 @@ def list_candidates(db: Session, user, project_id: uuid.UUID, status: str = "can
         raise HTTPException(422, "status_not_allowed")
     rows = list(db.scalars(
         select(Question).where(
-            Question.project_id == project_id, Question.archived_at.is_(None), Question.status == status,
+            Question.project_id == project_id, Question.archived_at.is_(None), Question.status == status, offered(),
         ).order_by(Question.created_at, Question.id)
     ))
-    described = describe(db, rows)
-    # Questions written for the project come first, in the order they were proposed. The searches
-    # engines ran follow, the ones most runs issued first: they are search words, not questions.
-    described.sort(key=lambda row: (row["origin"] == "mined", -row["searched_in_runs"]))
-    return described
+    return describe(db, rows)
 
 
 def review(db: Session, user, project_id: uuid.UUID, question_ids: list[uuid.UUID], decision: str) -> dict:
@@ -187,12 +171,12 @@ def overview(db: Session, user, project_id: uuid.UUID) -> dict:
     project = owned_project(db, project_id, user)
     offerings = list_offerings(db, user, project_id)
     by_status = dict(db.execute(
-        select(Question.status, func.count()).where(Question.project_id == project_id, Question.archived_at.is_(None))
+        select(Question.status, func.count()).where(Question.project_id == project_id, Question.archived_at.is_(None), offered())
         .group_by(Question.status)
     ).all())
     by_origin = dict(db.execute(
         select(Question.origin, func.count()).where(
-            Question.project_id == project_id, Question.archived_at.is_(None), Question.status == "candidate",
+            Question.project_id == project_id, Question.archived_at.is_(None), Question.status == "candidate", offered(),
         ).group_by(Question.origin)
     ).all())
     latest = db.scalar(select(Job).where(Job.project_id == project_id, Job.kind.in_(jobs.KINDS))
@@ -208,7 +192,6 @@ def overview(db: Session, user, project_id: uuid.UUID) -> dict:
         "candidates": by_status.get("candidate", 0), "rejected": by_status.get("rejected", 0),
         "accepted": by_status.get("accepted", 0),
         "candidates_by_origin": by_origin,
-        "unmined_searches": mining.unmined_count(db, project_id),
         "model": generate.model(), "model_configured": engines.configured(),
         "model_calls": {
             jobs.OFFERINGS: jobs.model_calls(jobs.OFFERINGS, len(offerings)),
@@ -235,6 +218,3 @@ def start(db: Session, user, project_id: uuid.UUID, kind: str) -> dict:
     return _job(job)
 
 
-def mine(db: Session, user, project_id: uuid.UUID) -> dict:
-    owned_project(db, project_id, user)
-    return mining.mine_project(db, project_id)

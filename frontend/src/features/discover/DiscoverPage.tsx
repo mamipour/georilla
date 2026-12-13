@@ -1,4 +1,4 @@
-import { Check, Pencil, Plus, Search, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { Check, Pencil, Plus, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -15,7 +15,6 @@ import {
   type JobKind,
   type Offering,
 } from "@/features/discover/types";
-import type { EngineTarget } from "@/features/observe/types";
 import { PageHeading } from "@/components/sections";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { Button, buttonVariants } from "@/components/Button";
@@ -64,11 +63,6 @@ export function DiscoverPage() {
       api(`/api/v1/projects/${projectId}/discover/jobs`, { method: "POST", body: JSON.stringify({ kind }) }),
     onSuccess: refresh,
     onError: fail("Could not start"),
-  });
-  const mine = useMutation({
-    mutationFn: () => api(`/api/v1/projects/${projectId}/discover/mine`, { method: "POST" }),
-    onSuccess: refresh,
-    onError: fail("Could not read the engine searches"),
   });
 
   const calls = (kind: JobKind) => data?.model_calls[kind] ?? 1;
@@ -124,18 +118,6 @@ export function DiscoverPage() {
               {blocked || plural(calls("discover_questions"), "model call")}
             </span>
           </div>
-          {data?.unmined_searches ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Tooltip content="Turns the searches real engines ran while answering your questions into candidates. No model call.">
-                <Button type="button" variant="outline" disabled={mine.isPending} onClick={() => mine.mutate()}><Search aria-hidden />
-                  Read engine searches
-                </Button>
-              </Tooltip>
-              <span className="muted text-sm">
-                {plural(data.unmined_searches, "engine search", "engine searches")} not read yet
-              </span>
-            </div>
-          ) : null}
           {job ? (
             <p className="text-sm" role="status">
               {working
@@ -295,12 +277,11 @@ function Offerings({
   );
 }
 
-type Filter = "all" | "seeded" | "generated" | "mined";
+type Filter = "all" | "seeded" | "generated";
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "seeded", label: "From your site" },
   { key: "generated", label: "From a need" },
-  { key: "mined", label: "Engine searches" },
 ];
 
 function Candidates({
@@ -327,11 +308,6 @@ function Candidates({
     enabled: Boolean(overview?.rejected),
     queryFn: () => api<{ candidates: Candidate[] }>(`/api/v1/projects/${projectId}/candidates?status=rejected`),
   });
-  const engines = useQuery({
-    queryKey: ["engine-targets"],
-    queryFn: () => api<{ targets: EngineTarget[] }>("/api/v1/engine-targets"),
-  });
-  const engineName = (key: string) => engines.data?.targets.find((target) => target.key === key)?.engine ?? key;
 
   const review = useMutation({
     mutationFn: (input: { ids: string[]; decision: "accept" | "reject" | "reopen"; text: string }) =>
@@ -403,7 +379,7 @@ function Candidates({
       {candidates.isPending ? <p className="muted text-sm">Loading…</p> : null}
       {candidates.isSuccess && rows.length === 0 ? (
         <p className="muted text-sm">
-          {all.length ? "No candidates from this source." : "No candidates. Use “Find questions” above, or observe a question: every search an engine runs becomes a candidate."}
+          {all.length ? "No candidates from this source." : "No candidates. Use “Find questions” above, or add your own on the Questions page."}
         </p>
       ) : null}
       {rows.length ? (
@@ -438,17 +414,6 @@ function Candidates({
                       </Tooltip>
                     ) : null}
                     {row.need ? <span className="muted">Need: {row.need.text}</span> : null}
-                    {row.parent ? (
-                      <span className="muted">
-                        Searched while answering{" "}
-                        <Link className="link" to={`/projects/${projectId}/questions/${row.parent.id}`}>{row.parent.text}</Link>
-                      </span>
-                    ) : null}
-                    {row.searched_in_runs ? (
-                      <span className="muted">
-                        · in {plural(row.searched_in_runs, "run")} by {row.searched_by.map(engineName).join(", ")}
-                      </span>
-                    ) : null}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">

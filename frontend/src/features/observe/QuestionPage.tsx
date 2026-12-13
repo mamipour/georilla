@@ -81,7 +81,7 @@ export function QuestionPage() {
         ) : null}
 
         {targets.map((target) => (
-          <TargetSection key={target.target} target={target} projectId={projectId} simulatedRuns={data?.simulated_runs ?? 0} hasCompetitors={data?.has_competitors ?? false} />
+          <TargetSection key={target.target} target={target} projectId={projectId} questionId={questionId} simulatedRuns={data?.simulated_runs ?? 0} hasCompetitors={data?.has_competitors ?? false} />
         ))}
         <AnswerPanel
           projectId={projectId}
@@ -94,7 +94,7 @@ export function QuestionPage() {
   );
 }
 
-function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { target: TargetObservations; projectId: string; simulatedRuns: number; hasCompetitors: boolean }) {
+function TargetSection({ target, projectId, questionId, simulatedRuns, hasCompetitors }: { target: TargetObservations; projectId: string; questionId: string; simulatedRuns: number; hasCompetitors: boolean }) {
   const runs = target.runs;
   const collecting = target.active > 0;
   return (
@@ -193,7 +193,7 @@ function TargetSection({ target, projectId, simulatedRuns, hasCompetitors }: { t
                     <li key={row.query} className="flex items-baseline gap-2">
                       <span className="min-w-0 flex-1 break-words">{row.query}</span>
                       <span className="muted shrink-0">{row.runs} run{row.runs === 1 ? "" : "s"}</span>
-                      <KeepQuery projectId={projectId} query={row.query} />
+                      <KeepQuery projectId={projectId} questionId={questionId} query={row.query} />
                     </li>
                   ))}
                 </ul>
@@ -321,12 +321,12 @@ function searchHint(target: TargetObservations): string {
 }
 
 /** Keep a search the engine ran as a question of its own, so it gets observed too. */
-function KeepQuery({ projectId, query }: { projectId: string; query: string }) {
+function KeepQuery({ projectId, questionId, query }: { projectId: string; questionId: string; query: string }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<"idle" | "added" | "exists" | "failed">("idle");
   const keep = useMutation({
     mutationFn: () =>
-      api(`/api/v1/projects/${projectId}/questions`, { method: "POST", body: JSON.stringify({ text: query, origin: "mined" }) }),
+      api(`/api/v1/projects/${projectId}/questions`, { method: "POST", body: JSON.stringify({ text: query, origin: "mined", parent_question_id: questionId }) }),
     onSuccess: () => {
       setState("added");
       void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });

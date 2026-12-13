@@ -98,9 +98,7 @@ export function QuestionsPage() {
     queryKey: ["discover", projectId],
     queryFn: () => api<DiscoverOverview>(`/api/v1/projects/${projectId}/discover`),
   });
-  // Search words engines ran are counted apart from the questions written for the project.
-  const searches = discover.data?.candidates_by_origin.mined ?? 0;
-  const waiting = (discover.data?.candidates ?? 0) - searches;
+  const waiting = discover.data?.candidates ?? 0;
 
   const engines = useQuery({
     queryKey: ["engine-targets"],
@@ -157,14 +155,10 @@ export function QuestionsPage() {
           </div>
         </div>
         <p className="muted text-sm">The customer questions you want to be the answer to.</p>
-        {waiting || searches ? (
+        {waiting ? (
           <p className="text-sm" role="status">
-            <Link className="link" to={`/projects/${projectId}/discover`}>
-              {waiting
-                ? `${waiting} candidate question${waiting === 1 ? "" : "s"} to review`
-                : `${searches} engine search${searches === 1 ? "" : "es"} to look through`}
-            </Link>{" "}
-            in Discover{waiting && searches ? `, and ${searches} engine search${searches === 1 ? "" : "es"}` : ""}.
+            <Link className="link" to={`/projects/${projectId}/discover`}>{waiting} candidate question{waiting === 1 ? "" : "s"} to review</Link>{" "}
+            in Discover.
           </p>
         ) : null}
         <form onSubmit={onSubmit} className="panel grid gap-3 p-4" aria-label="Add questions">

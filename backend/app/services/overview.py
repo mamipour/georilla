@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from backend.app.discover.searches import offered
 from backend.app.measure.identity import host_of
 from backend.app.models import (
     Competitor,
@@ -146,13 +147,9 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
     active = sum(1 for r in runs if r.status in ("queued", "running"))
     engines = [t for t in registry.TARGETS.values() if registry.configured(t)]
 
-    waiting_by_origin = dict(db.execute(select(Question.origin, func.count(Question.id)).where(
-        Question.project_id == project.id, Question.archived_at.is_(None), Question.status == "candidate",
-    ).group_by(Question.origin)).all())
-    candidates = sum(waiting_by_origin.values())
-    # A search an engine ran is kept apart from the questions written for the project: it is the
-    # engine's search words, so the count of questions to review does not include it.
-    searches = waiting_by_origin.get("mined", 0)
+    candidates = db.scalar(select(func.count(Question.id)).where(
+        Question.project_id == project.id, Question.archived_at.is_(None), Question.status == "candidate", offered(),
+    )) or 0
 
     waiting: list[dict] = []
 
@@ -162,7 +159,7 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
     if not questions:
         wait("add_questions")
     if candidates:
-        wait("review_candidates", count=candidates - searches, searches=searches)
+        wait("review_candidates", count=candidates)
     if not engines:
         wait("no_engine_key")
     never = len(tracked - asked_at_all)

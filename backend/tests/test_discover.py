@@ -1,5 +1,6 @@
-"""Discover: directness, duplicates, mining of engine searches, generation jobs and review."""
+"""Discover: directness, duplicates, engine searches, generation jobs and review."""
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -9,9 +10,10 @@ from backend.app.adapters import engine as engine_adapter
 from backend.app.adapters import fixture
 from backend.app.adapters.engine import EngineError, Turn
 from backend.app.config import settings
-from backend.app.discover import generate, mining
+from backend.app.discover import generate
 from backend.app.discover import jobs as discover_jobs
 from backend.app.discover.directness import directness, names_any
+from backend.app.discover.searches import searched_for
 from backend.app.discover.similar import QuestionIndex, normalise
 from backend.app.main import app
 from backend.app.models import Job, Need, Question, RunQuery
@@ -82,194 +84,96 @@ def test_the_same_question_is_recognised_in_other_spacing_case_and_punctuation(c
     assert index.match("how do I descale a kettle")[0] is None
 
 
-# ── Mining ────────────────────────────────────────────────────────────────────
+# ── Engine searches ───────────────────────────────────────────────────────────
 
-def test_engine_searches_become_candidates_once_and_a_rejection_sticks(client, db, monkeypatch):
+def observed(client, monkeypatch, **patches):
+    """A project with one Question, observed once on the scripted engines."""
     monkeypatch.setattr(settings, "fixture_mode", True)
+    for name, value in patches.items():
+        monkeypatch.setattr(fixture, name, value)
     ws = Workspace(client)
     asked = question(ws)
     assert ws.post(f"/questions/{asked}/observe", {"k": 1}).status_code == 202
     assert set(drain()) == {"completed"}
+    return ws, asked
 
-    found = candidates(ws)
-    assert [(c["text"], c["origin"], c["status"]) for c in found] == [(FOLLOW_UP, "mined", "candidate")]
-    mined = found[0]
-    assert mined["parent"] == {"id": asked, "text": ASKED}
-    assert mined["searched_in_runs"] == 1 and mined["searched_by"] == [PERPLEXITY]
-    assert mined["directness"] is None            # no Offering terms yet
-    # A search that repeats the Question is counted on the Question and proposes nothing.
+
+def keep(ws, text, parent=None):
+    body = {"text": text, "origin": "mined"} | ({"parent_question_id": parent} if parent else {})
+    return ws.post(f"/projects/{ws.project_id}/questions", body)
+
+
+def search_candidate(ws, db, parent, status="candidate", text=FOLLOW_UP):
+    """A candidate as earlier versions made one out of a search."""
+    row = Question(project_id=ws.project_id, text=text, origin="mined", status=status, parent_question_id=parent)
+    db.add(row)
+    db.commit()
+    return str(row.id)
+
+
+def test_an_engine_search_is_stored_but_never_proposed(client, db, monkeypatch):
+    ws, asked = observed(client, monkeypatch)
+    assert db.scalar(select(RunQuery.id).where(RunQuery.query == FOLLOW_UP).limit(1)) is not None
+    assert candidates(ws) == [] and overview(ws)["candidates"] == 0
     listed = client.get(f"/api/v1/projects/{ws.project_id}/questions").json()["questions"]
-    assert [(q["text"], q["searched_in_runs"]) for q in listed] == [(ASKED, 3)]
-    assert db.scalar(select(RunQuery.id).where(RunQuery.question_id.is_(None))) is None
-    assert overview(ws)["unmined_searches"] == 0 and overview(ws)["candidates_by_origin"] == {"mined": 1}
-
-    # A candidate is not observed, and cannot be put in an Experiment, before it is accepted.
-    assert ws.post(f"/questions/{mined['id']}/observe", {"k": 1}).json()["detail"] == "question_not_accepted"
-    refused = ws.post(f"/projects/{ws.project_id}/experiments", {
-        "name": "x", "baseline_world_id": ws.world_id, "treatment_world_id": ws.world_id,
-        "question_ids": [mined["id"]], "n": 1, "model": MODEL,
-    })
-    assert refused.status_code == 422 and refused.json()["detail"] == "question_not_accepted"
-
-    assert review(ws, [mined["id"]], "reject").json() == {"changed": 1, "decision": "reject"}
-    assert candidates(ws) == [] and [c["text"] for c in candidates(ws, "rejected")] == [FOLLOW_UP]
-    # The engines issue the same search again: nothing new is proposed.
-    assert ws.post(f"/questions/{asked}/observe", {"k": 1}).status_code == 202
-    drain()
-    assert candidates(ws) == []
-    assert candidates(ws, "rejected")[0]["searched_in_runs"] == 2
-
-    assert review(ws, [mined["id"]], "reopen").json()["changed"] == 1
-    assert review(ws, [mined["id"]], "accept").json()["changed"] == 1
-    listed = client.get(f"/api/v1/projects/{ws.project_id}/questions").json()["questions"]
-    assert [(q["text"], q["origin"], q["status"]) for q in listed] == [(ASKED, "manual", "accepted"), (FOLLOW_UP, "mined", "accepted")]
-    assert ws.post(f"/questions/{mined['id']}/observe", {"k": 1}).status_code == 202
-    drain()
-    # Review does nothing to a Question that is already accepted.
-    assert review(ws, [mined["id"]], "reject").json()["changed"] == 0
-    assert review(ws, [mined["id"]], "delete").status_code == 422
+    assert [q["text"] for q in listed] == [ASKED]
 
 
-def test_mining_again_finds_nothing_and_backfills_searches_stored_before_it_existed(client, db, monkeypatch):
-    monkeypatch.setattr(settings, "fixture_mode", True)
-    monkeypatch.setattr(mining, "mine_after_run", lambda project_id: None)     # as if observed before Discover existed
+def test_search_candidates_from_earlier_versions_are_kept_but_not_offered(client, db):
     ws = Workspace(client)
     asked = question(ws)
-    ws.post(f"/questions/{asked}/observe", {"k": 2})
-    drain()
-    assert candidates(ws) == [] and overview(ws)["unmined_searches"] == 8
+    waiting = search_candidate(ws, db, asked)
+    rejected = search_candidate(ws, db, asked, status="rejected", text="crm pricing for startups")
+    db.add(Question(project_id=ws.project_id, text="Which crm suits a two-person shop?", origin="seeded", status="candidate"))
+    db.commit()
 
-    assert ws.post(f"/projects/{ws.project_id}/discover/mine").json() == {"searches": 8, "candidates": 1}
-    assert ws.post(f"/projects/{ws.project_id}/discover/mine").json() == {"searches": 0, "candidates": 0}
-    assert [(c["text"], c["searched_in_runs"]) for c in candidates(ws)] == [(FOLLOW_UP, 2)]
-
-
-def test_a_search_that_rewords_the_question_asked_is_not_a_new_question(client, monkeypatch):
-    monkeypatch.setattr(settings, "fixture_mode", True)
-    reworded = ASKED.rstrip("?") + " right now"           # 0.89 like ASKED: under the duplicate bar, over the rewording bar
-    monkeypatch.setattr(fixture, "follow_up", lambda question: reworded)
-    ws = Workspace(client)
-    asked = question(ws)
-    ws.post(f"/questions/{asked}/observe", {"k": 1})
-    drain()
-    assert candidates(ws) == [] and overview(ws)["unmined_searches"] == 0
-
-    # The lower bar is only for the Question a search was issued for. Issued for another Question,
-    # the same search is something new the engine went looking for.
-    other = question(ws, "Which widgets last longest outdoors?")
-    ws.post(f"/questions/{other}/observe", {"k": 1})
-    drain()
-    assert [(c["text"], c["parent"]["id"]) for c in candidates(ws)] == [(reworded, other)]
+    assert [c["origin"] for c in candidates(ws)] == ["seeded"] and candidates(ws, "rejected") == []
+    seen = overview(ws)
+    assert (seen["candidates"], seen["rejected"], seen["candidates_by_origin"]) == (1, 0, {"seeded": 1})
+    home = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
+    assert home["questions"]["candidates"] == 1
+    assert [w["count"] for w in home["waiting"] if w["kind"] == "review_candidates"] == [1]
+    # They do not stop a Question in the same words from being proposed, and nothing was changed.
+    index = QuestionIndex(db, ws.project_id)
+    assert index.match(FOLLOW_UP)[0] is None and index.match("crm pricing for startups")[0] is None
+    db.expire_all()
+    assert [db.get(Question, uuid.UUID(i)).status for i in (waiting, rejected)] == ["candidate", "rejected"]
 
 
 def test_search_operators_and_quotes_are_not_part_of_what_was_searched_for():
-    assert mining.searched_for('site:example.org  "crm for startups"  pricing') == "crm for startups pricing"
-    assert mining.searched_for("crm -site:reddit.com filetype:pdf \u201cstartups\u201d") == "crm startups"
-    assert mining.searched_for("website: how to build one") == "website: how to build one"      # a word, not an operator
-    assert mining.searched_for(' site:example.org ') == ""
+    assert searched_for('site:example.org  "crm for startups"  pricing') == "crm for startups pricing"
+    assert searched_for("crm -site:reddit.com filetype:pdf \u201cstartups\u201d") == "crm startups"
+    assert searched_for("website: how to build one") == "website: how to build one"      # a word, not an operator
+    assert searched_for(' site:example.org ') == ""
 
 
-def test_a_search_with_an_operator_is_the_same_candidate_as_the_search_without_it(client, db, monkeypatch):
-    monkeypatch.setattr(settings, "fixture_mode", True)
-    monkeypatch.setattr(fixture, "follow_up", lambda question: f'site:reviews.example.org "{FOLLOW_UP}"')
-    ws = Workspace(client)
-    asked = question(ws)
-    ws.post(f"/questions/{asked}/observe", {"k": 1})
-    drain()
-    assert [c["text"] for c in candidates(ws)] == [FOLLOW_UP]
-    # What the engine typed is kept as it was; only the candidate is proposed without the operator.
-    assert db.scalar(select(RunQuery.query).where(RunQuery.query.like("site:%")).limit(1)).startswith("site:reviews.example.org")
-
-    monkeypatch.setattr(fixture, "follow_up", lambda question: FOLLOW_UP)
-    ws.post(f"/questions/{asked}/observe", {"k": 1})
-    drain()
-    assert [(c["text"], c["searched_in_runs"]) for c in candidates(ws)] == [(FOLLOW_UP, 2)]
-
-    # A search that is nothing but an operator proposes nothing.
-    monkeypatch.setattr(fixture, "follow_up", lambda question: "site:example.org")
-    ws.post(f"/questions/{asked}/observe", {"k": 1})
-    drain()
-    assert [c["text"] for c in candidates(ws)] == [FOLLOW_UP] and overview(ws)["unmined_searches"] == 0
-
-
-def test_questions_written_for_the_project_are_listed_before_engine_searches(client, db, monkeypatch):
-    monkeypatch.setattr(settings, "fixture_mode", True)
-    ws = Workspace(client)
-    ws.post(f"/questions/{question(ws)}/observe", {"k": 1})
-    drain()
-    db.add(Question(project_id=ws.project_id, text="Which crm suits a two-person shop?", origin="seeded", status="candidate"))
-    db.commit()
-    assert [(c["origin"], c["searched_in_runs"]) for c in candidates(ws)] == [("seeded", 0), ("mined", 1)]
-    home = client.get(f"/api/v1/projects/{ws.project_id}/home").json()
-    waiting = next(w for w in home["waiting"] if w["kind"] == "review_candidates")
-    assert (waiting["count"], waiting["searches"]) == (1, 1) and home["questions"]["candidates"] == 2
-
-
-def test_two_workers_mining_one_project_do_not_propose_the_same_candidate(client, db, monkeypatch):
-    import threading
-
-    from backend.app.db import SessionLocal, session_scope
-
-    monkeypatch.setattr(settings, "fixture_mode", True)
-    monkeypatch.setattr(mining, "mine_after_run", lambda project_id: None)
-    ws = Workspace(client)
-    ws.post(f"/questions/{question(ws)}/observe", {"k": 1})
-    drain()
-
-    first = SessionLocal()
-    try:
-        assert mining.mine_project(first, ws.project_id) == {"searches": 4, "candidates": 1}     # not committed yet
-        found: list[dict] = []
-
-        def second():
-            with session_scope() as other:
-                found.append(mining.mine_project(other, ws.project_id))
-
-        worker = threading.Thread(target=second)
-        worker.start()
-        worker.join(timeout=0.5)
-        assert worker.is_alive() and not found          # it waits for the first to finish
-        first.commit()
-        worker.join(timeout=10)
-    finally:
-        first.close()
-    assert found == [{"searches": 0, "candidates": 0}]
-    assert [c["text"] for c in candidates(ws)] == [FOLLOW_UP]
-
-
-def test_keeping_a_search_that_is_already_a_candidate_accepts_it(client, monkeypatch):
-    monkeypatch.setattr(settings, "fixture_mode", True)
-    ws = Workspace(client)
-    asked = question(ws)
-    ws.post(f"/questions/{asked}/observe", {"k": 1})
-    drain()
-    mined = candidates(ws)[0]
-
-    kept = ws.post(f"/projects/{ws.project_id}/questions", {"text": FOLLOW_UP, "origin": "mined"})
-    assert kept.status_code == 201 and kept.json()["id"] == mined["id"] and kept.json()["status"] == "accepted"
-    assert candidates(ws) == []
-    again = ws.post(f"/projects/{ws.project_id}/questions", {"text": FOLLOW_UP, "origin": "mined"})
-    assert again.status_code == 409 and again.json()["detail"] == "question_exists"
-
-
-def test_keeping_a_search_with_an_operator_keeps_the_candidate_mined_from_it(client, monkeypatch):
-    monkeypatch.setattr(settings, "fixture_mode", True)
+def test_a_person_adds_a_search_as_a_question_of_the_one_being_answered(client, db, monkeypatch):
     typed = f'site:reviews.example.org "{FOLLOW_UP}"'
-    monkeypatch.setattr(fixture, "follow_up", lambda question: typed)
-    ws = Workspace(client)
-    ws.post(f"/questions/{question(ws)}/observe", {"k": 1})
-    drain()
-    mined = candidates(ws)[0]
+    ws, asked = observed(client, monkeypatch, follow_up=lambda question: typed)
 
-    # The question page offers the search as the engine typed it; it is the candidate already waiting.
-    kept = ws.post(f"/projects/{ws.project_id}/questions", {"text": typed, "origin": "mined"})
-    assert kept.status_code == 201 and kept.json()["id"] == mined["id"] and kept.json()["text"] == FOLLOW_UP
-    assert candidates(ws) == []
-    nothing = ws.post(f"/projects/{ws.project_id}/questions", {"text": "site:example.org", "origin": "mined"})
+    # The Question page offers the search as the engine typed it.
+    kept = keep(ws, typed, asked)
+    assert kept.status_code == 201, kept.text
+    assert (kept.json()["text"], kept.json()["origin"], kept.json()["status"]) == (FOLLOW_UP, "mined", "accepted")
+    assert kept.json()["parent"] == {"id": asked, "text": ASKED}
+    again = keep(ws, FOLLOW_UP, asked)
+    assert again.status_code == 409 and again.json()["detail"] == "question_exists"
+    nothing = keep(ws, "site:example.org", asked)
     assert nothing.status_code == 422 and nothing.json()["detail"] == "question_text_required"
+    stranger = keep(ws, "another search", str(uuid.uuid4()))
+    assert stranger.status_code == 422 and stranger.json()["detail"] == "question_not_in_project"
     # A question a person types is kept as typed.
     typed_by_hand = ws.post(f"/projects/{ws.project_id}/questions", {"text": 'What does "CRM" mean?'})
     assert typed_by_hand.json()["text"] == 'What does "CRM" mean?'
+
+
+def test_adding_a_search_that_an_earlier_version_proposed_accepts_that_candidate(client, db):
+    ws = Workspace(client)
+    asked = question(ws)
+    old = search_candidate(ws, db, asked)
+    kept = keep(ws, FOLLOW_UP, asked)
+    assert kept.status_code == 201 and kept.json()["id"] == old and kept.json()["status"] == "accepted"
+    assert kept.json()["parent"] == {"id": asked, "text": ASKED}
 
 
 # ── Offerings ─────────────────────────────────────────────────────────────────
@@ -490,7 +394,6 @@ def test_another_person_cannot_read_or_review_discover(client, db):
             assert other.get(f"/api/v1/projects/{ws.project_id}/{path}").status_code == 403
         assert other.post(f"/api/v1/projects/{ws.project_id}/candidates/review", json={"question_ids": [mine], "decision": "accept"}).status_code == 403
         assert other.post(f"/api/v1/projects/{ws.project_id}/discover/jobs", json={"kind": "discover_offerings"}).status_code == 403
-        assert other.post(f"/api/v1/projects/{ws.project_id}/discover/mine").status_code == 403
         assert other.patch(f"/api/v1/offerings/{offering}", json={"name": "x"}).status_code == 403
         # A candidate of another project cannot be reviewed through one's own.
         theirs = other.post("/api/v1/projects", json={"name": "Theirs", "website_url": "theirs.example"}).json()["id"]

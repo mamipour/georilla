@@ -164,25 +164,13 @@ function WaitingItem({ item, base }: { item: Waiting; base: string }) {
           Or let <Link className="link" to={`${base}/discover`}>Discover</Link> propose some.
         </>
       );
-    case "review_candidates": {
-      const searches = item.searches ?? 0;
-      const ran = `${searches} search${searches === 1 ? "" : "es"} that engines ran`;
-      if (!item.count) {
-        return (
-          <>
-            <Link className="link" to={`${base}/discover`}>Look through {ran}</Link>{" "}
-            while answering. They are search words, not questions; accept one only to track it as it is.
-          </>
-        );
-      }
+    case "review_candidates":
       return (
         <>
           <Link className="link" to={`${base}/discover`}>Review {item.count} candidate question{item.count === 1 ? "" : "s"}</Link>{" "}
           that Discover proposed. None is tracked until you accept it.
-          {searches ? ` ${ran[0].toUpperCase()}${ran.slice(1)} ${searches === 1 ? "is" : "are"} listed there too, apart from the questions.` : ""}
         </>
       );
-    }
     case "no_engine_key":
       return <>No AI engine has an API key on the server, so nothing can be observed. Add a key to <code>.env</code> and restart.</>;
     case "observe_questions":

@@ -76,16 +76,23 @@ def _clean_text(text: str) -> str:
 
 def create_question(
     db: Session, user, project_id: uuid.UUID, text: str, tags: list[str], origin: str = "manual",
+    parent_question_id: uuid.UUID | None = None,
 ) -> Question:
     """Add an accepted Question. Text that is already a candidate or was rejected is
-    accepted in place, so the same Question never exists twice with different statuses."""
+    accepted in place, so the same Question never exists twice with different statuses.
+    A search added from a Question's answers keeps that Question as its parent, which is
+    how it comes to share the parent's Need."""
     from backend.app.discover import directness as rule
-    from backend.app.discover.mining import searched_for
+    from backend.app.discover.searches import searched_for
 
     project = owned_project(db, project_id, user)
-    # A search kept from an answer is kept the way mining proposes it: without the engine's
-    # "site:" operators and quotes, so it is the same Question as the candidate mined from it.
+    # A search kept from an answer is kept without the engine's "site:" operators and quotes.
     text = _clean_text(searched_for(text) if origin == "mined" else text)
+    parent = None
+    if origin == "mined" and parent_question_id is not None:
+        parent = db.get(Question, parent_question_id)
+        if parent is None or parent.project_id != project_id:
+            raise HTTPException(422, "question_not_in_project")
     same = list(db.scalars(select(Question).where(
         Question.project_id == project_id, Question.archived_at.is_(None), func.lower(Question.text) == text.lower(),
     ).order_by(Question.created_at, Question.id)))
@@ -95,10 +102,13 @@ def create_question(
     if waiting is not None and not any(q.status == "accepted" for q in same):
         waiting.status, waiting.reviewed_at = "accepted", datetime.now(UTC)
         waiting.tags = tags or waiting.tags
+        if parent is not None and waiting.parent_question_id is None and waiting.id != parent.id:
+            waiting.parent_question_id = parent.id
         db.flush()
         return waiting
     row = Question(
         project_id=project_id, text=text, origin=origin, status="accepted", tags=tags,
+        parent_question_id=parent.id if parent is not None else None,
         directness=rule.directness(text, rule.brand_names(project), rule.offering_terms(db, project_id)),
     )
     db.add(row)

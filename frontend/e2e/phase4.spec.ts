@@ -34,7 +34,7 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(loose.getByRole("heading", { name: "Questions with no need (6)" })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 
-  // Say which need the observed question expresses. The search mined from it takes the same need.
+  // Say which need the observed question expresses. The search added from it takes the same need.
   await loose.getByRole("combobox", { name: `Need for: ${OBSERVED}`, exact: true }).click();
   await page.getByRole("option", { name: NEED }).click();
   await expect(loose.getByRole("heading", { name: "Questions with no need (4)" })).toBeVisible();

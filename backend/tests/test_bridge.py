@@ -191,7 +191,7 @@ def test_old_observations_and_the_other_search_setting_are_not_evidence(client, 
     assert rebuild(ws)["pathways"] == 1
 
 
-def test_needs_reach_questions_by_generation_by_a_person_and_by_mining(client, db):
+def test_needs_reach_questions_by_generation_by_a_person_and_from_a_search(client, db):
     ws = Workspace(client)
     widgets, plan = offering(ws), offering(ws, "Care plan")
     quiet = need(ws, widgets)
@@ -208,7 +208,7 @@ def test_needs_reach_questions_by_generation_by_a_person_and_by_mining(client, d
     assert client.patch(f"/api/v1/questions/{typed}", json={"need_id": str(uuid.uuid4())}).json()["detail"] == "need_not_in_project"
     assigned = client.patch(f"/api/v1/questions/{typed}", json={"need_id": quiet}).json()["need"]
     assert (assigned["id"], assigned["text"]) == (quiet, "Keep a workshop quiet")
-    # A search mined from that Question, once accepted, takes its Need.
+    # A search added from that Question's answers takes its Need.
     mined = Question(project_id=uuid.UUID(ws.project_id), text="widget rattle fix", origin="mined", status="accepted",
                      parent_question_id=uuid.UUID(typed))
     db.add(mined)
@@ -222,7 +222,7 @@ def test_needs_reach_questions_by_generation_by_a_person_and_by_mining(client, d
     detail = client.get(f"/api/v1/pathways/{rows[0]['id']}").json()["detail"]
     assert {q["text"]: q["basis"] for q in detail["questions"]} == {ASKED: "assigned", "widget rattle fix": "inherited"}
 
-    # Taking the Need away again removes the Question, and the search mined from it, from the Pathways.
+    # Taking the Need away again removes the Question, and the search added from it, from the Pathways.
     assert client.patch(f"/api/v1/questions/{typed}", json={"need_id": None}).json()["need"] is None
     assert rebuild(ws)["pathways"] == 0
     assert len(pathways(ws)["unassigned_questions"]) == 2

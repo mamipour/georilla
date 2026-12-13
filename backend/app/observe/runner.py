@@ -356,8 +356,4 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
             data={"status": status, "text": extracted.text, "error_type": category,
                   "sources": run.citation_registry},
         ))
-    if status == "completed" and extracted.queries:
-        from backend.app.discover.mining import mine_after_run
-
-        mine_after_run(project.id)
     return status

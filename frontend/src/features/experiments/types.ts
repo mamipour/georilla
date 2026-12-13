@@ -7,8 +7,6 @@ export type Question = {
   directness: "direct" | "adjacent" | "indirect" | null;
   need: { id: string; text: string; offering_id: string | null } | null;
   parent: { id: string; text: string } | null;
-  searched_in_runs: number;
-  searched_by: string[];
   created_at: string;
 };
 

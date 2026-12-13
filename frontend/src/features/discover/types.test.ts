@@ -9,12 +9,12 @@ describe("jobSummary", () => {
   it("says where the candidates came from and what the calls used", () => {
     const text = jobSummary(job({
       result: {
-        candidates_seeded: 4, candidates_generated: 5, candidates_mined: 1, needs_created: 3, duplicates_skipped: 2,
+        candidates_seeded: 4, candidates_generated: 5, needs_created: 3, duplicates_skipped: 2,
         model_calls: 3, usage: { prompt_tokens: 3000, completion_tokens: 600 }, cost: null,
       },
     }));
     expect(text).toBe(
-      "10 candidates proposed (4 from your site, 5 from 3 new needs, 1 from engine searches). 2 duplicates left out. " +
+      "9 candidates proposed (4 from your site, 5 from 3 new needs). 2 duplicates left out. " +
       "3 model calls, 3,600 tokens, no price configured for this model.",
     );
   });

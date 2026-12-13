@@ -26,7 +26,6 @@ export type DiscoverJob = {
     offerings_skipped?: string[];
     candidates_seeded?: number;
     candidates_generated?: number;
-    candidates_mined?: number;
     duplicates_skipped?: number;
     needs_created?: number;
     usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
@@ -45,7 +44,6 @@ export type DiscoverOverview = {
   rejected: number;
   accepted: number;
   candidates_by_origin: Record<string, number>;
-  unmined_searches: number;
   model: string;
   model_configured: boolean;
   model_calls: Record<JobKind, number>;
@@ -64,7 +62,7 @@ export const ORIGIN_LABEL: Record<string, string> = {
 export const ORIGIN_HINT: Record<string, string> = {
   seeded: "Written from your home page and description",
   generated: "Written around a customer need behind one of your offerings",
-  mined: "The words a real AI engine searched for while answering another question. Not a question a person asked: accept one only to track those words as they are.",
+  mined: "A search a real AI engine ran, added from a question's answers. These are the engine's words, not a customer's.",
 };
 
 export const DIRECTNESS_LABEL: Record<string, string> = {
@@ -109,12 +107,11 @@ export function jobSummary(job: DiscoverJob): string {
         : "Nothing new to suggest: every offering it found is already listed",
     );
   } else {
-    const made = (r.candidates_seeded ?? 0) + (r.candidates_generated ?? 0) + (r.candidates_mined ?? 0);
+    const made = (r.candidates_seeded ?? 0) + (r.candidates_generated ?? 0);
     parts.push(made ? `${count(made, "candidate")} proposed` : "No new candidates");
     const detail = [
       r.candidates_seeded ? `${r.candidates_seeded} from your site` : "",
       r.candidates_generated ? `${r.candidates_generated} from ${count(r.needs_created ?? 0, "new need")}` : "",
-      r.candidates_mined ? `${r.candidates_mined} from engine searches` : "",
     ].filter(Boolean);
     if (detail.length) parts[0] += ` (${detail.join(", ")})`;
     if (r.duplicates_skipped) parts.push(`${count(r.duplicates_skipped, "duplicate")} left out`);

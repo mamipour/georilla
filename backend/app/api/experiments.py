@@ -50,7 +50,7 @@ def list_questions(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict[str
 
 @router.post("/projects/{project_id}/questions", status_code=201)
 def create_question(project_id: uuid.UUID, body: QuestionIn, user: AuthedUser, db: DB) -> QuestionOut:
-    return _question(db, svc.create_question(db, user, project_id, body.text, body.tags, body.origin))
+    return _question(db, svc.create_question(db, user, project_id, body.text, body.tags, body.origin, body.parent_question_id))
 
 
 @router.patch("/questions/{question_id}")

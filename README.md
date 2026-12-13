@@ -10,8 +10,8 @@ This repository holds the first three phases of the product:
   and experiments with a measured result.
 - **Observe** (phase 2): the same questions asked on real AI engines, with what each one
   searched for, retrieved and cited.
-- **Discover** (phase 3): candidate questions from your site, from the customer needs behind
-  what you sell, and from the searches real engines ran, for you to accept or reject.
+- **Discover** (phase 3): candidate questions from your site and from the customer needs behind
+  what you sell, for you to accept or reject.
 
 ## Parts
 
@@ -128,11 +128,14 @@ you accept it.
    one more per offering works out the customer needs behind it and writes questions around
    each need that name neither you nor the product. The number of calls is shown before you
    click, and the result records the tokens and, where a price is configured, the cost.
-3. **Engine searches.** Every search a real engine runs during an observation becomes a
-   candidate, linked to the question that was being answered. This needs no model call and
-   happens by itself after each observation.
-4. **Review.** Accept or reject each candidate. With the list focused, A accepts, R rejects,
+3. **Review.** Accept or reject each candidate. With the list focused, A accepts, R rejects,
    and J and K move.
+
+The searches a real engine runs are not proposed as candidates: they are its own wording for a
+lookup, not something a customer asked. Each question's page lists them with the number of runs,
+and "Add as a question" keeps one you want to track. It then shares the need of the question it
+was searched for. Only search operators (`site:example.com`) and quotes are left out. Earlier
+versions made a candidate of every search; those rows are kept but no longer listed.
 
 Things to know:
 
@@ -144,22 +147,12 @@ Things to know:
 - **The same question is not proposed twice.** Two texts are one question when they match once
   case, spacing and the final punctuation mark are ignored, or when their embeddings are at
   least `DISCOVER_DUPLICATE_SIMILARITY` alike (0.9). Rejected and removed questions count, so
-  a rejection sticks. Needs are merged the same way. An engine's search is held to a lower
-  bar against the one question it was issued for (`DISCOVER_REWORDING_SIMILARITY`, 0.85):
-  engines mostly search for what they were asked in fewer words, and that is counted on the
-  question itself.
+  a rejection sticks. Needs are merged the same way.
 - **Only the home page is read.** One page, through the same guarded fetcher as the simulated
   engine, cut to `DISCOVER_SITE_TEXT_LIMIT` characters. The page text and your description are
   sent to the model provider.
-- **A search is often not a question.** Mined candidates are kept as the engine wrote them
-  ("sourdough bulk fermentation final proof overnight"), because that is what was searched;
-  only search operators (`site:example.com`) and the quotes around a phrase are left out.
-  They are listed after the questions written for the project, under "Engine searches", and
-  Home counts them apart from the candidate questions.
 - **One generation at a time per project.** It waits its turn behind runs in progress. A job
   whose worker died is marked failed after fifteen minutes and can be started again.
-- **Several workers are safe.** Proposing questions for a project takes a lock on it, so two
-  observations that finish together do not propose the same candidate.
 
 ## Finding pathways
 
@@ -169,7 +162,7 @@ fell out of the answer and what to test. Nothing on it calls a model except the 
 
 - **A question joins a pathway through its need.** Questions written in Discover have one. For a
   question you typed, choose its need on the Pathways page, or add a need and the offering that
-  answers it. A search mined from a question takes that question's need.
+  answers it. A search added as a question takes that need too.
 - **Only recent observations count.** A question is on a pathway when at least one engine cited
   you in none of its answers over the last `BRIDGE_WINDOW_DAYS` days (30), under the project's
   current search setting. Engines are judged one at a time: a question ChatGPT always cites you

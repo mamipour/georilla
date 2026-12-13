@@ -18,7 +18,7 @@ async function shot(page: Page, name: string) {
 
 // Phase 3 on scripted engines. Runs after phase1.spec.ts and uses the project it left behind:
 // "Acme", with one question observed fifteen times.
-test("discover proposes candidates from engine searches, the site and needs, and a person reviews them", async ({ page }) => {
+test("a person adds an engine search as a question, and reviews what discover proposes", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Username").fill(E2E_USER);
   await page.locator("#password").fill(E2E_PASSWORD);
@@ -26,16 +26,19 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await page.getByRole("link", { name: "Acme" }).first().click();
   await expect(page.getByRole("heading", { name: "Acme", level: 1 })).toBeVisible();
 
-  // The scripted Perplexity ran a second search in each of its five runs. Home says it is waiting.
-  await page.getByRole("link", { name: "Look through 1 search that engines ran" }).click();
+  // The scripted Perplexity ran a second search in each of its five runs. A search is not proposed
+  // as a candidate: a person adds it from the answers of the question that was being asked.
+  await expect(page.getByRole("link", { name: /engines ran/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await page.getByRole("region", { name: "Questions" }).getByRole("link", { name: "best crm for startups" }).click();
+  await page.getByRole("button", { name: `Add as a question: ${MINED}` }).click();
+  await expect(page.getByText("Added to questions")).toBeVisible();
+
+  await page.getByRole("link", { name: "Discover", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Discover", level: 1 })).toBeVisible();
   const candidates = page.getByRole("region", { name: "Candidates" });
   const list = candidates.getByRole("list", { name: "Candidate questions" });
-  const mined = list.getByRole("listitem").filter({ hasText: MINED });
-  await expect(mined.getByText("Engine search", { exact: true })).toBeVisible();
-  await expect(mined.getByRole("link", { name: "best crm for startups" })).toBeVisible();
-  await expect(mined.getByText("in 5 runs by Perplexity")).toBeVisible();
-  await expect(candidates.getByText("cannot be told apart yet")).toBeVisible();
+  await expect(candidates.getByRole("heading", { name: "Candidates (0)" })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 
   // Say what the business sells: suggested from the site, then one added by hand and removed again.
@@ -54,7 +57,6 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await expect(selling.getByText("Spare parts")).toBeVisible();
   await selling.getByRole("button", { name: "Remove offering: Spare parts" }).click();
   await expect(selling.getByText("Spare parts")).toHaveCount(0);
-  await expect(candidates.getByText("cannot be told apart yet")).toHaveCount(0);
 
   // Generate: the number of model calls is shown before the click, and the result says what they made.
   await expect(finding.getByText("3 model calls", { exact: true })).toBeVisible();
@@ -62,8 +64,8 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await expect(page.getByRole("tooltip")).toContainText("On chat-latest: one call for your site, one per offering.");
   await finding.getByRole("button", { name: "Find questions" }).click();
   await expect(finding.getByText(/Last run: 9 candidates proposed \(4 from your site, 5 from 3 new needs\)\. 3 model calls/)).toBeVisible({ timeout: 60_000 });
-  await expect(candidates.getByRole("heading", { name: "Candidates (10)" })).toBeVisible();
-  await expect(list.getByRole("listitem")).toHaveCount(10);
+  await expect(candidates.getByRole("heading", { name: "Candidates (9)" })).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(9);
   expect(await seriousViolations(page)).toEqual([]);
   await list.focus();
   await shot(page, "discover");
@@ -88,16 +90,10 @@ test("discover proposes candidates from engine searches, the site and needs, and
   await candidates.getByRole("button", { name: /^Put back:/ }).click();
   await expect(list.getByRole("listitem")).toHaveCount(4);
 
-  // Accept the search the engine ran, by button.
-  await candidates.getByRole("button", { name: "Engine searches 1" }).click();
-  await list.getByRole("button", { name: `Accept: ${MINED}` }).click();
-  await expect(candidates.getByText("No candidates from this source.")).toBeVisible();
-  expect(await seriousViolations(page)).toEqual([]);
-
   // Both accepted questions are now tracked, with where they came from and how direct they are.
   await page.getByRole("link", { name: "Questions", exact: true }).click();
   const table = page.getByRole("region", { name: "Questions" });
-  await expect(table.getByRole("row")).toHaveCount(8);          // a header, five typed, two accepted
+  await expect(table.getByRole("row")).toHaveCount(8);          // a header, five typed, one added from a search, one accepted
   const minedRow = table.getByRole("row", { name: new RegExp(MINED) });
   await expect(minedRow.getByText("Engine search", { exact: true })).toBeVisible();
   await expect(minedRow.getByText("Not observed on a real engine yet")).toBeVisible();
