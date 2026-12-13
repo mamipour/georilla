@@ -45,6 +45,18 @@ Then start the three processes, each in its own terminal:
 `SEARCH_API_KEY` is a [Tavily](https://tavily.com) key. Without it the model answers from
 search results you seed by hand in a world's search cache.
 
+`SEARCH_PROVIDER=openai` makes the simulated engine search with OpenAI's own web search instead,
+the one ChatGPT observations run on. In a test on 23 stored searches it delivered 16 of the 27
+sites ChatGPT had cited, against Tavily's 7. It is on trial:
+
+- OpenAI's search returns addresses only, so GeoRilla fetches each page for its title and a
+  snippet. Pages it cannot read (pages that need a browser, sites that refuse the fetcher,
+  scanned PDFs) are left out and the next result takes their place.
+- Every search is a model call. Its tokens are recorded with the run (`search_usage` in the
+  run's metrics), added to the run's cost, and counted in the estimate shown before an
+  experiment starts. Each run also records which provider it used (`search_provider`).
+- Results cached by one provider are not reused by the other.
+
 ## Using it
 
 1. **Settings**: add the names and domains that count as you.

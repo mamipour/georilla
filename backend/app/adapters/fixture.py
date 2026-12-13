@@ -133,6 +133,8 @@ def _discover_reply(system: str, task: str) -> dict | None:
 class FixtureSearch:
     """Three plausible results per query, the same every time."""
 
+    name = "fixture"
+
     def search(self, query: str) -> list[dict]:
         topic = " ".join(query.split())[:80] or "this topic"
         return [

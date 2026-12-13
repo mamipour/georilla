@@ -26,6 +26,7 @@ os.environ["SECRET_KEY"] = "test-secret-key"
 # call the real, paid API.
 os.environ["OPENAI_API_KEY"] = ""
 os.environ["SEARCH_API_KEY"] = ""
+os.environ["SEARCH_PROVIDER"] = "tavily"
 os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["PERPLEXITY_API_KEY"] = ""
 os.environ["FIXTURE_MODE"] = "false"

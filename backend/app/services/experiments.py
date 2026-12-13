@@ -152,11 +152,13 @@ def archive_question(db: Session, user, question_id: uuid.UUID) -> uuid.UUID:
 
 def run_estimate(db: Session, user, project_id: uuid.UUID, model: str) -> dict:
     """Average token use of this project's completed runs on a model, and the
-    cost per run when a price is configured for it."""
+    cost per run when a price is configured for it. Tokens a search provider spent
+    on its own model calls are counted in."""
     owned_project(db, project_id, user)
-    usages = [
-        usage for usage in db.scalars(
-            select(Run.usage)
+    rows = [
+        (usage, (metrics or {}).get("search_usage") or {}, (metrics or {}).get("search_model"))
+        for usage, metrics in db.execute(
+            select(Run.usage, Run.metrics)
             .join(Conversation, Conversation.id == Run.conversation_id)
             .where(
                 Conversation.project_id == project_id, Run.status == "completed",
@@ -165,17 +167,22 @@ def run_estimate(db: Session, user, project_id: uuid.UUID, model: str) -> dict:
             .order_by(Run.created_at.desc()).limit(200)
         ) if usage
     ]
-    if not usages:
+    if not rows:
         return {"runs_sampled": 0, "prompt_tokens": None, "completion_tokens": None, "cost_per_run": None}
-    average = {
-        key: sum(int(u.get(key) or 0) for u in usages) / len(usages)
-        for key in ("prompt_tokens", "completion_tokens")
-    }
+    keys = ("prompt_tokens", "completion_tokens")
+    average = {key: sum(int(usage.get(key) or 0) for usage, _, _ in rows) / len(rows) for key in keys}
+    searching = {key: sum(int(search.get(key) or 0) for _, search, _ in rows) / len(rows) for key in keys}
+    cost = engine_adapter.cost_of(model, {k: round(v) for k, v in average.items()})
+    search_model = next((name for _, _, name in rows if name), None)
+    if cost is not None and search_model:
+        # Without a price for the search model there is no honest total, so no figure is given.
+        extra = engine_adapter.cost_of(search_model, {k: round(v) for k, v in searching.items()})
+        cost = cost + extra if extra is not None else None
     return {
-        "runs_sampled": len(usages),
-        "prompt_tokens": round(average["prompt_tokens"]),
-        "completion_tokens": round(average["completion_tokens"]),
-        "cost_per_run": engine_adapter.cost_of(model, {k: round(v) for k, v in average.items()}),
+        "runs_sampled": len(rows),
+        "prompt_tokens": round(average["prompt_tokens"] + searching["prompt_tokens"]),
+        "completion_tokens": round(average["completion_tokens"] + searching["completion_tokens"]),
+        "cost_per_run": cost,
     }
 
 

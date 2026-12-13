@@ -190,6 +190,7 @@ class State:
     searches: int = 0
     opens: int = 0
     effort_ignored: bool = False
+    search: SearchProvider | None = None        # this run's provider, for what it spent
 
     def deliver(self, url: str, title: str, snippet: str, sequence: int, *, query: str | None = None) -> Source:
         """Give a URL its citation number on first delivery; later deliveries reuse it."""
@@ -375,7 +376,11 @@ def _load(run_id: uuid.UUID) -> Context | None:
             normalize_url(m.url): m for m in _rules(db, MockPage, conv.world_id, frozen, "mock_pages")
         }
 
-        for entry in db.scalars(select(WorldSearchCache).where(WorldSearchCache.world_id == conv.world_id)):
+        # Results another search provider cached are not this one's: a repeated query is searched again.
+        for entry in db.scalars(select(WorldSearchCache).where(
+            WorldSearchCache.world_id == conv.world_id,
+            WorldSearchCache.source.in_(["manual", search_adapter.cache_source()]),
+        )):
             ctx.cache.setdefault(normalize_query(entry.query), [dict(r) for r in (entry.results or [])])
         db.expunge_all()
         return ctx
@@ -403,7 +408,7 @@ def _loop(ctx: Context, state: State, events: Events, should_cancel: Callable[[]
     events.emit("run.started", {"status": "running"})
 
     engine = get_engine()
-    search = search_adapter.get_search()
+    search = state.search = search_adapter.get_search()
     messages = ctx.messages
 
     for _round in range(settings.max_rounds):
@@ -515,12 +520,17 @@ def _raw_results(ctx: Context, search: SearchProvider | None, query: str) -> lis
     if search is None:
         return []
     raw = search.search(query)
+    mark = getattr(search, "cache_source", "live")
     with session_scope() as db:
-        db.execute(
-            pg_insert(WorldSearchCache)
-            .values(id=uuid.uuid4(), world_id=ctx.world_id, query=key, results=raw, source="live")
-            .on_conflict_do_nothing(constraint="uq_world_search_cache")
+        row = pg_insert(WorldSearchCache).values(
+            id=uuid.uuid4(), world_id=ctx.world_id, query=key, results=raw, source=mark,
         )
+        # A copy that another provider cached is replaced; this provider's, or a hand-made one, is kept.
+        db.execute(row.on_conflict_do_update(
+            constraint="uq_world_search_cache",
+            set_={"results": row.excluded.results, "source": mark},
+            where=WorldSearchCache.source.notin_(["manual", mark]),
+        ))
     ctx.cache[key] = raw
     return raw
 
@@ -589,7 +599,7 @@ def _page(ctx: Context, url: str) -> tuple[str, str, str]:
         stored = _read_snapshot(ctx.experiment_id, key)
         if stored is not None:
             return stored
-    page = fetch_adapter.fetch_page(url)
+    page = fetch_adapter.fetch_document(url)
     content_hash = hashlib.sha256(page.text.encode()).hexdigest()
     values = dict(
         id=uuid.uuid4(), project_id=ctx.project_id, experiment_id=ctx.experiment_id, url=url,
@@ -683,6 +693,12 @@ def _settle(ctx: Context, state: State, events: Events, status: str, category: s
     cited = {number for number, _ in citations}
     registry = state.registry()
     cost = cost_of(ctx.model, state.usage) if state.usage else None
+    # The search provider's own model calls are kept apart from the engine's, and added to the cost.
+    metrics.update(search_adapter.run_stats(state.search))
+    if metrics.get("search_usage"):
+        search_cost = cost_of(metrics["search_model"], metrics["search_usage"])
+        if search_cost is not None:
+            cost = (cost or 0) + search_cost
 
     with session_scope() as db:
         run = db.get(Run, ctx.run_id, with_for_update=True)

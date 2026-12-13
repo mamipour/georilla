@@ -1,4 +1,4 @@
-"""Fetching a public web page for the open_page tool.
+"""Fetching a public web page, or a PDF, for the open_page tool and for search results.
 
 The URL comes from the model, which read it in untrusted content, so the fetch
 must not be usable to reach anything but the public web:
@@ -11,7 +11,10 @@ must not be usable to reach anything but the public web:
 """
 from __future__ import annotations
 
+import io
 import ipaddress
+import logging
+import re
 import socket
 import time
 from collections.abc import Callable
@@ -25,6 +28,10 @@ from backend.app.config import settings
 
 MAX_REDIRECTS = 5
 _ALLOWED_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
+_PDF = "application/pdf"
+PDF_TEXT_BUDGET = 60_000        # characters read from a PDF, starting at the page its address names
+
+logging.getLogger("pypdf").setLevel(logging.ERROR)      # it warns about every oddity in a file
 _USER_AGENT = "GeoRilla-research-fetcher/1.0"
 
 
@@ -146,6 +153,31 @@ def fetch_page(
     got = fetch_raw(
         url, allowed_types=_ALLOWED_TYPES, accept="text/html,text/plain;q=0.9", resolve=resolve, transport=transport,
     )
+    return _page(url, got)
+
+
+def fetch_document(
+    url: str, *, resolve: Resolver = _resolve, transport: httpx.BaseTransport | None = None,
+) -> Page:
+    """A web page as fetch_page reads it, or the text of a PDF.
+
+    Real engines read PDFs, and their searches list many. An address ending in "#page=12"
+    is read from that page on, which is how a search points into a long document.
+    """
+    got = fetch_raw(
+        url, allowed_types=(*_ALLOWED_TYPES, _PDF), accept="text/html,application/pdf;q=0.9,text/plain;q=0.8",
+        max_bytes=max(settings.fetch_max_bytes, settings.fetch_pdf_max_bytes), resolve=resolve, transport=transport,
+    )
+    if got.content_type != _PDF:
+        if len(got.body) > settings.fetch_max_bytes:
+            raise FetchError("too_large")
+        return _page(url, got)
+    hint = re.search(r"(?:^|&)page=(\d{1,5})(?:&|$)", urlsplit(url).fragment)
+    title, text = pdf_to_text(got.body, int(hint.group(1)) if hint else 1)
+    return Page(url=url, final_url=got.final_url, title=title, text=text)
+
+
+def _page(url: str, got: Fetched) -> Page:
     raw = got.body.decode(got.encoding or "utf-8", errors="replace")
     if got.content_type == "text/plain":
         return Page(url=url, final_url=got.final_url, title="", text=raw.strip())
@@ -219,3 +251,50 @@ def html_to_text(html: str) -> tuple[str, str]:
     lines = [" ".join(line.split()) for line in "".join(parser.parts).splitlines()]
     text = "\n".join(line for line in lines if line)
     return " ".join("".join(parser.title_parts).split()), text
+
+
+# ── PDF to text ───────────────────────────────────────────────────────────────
+
+_FILE_NAME = re.compile(r"^microsoft word|\.(docx?|pdf|indd|pptx?|pages|qxd)$", re.IGNORECASE)
+
+
+def _reflow(text: str) -> str:
+    """One line per paragraph: a PDF breaks lines where the page was narrow, not where a thought ends."""
+    paragraphs = []
+    for block in re.split(r"\n\s*\n", text):
+        block = re.sub(r"(\w)-\n(\w)", r"\1\2", block)        # a word split across two lines
+        line = " ".join(block.split())
+        if line:
+            paragraphs.append(line)
+    return "\n".join(paragraphs)
+
+
+def pdf_to_text(body: bytes, start_page: int = 1) -> tuple[str, str]:
+    """Return (title, text) of a PDF, read from `start_page` until the budget or the time is spent."""
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(body))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise FetchError("unreadable_pdf", "encrypted")
+        count = len(reader.pages)
+        first = start_page - 1 if 1 <= start_page <= count else 0
+        deadline = time.monotonic() + settings.fetch_timeout_seconds
+        parts: list[str] = []
+        size = 0
+        for index in range(first, count):
+            text = _reflow(reader.pages[index].extract_text() or "")
+            if text:
+                parts.append(text)
+                size += len(text)
+            if size >= PDF_TEXT_BUDGET or time.monotonic() > deadline:
+                break
+        title = " ".join(str((reader.metadata.title if reader.metadata else "") or "").split())
+    except FetchError:
+        raise
+    except Exception as exc:  # a damaged file fails in many ways, none of them worth telling apart
+        raise FetchError("unreadable_pdf", type(exc).__name__) from exc
+    text = "\n".join(parts)
+    if not title or _FILE_NAME.search(title):
+        title = text.split("\n", 1)[0][:120]        # the file's own name says less than its first line
+    return title, text

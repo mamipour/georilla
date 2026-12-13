@@ -913,7 +913,7 @@ function ConversationFrame({
       ) : null}
       {noSearch ? (
         <p className="muted border-b px-4 py-2 text-sm">
-          Web search needs SEARCH_API_KEY. The model will answer without searching.
+          Web search is not set up on the server. The model will answer without searching.
         </p>
       ) : null}
       {error ? (

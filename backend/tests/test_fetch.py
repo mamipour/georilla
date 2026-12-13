@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from backend.app.adapters.fetch import FetchError, fetch_page, html_to_text
+from backend.app.adapters.fetch import FetchError, fetch_document, fetch_page, html_to_text
 
 PUBLIC = "93.184.216.34"
 
@@ -119,3 +119,92 @@ def test_html_to_text_drops_scripts_and_keeps_structure():
     )
     assert title == "A page"
     assert text == "## Why\nOne\nTwo & three\nEnd."
+
+
+# ── PDFs ──────────────────────────────────────────────────────────────────────
+
+def make_pdf(pages: list[str], title: str | None = None) -> bytes:
+    """A small, valid PDF with one line of text per "\\n" in each page."""
+    count = len(pages)
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {count} >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    for i, text in enumerate(pages):
+        lines = " ".join(f"({line}) Tj T*" for line in text.split("\n"))
+        stream = f"BT /F1 12 Tf 14 TL 72 720 Td {lines} ET"
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> "
+            f"/Contents {5 + 2 * i} 0 R >>".encode()
+        )
+        objects.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream".encode())
+    if title is not None:
+        objects.append(f"<< /Title ({title}) >>".encode())
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    start = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode() + b"0000000000 65535 f \n"
+    out += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    info = f" /Info {len(objects)} 0 R" if title is not None else ""
+    return out + f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R{info} >>\nstartxref\n{start}\n%%EOF\n".encode()
+
+
+def _serve(body: bytes, content_type: str = "application/pdf"):
+    return _transport(lambda request: httpx.Response(200, headers={"content-type": content_type}, content=body))
+
+
+def test_a_pdf_is_read_as_text_from_the_page_its_address_names():
+    resolve = _resolver({"example.com": [PUBLIC]})
+    pdf = make_pdf(["Cover page of the guide", "Sharing is learned\nby taking turns.", "Kindness grows with practice."], title="A guide to sharing")
+
+    whole = fetch_document("https://example.com/guide.pdf", resolve=resolve, transport=_serve(pdf))
+    assert whole.title == "A guide to sharing"
+    assert whole.text.startswith("Cover page of the guide") and "Kindness grows with practice." in whole.text
+    # Lines the page broke are one paragraph again.
+    assert "Sharing is learned by taking turns." in whole.text
+
+    later = fetch_document("https://example.com/guide.pdf#page=2", resolve=resolve, transport=_serve(pdf))
+    assert later.text.startswith("Sharing is learned") and "Cover page" not in later.text
+    # A page the file does not have means the whole file.
+    assert fetch_document("https://example.com/guide.pdf#page=40", resolve=resolve, transport=_serve(pdf)).text == whole.text
+
+    # A title that is only the file's name gives way to the first line.
+    named = make_pdf(["Helping siblings share"], title="Microsoft Word - final_v3.docx")
+    assert fetch_document("https://example.com/a.pdf", resolve=resolve, transport=_serve(named)).title == "Helping siblings share"
+    # The page reader still refuses a PDF: a home page or a page to rewrite is never one.
+    with pytest.raises(FetchError) as error:
+        fetch_page("https://example.com/guide.pdf", resolve=resolve, transport=_serve(pdf))
+    assert error.value.reason == "not_a_text_page"
+
+
+def test_a_long_pdf_is_read_up_to_a_budget_and_a_broken_one_is_refused(monkeypatch):
+    from backend.app.adapters import fetch
+    from backend.app.config import settings
+
+    resolve = _resolver({"example.com": [PUBLIC]})
+    monkeypatch.setattr(fetch, "PDF_TEXT_BUDGET", 60)
+    long = make_pdf([f"Page {n} says a little about taking turns." for n in range(1, 9)])
+    read = fetch_document("https://example.com/long.pdf", resolve=resolve, transport=_serve(long))
+    assert "Page 2 says" in read.text and "Page 3 says" not in read.text
+
+    for broken in (b"%PDF-1.4\nnot really a pdf", b""):
+        with pytest.raises(FetchError) as error:
+            fetch_document("https://example.com/x.pdf", resolve=resolve, transport=_serve(broken))
+        assert error.value.reason == "unreadable_pdf"
+
+    # A PDF may be larger than a web page, and a web page may not use the PDF's allowance.
+    monkeypatch.setattr(settings, "fetch_max_bytes", 300)
+    assert len(long) > 300
+    assert fetch_document("https://example.com/long.pdf", resolve=resolve, transport=_serve(long)).text
+    with pytest.raises(FetchError) as error:
+        fetch_document("https://example.com/", resolve=resolve, transport=_serve(b"<p>" + b"x" * 500, "text/html"))
+    assert error.value.reason == "too_large"
+    monkeypatch.setattr(settings, "fetch_pdf_max_bytes", 400)
+    with pytest.raises(FetchError) as error:
+        fetch_document("https://example.com/long.pdf", resolve=resolve, transport=_serve(long))
+    assert error.value.reason == "too_large"

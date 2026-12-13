@@ -20,6 +20,7 @@ backend = [
     "pgvector>=0.3",
     "sentence-transformers>=3.0",
     "httpx>=0.28",
+    "pypdf>=5.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "python-dotenv>=1.0",

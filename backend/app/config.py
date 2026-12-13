@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SECRETS = frozenset({"change-me", "change-me-in-production", ""})
@@ -22,7 +24,9 @@ class Settings(BaseSettings):
 
     # ── Model providers ──────────────────────────────────────────────────────
     openai_api_key: str = ""
-    # Live web-search provider used to seed WorldSearchCache on a cache miss.
+    # Live web search for the simulated engine. "tavily" needs SEARCH_API_KEY. "openai" uses
+    # OpenAI's own web search, the one ChatGPT observations run on, with OPENAI_API_KEY.
+    search_provider: Literal["tavily", "openai"] = "tavily"
     search_api_key: str = ""
 
     # Advertised to the frontend via GET /capabilities (JSON list syntax in .env).
@@ -91,6 +95,7 @@ class Settings(BaseSettings):
     page_text_limit: int = 20_000       # characters of page text delivered to the model
     fetch_timeout_seconds: float = 15.0
     fetch_max_bytes: int = 2_000_000
+    fetch_pdf_max_bytes: int = 10_000_000       # a PDF is larger than a page for the same text
     run_stale_seconds: int = 180        # a running run with no heartbeat for this long is interrupted
 
     # ── Experiments ──────────────────────────────────────────────────────────

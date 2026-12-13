@@ -86,6 +86,7 @@ def install(monkeypatch, engine: ScriptedEngine, search: FakeSearch | None = Non
         return found
 
     monkeypatch.setattr(fetch_adapter, "fetch_page", fake_fetch)
+    monkeypatch.setattr(fetch_adapter, "fetch_document", fake_fetch)
     return fetched
 
 
