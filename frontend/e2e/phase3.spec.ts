@@ -44,7 +44,7 @@ test("a person reviews what discover proposes", async ({ page }) => {
   const selling = page.getByRole("region", { name: "What you sell" });
   await expect(selling.getByText("1 model call", { exact: true })).toBeVisible();
   await selling.getByRole("button", { name: "Suggest from my site" }).click();
-  const finding = page.getByRole("region", { name: "Find questions" });
+  const finding = page.getByRole("region", { name: "Find questions and needs" });
   await expect(finding.getByText("Last run: 2 offerings suggested.")).toBeVisible({ timeout: 60_000 });
   await expect(selling.getByText("Workshop widgets")).toBeVisible();
   await expect(selling.getByText("service plan")).toBeVisible();
@@ -59,9 +59,9 @@ test("a person reviews what discover proposes", async ({ page }) => {
 
   // Generate: the number of model calls is shown before the click, and the result says what they made.
   await expect(finding.getByText("3 model calls", { exact: true })).toBeVisible();
-  await finding.getByRole("button", { name: "Find questions" }).hover();
+  await finding.getByRole("button", { name: "Find questions and needs" }).hover();
   await expect(page.getByRole("tooltip")).toContainText("On chat-latest: one call for your site, one per offering.");
-  await finding.getByRole("button", { name: "Find questions" }).click();
+  await finding.getByRole("button", { name: "Find questions and needs" }).click();
   await expect(finding.getByText(/Last run: 9 candidates proposed \(4 from your site, 5 from 3 new needs\)\. 3 model calls/)).toBeVisible({ timeout: 60_000 });
   await expect(candidates.getByRole("heading", { name: "Candidates (9)" })).toBeVisible();
   await expect(list.getByRole("listitem")).toHaveCount(9);

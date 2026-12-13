@@ -72,9 +72,9 @@ There are two ways to add them:
 - `backend/app/discover/jobs.py`: saving what it proposes
 - `frontend/src/features/discover/DiscoverPage.tsx`: the screen
 
-## 3. Finding questions (Discover page)
+## 3. Finding questions and needs (Discover page)
 
-You click **Find questions**. It runs in the background worker and usually takes a minute or two.
+You click **Find questions and needs**. It runs in the background worker and usually takes a minute or two.
 
 ### What it does
 

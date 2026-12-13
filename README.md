@@ -135,7 +135,7 @@ you accept it.
 1. **What you sell.** Add your offerings, each with the everyday words customers use for that
    kind of thing ("bread flour", "flour"). "Suggest from my site" reads your home page and
    proposes them in one model call. Edit or remove anything that is wrong.
-2. **Find questions.** One model call writes questions from your home page and description;
+2. **Find questions and needs.** One model call writes questions from your home page and description;
    one more per offering works out the customer needs behind it and writes questions around
    each need that name neither you nor the product. The number of calls is shown before you
    click, and the result records the tokens and, where a price is configured, the cost.

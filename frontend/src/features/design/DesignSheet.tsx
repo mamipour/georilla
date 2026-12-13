@@ -57,7 +57,7 @@ export function DesignSheet() {
         </Section>
 
         <Section title="Buttons" note="Primary once per section. Tinted for an action repeated on every row. Secondary beside a primary. Outline in toolbars. Ghost inside cards.">
-          <Row label="Primary"><Button><Sparkles />Find questions</Button><Button><Play />Start experiment</Button><Button disabled>Disabled</Button><Button busy><Sparkles />Finding…</Button></Row>
+          <Row label="Primary"><Button><Sparkles />Find questions and needs</Button><Button><Play />Start experiment</Button><Button disabled>Disabled</Button><Button busy><Sparkles />Finding…</Button></Row>
           <Row label="Tinted"><Button variant="tinted"><Check />Accept</Button><Button variant="tinted" size="sm"><Check />Accept</Button></Row>
           <Row label="Secondary"><Button variant="secondary"><X />Reject</Button><Button variant="secondary">Cancel</Button></Row>
           <Row label="Outline"><Button variant="outline"><Sparkles />Suggest from my site</Button><Button variant="outline"><Plus />Add offering</Button></Row>

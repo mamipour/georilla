@@ -97,15 +97,15 @@ export function DiscoverPage() {
           onChanged={refresh}
         />
 
-        <section className="panel grid gap-3 p-5" aria-label="Find questions">
+        <section className="panel grid gap-3 p-5" aria-label="Find questions and needs">
           <h2 className="flex items-center gap-1.5 text-base font-medium">
-            Find questions
-            <InfoTip label="About finding questions">
+            Find questions and needs
+            <InfoTip label="About finding questions and needs">
               <p>Writes candidate questions from your home page and description, then works out the customer needs behind each offering and writes questions around them.</p>
               <p className="muted">Nothing is tracked until you accept it.</p>
             </InfoTip>
           </h2>
-          {data && data.offerings === 0 ? <p className="muted text-sm">Add an offering first to get the need-based questions.</p> : null}
+          {data && data.offerings === 0 ? <p className="muted text-sm">Add an offering first to get needs and the questions written around them.</p> : null}
           <div className="flex flex-wrap items-center gap-3">
             <Tooltip content={blocked ? null : `On ${data?.model ?? "the model"}: one call for your site${data?.offerings ? ", one per offering" : ""}.`}>
               <Button
@@ -115,7 +115,7 @@ export function DiscoverPage() {
                 busy={working || start.isPending}
                 onClick={() => start.mutate("discover_questions")}
               ><Sparkles aria-hidden />
-                Find questions
+                Find questions and needs
               </Button>
             </Tooltip>
             <span className="muted text-sm">
@@ -125,7 +125,7 @@ export function DiscoverPage() {
           {job ? (
             <p className="text-sm" role="status">
               {working
-                ? `${job.kind === "discover_offerings" ? "Reading your site" : "Finding questions"}… This usually takes a minute or two, and waits its turn behind runs in progress. You can leave this page.`
+                ? `${job.kind === "discover_offerings" ? "Reading your site" : "Finding questions and needs"}… This usually takes a minute or two, and waits its turn behind runs in progress. You can leave this page.`
                 : job.status === "failed"
                   ? <span className="danger">The last run did not finish: {jobFailure(job)}.</span>
                   : `Last run: ${jobSummary(job)}`}
@@ -158,7 +158,7 @@ function Needs({ projectId, hasOfferings }: { projectId: string; hasOfferings: b
         Customer needs{needs.isSuccess ? ` (${total})` : ""}
         <InfoTip label="About customer needs">
           <p>A need is the problem a customer has before they know your kind of product is the answer.</p>
-          <p>“Find questions” works them out from each offering and writes questions around them.</p>
+          <p>“Find questions and needs” works them out from each offering and writes questions around them.</p>
           <p>A need where an AI engine answers without citing you becomes a <Link className="link" to={`/projects/${projectId}/pathways`}>pathway</Link>.</p>
         </InfoTip>
       </h2>
@@ -166,7 +166,7 @@ function Needs({ projectId, hasOfferings }: { projectId: string; hasOfferings: b
       {needs.isError ? <p role="alert" className="danger text-sm">The needs could not be loaded.</p> : null}
       {needs.isSuccess && total === 0 ? (
         <p className="muted text-sm">
-          {hasOfferings ? "No needs yet. “Find questions” works them out from your offerings." : "No needs yet. They are worked out from what you sell, so add an offering first."}
+          {hasOfferings ? "No needs yet. “Find questions and needs” works them out from your offerings." : "No needs yet. They are worked out from what you sell, so add an offering first."}
         </p>
       ) : null}
       {rows.length ? (
@@ -455,7 +455,7 @@ function Candidates({
       {candidates.isPending ? <p className="muted text-sm">Loading…</p> : null}
       {candidates.isSuccess && rows.length === 0 ? (
         <p className="muted text-sm">
-          {all.length ? "No candidates from this source." : "No candidates. Use “Find questions” above, or add your own on the Questions page."}
+          {all.length ? "No candidates from this source." : "No candidates. Use “Find questions and needs” above, or add your own on the Questions page."}
         </p>
       ) : null}
       {rows.length ? (
