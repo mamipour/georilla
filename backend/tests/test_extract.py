@@ -9,7 +9,16 @@ import pathlib
 
 from backend.app.adapters.fixture import FixtureObserver
 from backend.app.measure.citations import parse_answer, source_shares
-from backend.app.observe.extract import clean_url, extract, extract_anthropic, extract_perplexity
+from backend.app.measure.identity import normalize_url
+from backend.app.observe.extract import (
+    clean_url,
+    extract,
+    extract_anthropic,
+    extract_openai,
+    extract_perplexity,
+    search_age,
+    search_snippet,
+)
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -35,6 +44,49 @@ def test_openai_recorded_search_gives_queries_sources_and_markers():
     assert set(shares) == {s.number for s in cited} and abs(sum(shares.values()) - 1) < 1e-9
     assert found.usage == {"prompt_tokens": 10719, "completion_tokens": 984}
     assert found.model == "chat-latest"
+
+
+def test_openai_results_give_each_source_its_title_and_snippet_and_change_no_number():
+    raw = load("openai_searched.json")
+    before = extract_openai(raw)
+    assert all(source.snippet == "" for source in before.sources)
+    call = next(item for item in raw["output"] if item["type"] == "web_search_call" and (item.get("action") or {}).get("sources"))
+    urls: list[str] = []      # each page once: the search lists some of them more than once
+    for source in call["action"]["sources"]:
+        if normalize_url(clean_url(source["url"])) not in {normalize_url(clean_url(url)) for url in urls}:
+            urls.append(source["url"])
+    # The search reports its results in another order than its addresses, and one address has no result.
+    call["results"] = [
+        {"type": "text_result", "url": url, "title": f"Title {n}",
+         "snippet": f"\ue200cite\ue202turn0search{n}\ue201 [wordlim: 200] Published: 3.1 years ago; Crawled: today; Snippet {n}. ... More."}
+        for n, url in reversed(list(enumerate(urls[1:], start=1)))
+    ] + [{"type": "image_result", "url": "https://images.example.org/a.png", "title": "A picture"}]
+    after = extract_openai(raw)
+
+    assert [(s.number, s.url, s.retrieved_by, s.cited) for s in after.sources] == [(s.number, s.url, s.retrieved_by, s.cited) for s in before.sources]
+    assert after.text == before.text and after.queries == before.queries
+    by_url = {source.url: source for source in after.sources}
+    first, second = by_url[clean_url(urls[0])], by_url[clean_url(urls[1])]
+    assert first.snippet == "" and second.snippet == "Snippet 1. ... More."
+    assert second.title == "Title 1"
+
+
+def test_a_search_snippet_loses_what_the_search_adds_for_the_model_alone():
+    assert search_snippet("\ue200cite\ue202turn790006search0\ue201 [wordlim: 200] Published: 6.7 years ago; Crawled: today;   * A ratio. ... Of water.") == "* A ratio. ... Of water."
+    assert search_snippet("\ue200cite\ue202turn0search3\ue201 [wordlim: 200] Published: 2.8 years ago; Take some starter.") == "Take some starter."
+    assert search_snippet("[WordLim: 50] Crawled: today; Fresh.") == "Fresh."
+    # Only what leads the snippet is taken for a date. A snippet without any of it is left as it is.
+    assert search_snippet("A review; Published: last year; and more.") == "A review; Published: last year; and more."
+    assert search_snippet(None) == "" and search_snippet("\ue200cite\ue202turn0search1\ue201 [wordlim: 200] ") == ""
+
+
+def test_a_pages_age_is_read_from_the_start_of_the_snippet_the_search_gave():
+    assert search_age("\ue200cite\ue202turn790006search0\ue201 [wordlim: 200] Published: 6.7 years ago; Crawled: today;   * A ratio.") == "6.7 years ago"
+    assert search_age("\ue200cite\ue202turn0search3\ue201 [wordlim: 200] Published: 2.8 years ago; Take some starter.") == "2.8 years ago"
+    assert search_age("Crawled: today; Published: yesterday; Fresh.") == "yesterday"
+    # No date given, or the word further into the text: no age.
+    assert search_age("[wordlim: 200] Crawled: today; Fresh.") == "" and search_age("A review; Published: last year; more.") == ""
+    assert search_age(None) == "" and search_age("") == ""
 
 
 def test_openai_recorded_answer_without_search_is_reported_as_not_searched():

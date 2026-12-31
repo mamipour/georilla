@@ -149,8 +149,8 @@ def change_suggestions(db: Session, user, project_id: uuid.UUID) -> dict:
     Offering lists it: the page that was found and not cited is the one most worth rewording.
     Each page carries the Questions whose answers cited it (for an own page, the ones it was shown
     for), so that a list can be narrowed to the Questions under test, and a third party's page
-    carries whether a mention could be had there. Real engines report no snippet, so `listing` is
-    how the simulated engine's own search lists the page, when it has.
+    carries whether a mention could be had there. `listing` is how the simulated engine's own
+    search lists the page, when it has.
     """
     project = owned_project(db, project_id, user)
     runs = {r.id: r for r in observe.native_runs(db, project_id=project.id) if r.status == "completed"}

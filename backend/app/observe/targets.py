@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from backend.app.adapters.engine import EngineError
+from backend.app.adapters.search import with_results
 from backend.app.config import settings
 
 
@@ -96,12 +97,12 @@ class OpenAIObserver:
         client = openai.OpenAI(api_key=settings.openai_api_key.strip(), timeout=180, max_retries=0)
         kwargs: dict[str, Any] = dict(
             model=settings.observe_openai_model, input=question,
-            tools=[{"type": "web_search"}], include=["web_search_call.action.sources"],
+            tools=[{"type": "web_search"}],
         )
         if force_search:
             kwargs["tool_choice"] = "required"
         response = _retrying(
-            lambda: client.responses.create(**kwargs),
+            lambda: with_results(client.responses.create, **kwargs),
             (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError), _translate,
         )
         return response.model_dump(mode="json")

@@ -9,9 +9,11 @@ from sqlalchemy import select
 from backend.app.adapters.engine import EngineError, Turn
 from backend.app.config import settings
 from backend.app.main import app
+from backend.app.measure.identity import normalize_url
 from backend.app.models import (
     Project,
     Run,
+    RunEvent,
     RunMention,
     RunQuery,
     RunRawOutput,
@@ -19,7 +21,7 @@ from backend.app.models import (
 )
 from backend.app.observe import mentions as mention_rules
 from backend.app.observe import targets
-from backend.app.observe.extract import EXTRACTOR_VERSION, Extracted, Source
+from backend.app.observe.extract import EXTRACTOR_VERSION, Extracted, Source, clean_url
 from backend.app.observe.runner import Brand, checked_mentions, measure, rank_mentions
 from backend.app.services import observe as observe_service
 from backend.app.services.accounts import create_user
@@ -96,6 +98,28 @@ def test_an_observation_stores_the_raw_body_and_everything_derived_from_it(clien
     answer = client.get(f"/api/v1/conversations/{run.conversation_id}/messages").json()["messages"][-1]["content"]
     assert "utm_source" not in answer and f"[{cited[0].citation_number}]" in answer
     assert client.get(f"/api/v1/conversations/{run.conversation_id}").json()["kind"] == "system"
+
+
+def test_an_observation_keeps_the_title_and_snippet_the_engines_search_gave(client, db, monkeypatch):
+    ws = Workspace(client, name="King Arthur Baking", website="kingarthurbaking.com")
+    body = recorded("openai_searched.json")
+    call = next(item for item in body["output"] if item["type"] == "web_search_call" and (item.get("action") or {}).get("sources"))
+    listed = call["action"]["sources"][0]["url"]
+    call["results"] = [{"type": "text_result", "url": listed, "title": "Sourdough starter",
+                        "snippet": "\ue200cite\ue202turn0search0\ue201 [wordlim: 200] Published: 3.1 years ago; Crawled: today; Feed it daily. ... Use 113 grams."}]
+    monkeypatch.setattr(targets, "override", lambda key: Canned(body) if key == CHATGPT else None)
+
+    assert ws.post(f"/questions/{question(ws)}/observe", {"targets": [CHATGPT], "k": 1}).status_code == 202
+    assert drain() == ["completed"]
+    run = db.scalar(select(Run).where(Run.mode == "native"))
+    observations = db.scalars(select(SourceObservation).where(SourceObservation.run_id == run.id)).all()
+    with_snippet = [o for o in observations if o.snippet]
+    assert [(o.title, o.snippet) for o in with_snippet] == [("Sourdough starter", "Feed it daily. ... Use 113 grams.")]
+    assert normalize_url(with_snippet[0].url) == normalize_url(clean_url(listed))
+    # The trace shows it where the search returned the page.
+    steps = db.scalars(select(RunEvent).where(RunEvent.run_id == run.id, RunEvent.kind == "search.completed")).all()
+    shown = [r for step in steps for r in step.data["results"] if r["snippet"]]
+    assert [r["snippet"] for r in shown] == ["Feed it daily. ... Use 113 grams."]
 
 
 def test_an_engine_that_does_not_search_is_recorded_as_such(client, db, monkeypatch):

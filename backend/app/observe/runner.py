@@ -296,7 +296,7 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
                 "call_id": call_id, "query": query, "modified": False, "original": None,
                 "results": [
                     {"position": position, "id": s.number, "url": s.url, "title": s.title or s.url,
-                     "snippet": "", "origin": "results"}
+                     "snippet": s.snippet, "origin": "results"}
                     for position, s in enumerate(rows, start=1)
                 ],
                 "result_count": len(rows), "source_count": len(rows),
@@ -340,7 +340,7 @@ def execute_observation(run_id: uuid.UUID, should_cancel: Callable[[], bool]) ->
             db.add(RunQuery(run_id=run_id, position=position, query=query))
         for source in extracted.sources:
             db.add(SourceObservation(
-                run_id=run_id, url=source.url, title=source.title, snippet="", turn=1,
+                run_id=run_id, url=source.url, title=source.title, snippet=source.snippet, turn=1,
                 sequence=first_sequence.get(source.number, 0), opened=False,
                 cited=source.number in cited, citation_number=source.number,
                 domain_class=owner_class(source.url, own, rivals), retrieved_by=source.retrieved_by,

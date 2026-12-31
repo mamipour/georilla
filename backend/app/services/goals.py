@@ -237,9 +237,10 @@ def _found_for(db: Session, project_id: uuid.UUID, key: str, question_ids: list[
 def listing_today(db: Session, user, project_id: uuid.UUID, url: str, question_ids: list[uuid.UUID] | None = None) -> dict:
     """How a page is listed in search results today, for the "now" side of a rewording.
 
-    Real engines report no snippet. The listing is the one the simulated engine's own search
-    gave the page, when it has; otherwise the page's title and the first lines of its text,
-    read from the page itself. Nothing is written and no model is called.
+    The listing is the one the simulated engine's own search gave the page, when it has: with
+    OpenAI's search that is the title and snippet the search itself wrote. Otherwise it is the
+    page's title and the first lines of its text, read from the page itself. Nothing is written
+    and no model is called.
 
     `in_test_search` says whether a change to the listing alone would be seen. With Questions
     given, it is true only when the simulated search returned the page for every one of them:

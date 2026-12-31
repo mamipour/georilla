@@ -170,9 +170,13 @@ Every observation and every experiment run is a paid call to a model provider.
 ChatGPT observations run on. In a test on 23 stored searches it delivered 16 of the 27 sites
 ChatGPT had cited, against Tavily's 7. It is on trial:
 
-- OpenAI's search returns addresses only, so GeoRilla fetches each page for its title and a
-  snippet. Pages it cannot read (pages that need a browser, sites that refuse the fetcher,
-  scanned PDFs) are left out and the next result takes their place.
+- Each result is listed with the title and snippet the search itself wrote for the model,
+  less its marks (a citation token, a word limit), and with the page's age as the search
+  states it ("6.7 years ago"), which the simulated engine is given too. Where the
+  search gives an address and no snippet, GeoRilla fetches the page for its title and a
+  snippet; such a page it cannot read (one that needs a browser, a site that refuses the
+  fetcher, a scanned PDF) is left out and the next result takes its place.
+  ChatGPT observations keep the same title and snippet for each page the engine was shown.
 - Every search is a model call. Its tokens are recorded with the run (`search_usage` in the
   run's metrics), added to the run's cost, and counted in the estimate shown before an
   experiment starts. Each run also records which provider it used (`search_provider`).

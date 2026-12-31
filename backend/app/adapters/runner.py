@@ -496,7 +496,7 @@ def _search(
         "modified": modified,
         "original": [
             {"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("snippet", ""),
-             "position": i, "origin": "results"}
+             "position": i, "origin": "results", **({"published": r["published"]} if r.get("published") else {})}
             for i, r in enumerate(raw[: settings.search_results_delivered], start=1)
         ] if modified else None,
         "result_count": len(rows),
@@ -505,7 +505,8 @@ def _search(
     return json.dumps({
         "note": UNTRUSTED_NOTE,
         "results": [
-            {"id": r["id"], "url": r["url"], "title": r["title"], "snippet": r["snippet"]} for r in rows
+            {"id": r["id"], "url": r["url"], "title": r["title"], "snippet": r["snippet"],
+             **({"published": r["published"]} if r.get("published") else {})} for r in rows
         ],
     })
 

@@ -45,8 +45,11 @@ def apply_search_rules(
     query: it stands for a page that is in the results for that Question. Every other injection
     is inserted when its topic is similar enough to the query.
     """
+    # `published` is the page's age as the search stated it. It stays with the page when its
+    # listing is reworded; a page put into the results has none.
     rows: list[dict] = [
-        {"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("snippet", ""), "origin": "results"}
+        {"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("snippet", ""), "origin": "results",
+         **({"published": r["published"]} if r.get("published") else {})}
         for r in raw if r.get("url")
     ]
     marks: dict[int, Effect] = {}       # id(row) -> the injection that placed it

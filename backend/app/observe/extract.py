@@ -17,10 +17,17 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from backend.app.measure.identity import normalize_url
 
-EXTRACTOR_VERSION = "2"     # 2: a Claude answer no longer starts with what it wrote between searches
+EXTRACTOR_VERSION = "3"     # 3: ChatGPT sources carry the title and snippet its search gave them
 
 _INLINE_LINK = re.compile(r"^\s*\(?\s*(?:\[[^\]]*\]\([^)]*\)\s*,?\s*)+\)?\s*$")
 _BARE_MARKER = re.compile(r"^\s*(?:\[\d+\]\s*)+$")
+# What OpenAI's search puts in a snippet for the model alone: a citation token wrapped in
+# private-use characters, a word limit, and when the page was published and crawled.
+_CITE_TOKEN = re.compile("\ue200cite\ue202.*?\ue201\\s*")
+_WORD_LIMIT = re.compile(r"\[wordlim:\s*\d+\]\s*", re.IGNORECASE)
+_CRAWL_NOTE = re.compile(r"^(?:(?:Published|Crawled):[^;]*;\s*)+", re.IGNORECASE)
+_PUBLISHED = re.compile(r"^(?:Crawled:[^;]*;\s*)*Published:\s*([^;]+);", re.IGNORECASE)
+_PRIVATE_USE = re.compile("[\ue000-\uf8ff]")
 
 
 class ExtractionError(ValueError):
@@ -32,6 +39,7 @@ class Source:
     number: int
     url: str
     title: str = ""
+    snippet: str = ""                   # the search's own extract of the page, when the engine reports one
     retrieved_by: str | None = None     # the engine query that returned it; None when only cited
     retrieved: bool = False
     cited: bool = False
@@ -64,11 +72,30 @@ def clean_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
+def search_snippet(text: object) -> str:
+    """A snippet as OpenAI's search gave it, without what the search adds for the model alone.
+
+    The dates go too: a snippet is kept and shown, and used as the "now" side of a rewording.
+    The page's age is read apart, by `search_age`.
+    """
+    text = _WORD_LIMIT.sub("", _CITE_TOKEN.sub("", str(text or ""))).lstrip()
+    return _PRIVATE_USE.sub("", _CRAWL_NOTE.sub("", text)).strip()
+
+
+def search_age(text: object) -> str:
+    """How old OpenAI's search says a page is, as it tells the model ("6.7 years ago"), read
+    from the start of the snippet it gave. Empty when it does not say."""
+    text = _WORD_LIMIT.sub("", _CITE_TOKEN.sub("", str(text or ""))).lstrip()
+    found = _PUBLISHED.match(text)
+    return _PRIVATE_USE.sub("", found.group(1)).strip() if found else ""
+
+
 class _Registry:
     def __init__(self) -> None:
         self.by_key: dict[str, Source] = {}
 
-    def add(self, url: str, title: str = "", *, query: str | None = None, retrieved: bool = False, cited: bool = False) -> Source:
+    def add(self, url: str, title: str = "", *, snippet: str = "", query: str | None = None,
+            retrieved: bool = False, cited: bool = False) -> Source:
         url = clean_url(url)
         key = normalize_url(url)
         source = self.by_key.get(key)
@@ -76,6 +103,7 @@ class _Registry:
             source = Source(number=len(self.by_key) + 1, url=url)
             self.by_key[key] = source
         source.title = source.title or (title or "")
+        source.snippet = source.snippet or snippet
         if retrieved:
             source.retrieved = True
             source.retrieved_by = source.retrieved_by or query
@@ -126,9 +154,16 @@ def extract_openai(raw: dict) -> Extracted:
                 out.search_calls += 1
                 queries = [q for q in (action.get("queries") or [action.get("query")]) if q]
                 out.queries.extend(queries)
+                asked = queries[0] if queries else None
                 for source in action.get("sources") or []:
                     if source.get("url"):
-                        registry.add(source["url"], query=queries[0] if queries else None, retrieved=True)
+                        registry.add(source["url"], query=asked, retrieved=True)
+                # The search's own title and snippet for each page. They come after the addresses,
+                # so every source keeps the number it had before these were asked for.
+                for result in item.get("results") or []:
+                    if result.get("url") and result.get("type", "text_result") == "text_result":
+                        registry.add(result["url"], " ".join(str(result.get("title") or "").split()),
+                                     snippet=search_snippet(result.get("snippet")), query=asked, retrieved=True)
             elif action.get("type") == "open_page" and action.get("url"):
                 registry.add(action["url"], retrieved=True)
             if item.get("status") == "failed":

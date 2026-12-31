@@ -280,6 +280,7 @@ function ResultList({ title, rows }: { title: string; rows: TraceResult[] }) {
                 <OriginPills origin={row.origin} />
                 {row.opened_later ? <span className="step-chip">opened later</span> : null}
                 {row.found_later ? <span className="step-chip">found later</span> : null}
+                {row.published ? <span className="muted text-xs">published {row.published}</span> : null}
               </div>
               {row.url ? (
                 <a className="step-result-title" href={row.url} target="_blank" rel="noopener noreferrer">{row.title || row.url}</a>

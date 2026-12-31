@@ -13,6 +13,7 @@ from backend.app.adapters import fetch as fetch_adapter
 from backend.app.adapters.fetch import FetchError
 from backend.app.config import settings
 from backend.app.measure.identity import host_of, normalize_url
+from backend.app.observe.extract import search_age, search_snippet
 
 
 class SearchError(Exception):
@@ -64,6 +65,9 @@ SEARCH_PROMPT = (
     "Run one web search for exactly this query, word for word, and no other search:\n\n{query}\n\n"
     "After the search, reply with only the word: done"
 )
+# What a search call is asked to report: the addresses it listed, and the title and snippet it
+# gave the model for each.
+SEARCH_INCLUDE = ["web_search_call.action.sources", "web_search_call.results"]
 MIN_PAGE_TEXT = 200         # characters; less than this is a page that needs a browser, or a block page
 PASSAGES = 3
 PASSAGE_LENGTH = 450
@@ -98,9 +102,47 @@ def listed_urls(body: dict) -> list[str]:
     return list(seen.values())
 
 
+def listed_results(body: dict) -> list[dict]:
+    """The pages a Responses body lists for its searches, each once, with the title and snippet
+    the search gave, and the age it gave the page as `published`. A page listed by address
+    alone has none of them.
+
+    The order is the one the addresses are listed in, as it was before the results were asked
+    for. The results come in another order of their own; a page only they name comes last.
+    """
+    seen: dict[str, dict] = {
+        normalize_url(url): {"url": url, "title": "", "snippet": "", "published": ""} for url in listed_urls(body)
+    }
+    for item in body.get("output") or []:
+        if item.get("type") != "web_search_call":
+            continue
+        for result in item.get("results") or []:
+            url = clean_url(str(result.get("url") or ""))
+            if result.get("type", "text_result") != "text_result" or not url.startswith(("http://", "https://")):
+                continue
+            row = seen.setdefault(normalize_url(url), {"url": url, "title": "", "snippet": "", "published": ""})
+            row["title"] = row["title"] or " ".join(str(result.get("title") or "").split())     # a PDF's title can run over lines
+            if not row["snippet"]:
+                row["snippet"], row["published"] = search_snippet(result.get("snippet")), search_age(result.get("snippet"))
+    return list(seen.values())
+
+
+def with_results(create: Callable[..., Any], **request: Any) -> Any:
+    """A Responses call that also asks for each search's results. A request that is refused
+    is made once more for the addresses alone: a model that cannot report its results then
+    answers as it did before, and a request that is wrong for another reason is refused again.
+    """
+    import openai
+
+    try:
+        return create(include=SEARCH_INCLUDE, **request)
+    except openai.BadRequestError:
+        return create(include=SEARCH_INCLUDE[:1], **request)
+
+
 def passages(text: str, query: str) -> str:
     """The parts of a page closest to the query, in page order, cut to the size a search
-    snippet has. The engine's own extract is not exposed, so this stands in for it."""
+    snippet has. It stands in for the search's own snippet where the search gave none."""
     chunks: list[str] = []
     for line in text.splitlines():
         line = line.strip()
@@ -133,10 +175,9 @@ def _ask_openai(query: str) -> dict[str, Any]:
     import openai
 
     client = openai.OpenAI(api_key=settings.openai_api_key.strip(), timeout=180, max_retries=2)
-    response = client.responses.create(
-        model=settings.observe_openai_model, input=SEARCH_PROMPT.format(query=query),
-        tools=[{"type": "web_search"}], include=["web_search_call.action.sources"],
-        tool_choice="required", max_tool_calls=1,
+    response = with_results(
+        client.responses.create, model=settings.observe_openai_model, input=SEARCH_PROMPT.format(query=query),
+        tools=[{"type": "web_search"}], tool_choice="required", max_tool_calls=1,
     )
     return response.model_dump(mode="json")
 
@@ -144,10 +185,13 @@ def _ask_openai(query: str) -> dict[str, Any]:
 class OpenAISearch:
     """OpenAI's web search, asked for one query at a time.
 
-    The search answers with addresses only. Each page is then fetched here for its title and
-    a snippet, because the simulated engine chooses what to read from those. A page that
-    cannot be read (one that needs a browser, a site that refuses the fetcher, a scanned PDF)
-    is left out and the next address takes its place.
+    Each result is listed with the title and snippet the search itself wrote for the model,
+    less its marks (a citation token, a word limit), and with the page's age as the search
+    states it, kept apart as `published`: the simulated engine chooses what to read from what
+    a real one is shown. Where the search gave an address
+    and no snippet, the page is fetched here for its title and a snippet cut from it; such a
+    page that cannot be read (one that needs a browser, a site that refuses the fetcher, a
+    scanned PDF) is left out and the next result takes its place.
 
     One instance serves one run, so what it spent can be recorded with that run.
     """
@@ -162,6 +206,8 @@ class OpenAISearch:
         self.calls = 0
         self.pages_tried = 0
         self.pages_unreadable = 0
+        self.snippets_given = 0     # delivered with the search's own snippet
+        self.snippets_cut = 0       # delivered with a snippet cut here from the page
 
     def search(self, query: str) -> list[dict]:
         try:
@@ -174,18 +220,27 @@ class OpenAISearch:
             self.usage[ours] = self.usage.get(ours, 0) + int(spent.get(theirs) or 0)
 
         wanted = settings.search_results_delivered
-        urls = listed_urls(body)[: wanted + wanted // 2 + 1]      # spares for the pages that cannot be read
-        if not urls:
-            return []
-        with ThreadPoolExecutor(max_workers=min(8, len(urls))) as pool:
-            pages = list(pool.map(self._read, urls))
-        rows = []
-        for url, page in zip(urls, pages, strict=True):
-            self.pages_tried += 1
-            if page is None:
-                self.pages_unreadable += 1
-                continue
-            rows.append({"url": url, "title": page.title or host_of(url), "snippet": passages(page.text, query)})
+        found = listed_results(body)[: wanted + wanted // 2 + 1]      # spares for the pages that cannot be read
+        bare = [row["url"] for row in found if not row["snippet"]]
+        pages: dict[str, fetch_adapter.Page | None] = {}
+        if bare:
+            with ThreadPoolExecutor(max_workers=min(8, len(bare))) as pool:
+                pages = dict(zip(bare, pool.map(self._read, bare), strict=True))
+        rows, given = [], []
+        for row in found:
+            url, title, snippet = row["url"], row["title"], row["snippet"]
+            if not snippet:
+                self.pages_tried += 1
+                page = pages[url]
+                if page is None:
+                    self.pages_unreadable += 1
+                    continue
+                title, snippet = title or page.title, passages(page.text, query)
+            rows.append({"url": url, "title": title or host_of(url), "snippet": snippet,
+                         **({"published": row["published"]} if row["published"] else {})})
+            given.append(bool(row["snippet"]))
+        self.snippets_given += sum(given[:wanted])
+        self.snippets_cut += len(given[:wanted]) - sum(given[:wanted])
         return rows[:wanted]
 
     @staticmethod
@@ -204,6 +259,7 @@ def run_stats(provider: SearchProvider | None) -> dict:
         stats["search_model"] = provider.model
         stats["search_usage"] = dict(provider.usage)
         stats["search_pages"] = {"tried": provider.pages_tried, "unreadable": provider.pages_unreadable}
+        stats["search_snippets"] = {"given": provider.snippets_given, "cut": provider.snippets_cut}
     return stats
 
 

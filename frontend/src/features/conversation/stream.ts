@@ -44,6 +44,7 @@ export type TraceResult = {
   url: string;
   title: string;
   snippet: string;
+  published?: string;     // the page's age as the search stated it, e.g. "6.7 years ago"
   origin: TraceOrigin;
   opened_later: boolean;
   found_later: boolean;
@@ -234,6 +235,7 @@ function traceResults(value: unknown): TraceResult[] {
       url,
       title,
       snippet: typeof record.snippet === "string" ? record.snippet : "",
+      ...(typeof record.published === "string" && record.published ? { published: record.published } : {}),
       origin,
       opened_later: Boolean(record.opened_later),
       found_later: Boolean(record.found_later),
