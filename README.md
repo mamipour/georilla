@@ -1,37 +1,132 @@
 # GeoRilla
 
-GeoRilla tests whether a change to your content would get you cited by AI search engines,
-before you ship the change. You ask the same customer questions in two "worlds" — the web as it
-is, and the web with your change — and it reports whether your share of the answer moved.
+[![CI](https://github.com/mamipour/georilla/actions/workflows/ci.yml/badge.svg)](https://github.com/mamipour/georilla/actions/workflows/ci.yml)
 
-This repository holds the first three phases of the product:
+GeoRilla shows where AI search engines answer your customers' questions without citing you, and
+lets you test a fix before you ship it.
 
-- **Simulate** (phase 1): a simulated engine, worlds and their rules, hand-entered questions,
-  and experiments with a measured result.
-- **Observe** (phase 2): the same questions asked on real AI engines, with what each one
-  searched for, retrieved and cited.
-- **Discover** (phase 3): candidate questions from your site and from the customer needs behind
-  what you sell, for you to accept or reject.
+It asks real engines (ChatGPT, Claude and Perplexity) the questions your customers ask and
+stores what each one searched for, found and cited. Where you are missing, it says why. You can
+then try a change, such as a rewritten page, a new page or a mention on someone else's site, on
+a simulated engine and see whether your share of the answer moves. After you ship the change, it
+checks the real engines again.
 
-## Parts
+You run it on your own machine or server, with your own API keys.
 
-| Part | Where | What it does |
-| --- | --- | --- |
-| API | `backend/app` | FastAPI on Postgres with pgvector |
-| Worker | `backend/app/jobs/worker.py` | Runs queued questions through the simulated engine or a real one, and Discover's generation jobs |
-| Web app | `frontend` | React and Vite |
+## What it does
 
-## First run
+The app follows one loop. Each step is a page in the app.
+
+| Page | What you do there |
+| --- | --- |
+| **Discover** | List what you sell. GeoRilla proposes the customer needs behind it and questions people would ask. You accept or reject each one |
+| **Questions** | Ask the accepted questions on real engines, several times each, and see how often you were named and cited |
+| **Sources** | See every site and page the engines found and cited, whose each one is, and where you could get a mention |
+| **Pathways** | See the needs where an engine answered without citing you, and why: no page, page not found, or page found but not cited |
+| **Experiments** | Test one change. The same questions are asked on the web as it is and on the web with your change, on a simulated engine |
+| **Outcomes** | After you ship a change that an experiment supported, see whether the real engines moved |
+| **Explore** | Ask one question on the simulated engine and inspect every search and page it used |
+
+[How GeoRilla works](docs/how-it-works.md) walks through the loop step by step, from adding a
+project to setting up an experiment.
+
+## How it treats evidence
+
+- **You decide what is tracked.** A question a model proposes is a candidate. It is not asked on
+  any engine or used in a test until you accept it. Offerings and site labels a model suggests
+  are applied as guesses for you to correct, and a label you set is never replaced by a model's.
+- **Every figure comes from a stored answer.** Each engine's response is saved as it arrived.
+  Rates are worked out from those, and are rebuilt when you change your names or competitors.
+- **Answers vary, so questions are asked several times.** Five times per engine by default. An
+  experiment gives a verdict only with at least five questions, and says "no verdict" otherwise.
+- **Model calls are counted for you.** A button that makes model calls says how many before you
+  press it, and an experiment shows an estimate of its cost. Observation buttons start paid runs
+  at once, within a daily limit.
+
+## Status
+
+GeoRilla is early software. Things to know before you rely on it:
+
+- **It reads engines through their APIs.** An API with web search is not the consumer app, and
+  a signed-in person may see a different answer.
+- **Three engines.** ChatGPT and Claude are checked against live answers. Perplexity is built
+  from its documentation and has not been checked the same way.
+- **No location setting.** Questions are sent without a country or language, and the checks
+  that read answers were written for English.
+- **No sign-up page.** Users are created from the command line.
+- **No export.** Tables cannot be downloaded. Read-only share links cover experiment results
+  and outcomes.
+- **Outcomes follows citations.** An experiment judged on how often you are named, such as a
+  mention on another site, is not graded on the real engines yet.
+
+## Try it without keys
+
+Fixture mode replaces the model, the search provider and the embedding model with scripted
+answers, so the whole loop works offline and costs nothing. The answers are not real. For that
+reason it only starts on a database whose name ends in `_demo` or `_test`, and the app shows a
+banner.
 
 You need Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 22+ and Postgres 16 with the
-[pgvector](https://github.com/pgvector/pgvector) extension available.
+[pgvector](https://github.com/pgvector/pgvector) extension. One way to get the database:
 
 ```bash
-cp .env.example .env                 # then set DATABASE_URL, SECRET_KEY, OPENAI_API_KEY, SEARCH_API_KEY
+docker run -d --name georilla-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 pgvector/pgvector:pg16
+```
+
+Then:
+
+```bash
+uv sync --extra backend              # a large install: the embedding library brings PyTorch
+cd frontend && npm install && cd ..
+
+export FIXTURE_MODE=true SESSION_COOKIE_SECURE=false
+export DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/georilla_demo
+uv run python -m backend.app.devtools.reset_demo --user demo --password "a long password"   # creates or erases georilla_demo
+uv run uvicorn backend.app.main:app --port 8001 &
+uv run python -m backend.app.jobs.worker &
+./frontend.sh                        # web app on http://127.0.0.1:5174
+```
+
+Sign in as `demo` with the password you gave.
+
+Outcomes needs weeks of daily answers around a shipped change. To see it without waiting, add a
+project of invented, back-dated observations to the same demo database:
+
+```bash
+uv run python -m backend.app.devtools.seed_validate --user demo   # refuses any database not named *_demo or *_test
+```
+
+Open "Validate demo", then Outcomes, and record a shipped change dated 12 days ago.
+
+## Run it on real engines
+
+Install, and create an empty database:
+
+```bash
+cp .env.example .env
 uv sync --extra backend
+cd frontend && npm install && cd ..
+createdb georilla                    # with the Docker database above: docker exec georilla-db createdb -U postgres georilla
+```
+
+Set these in `.env`:
+
+| Setting | What it is for |
+| --- | --- |
+| `DATABASE_URL` | Your Postgres database |
+| `SECRET_KEY` | Signs sessions. Use a long random value |
+| `SESSION_COOKIE_SECURE` | Set it to `false` to sign in over plain http on your own machine. Keep it `true` behind https |
+| `OPENAI_API_KEY` | The simulated engine, Discover's proposals, and observing ChatGPT |
+| `SEARCH_API_KEY` | A [Tavily](https://tavily.com) key: the simulated engine's web search |
+| `ANTHROPIC_API_KEY` | Optional. Observing Claude |
+| `PERPLEXITY_API_KEY` | Optional. Observing Perplexity |
+| `MODEL_PRICES` | Optional. Prices per million tokens, so runs can report their cost |
+
+Create the tables and a user. The password is asked for, and needs at least 12 characters:
+
+```bash
 uv run alembic upgrade head          # creates the tables; enables the vector extension
 uv run python -m backend.app.cli create-user YOUR_NAME
-cd frontend && npm install && cd ..
 ```
 
 Then start the three processes, each in its own terminal:
@@ -42,12 +137,38 @@ Then start the three processes, each in its own terminal:
 ./frontend.sh     # web app on http://127.0.0.1:5174
 ```
 
-`SEARCH_API_KEY` is a [Tavily](https://tavily.com) key. Without it the model answers from
-search results you seed by hand in a world's search cache.
+The first start downloads a small embedding model (`all-MiniLM-L6-v2`) from Hugging Face. To
+use a copy you already have, point `EMBEDDING_MODEL_DIR` at it.
 
-`SEARCH_PROVIDER=openai` makes the simulated engine search with OpenAI's own web search instead,
-the one ChatGPT observations run on. In a test on 23 stored searches it delivered 16 of the 27
-sites ChatGPT had cited, against Tavily's 7. It is on trial:
+### What it costs
+
+Every observation and every experiment run is a paid call to a model provider.
+
+- With 5 runs on 3 engines, 10 questions make 150 observation runs. A project may queue 200 a
+  day unless you change the limit.
+- An experiment makes questions × 2 sides × runs per question, and at most 400 runs.
+- The daily observation schedule is off until you switch it on. Once on, it asks every accepted
+  question every day.
+
+### What leaves your machine
+
+- Your questions go to each engine you observe, and to OpenAI for simulated runs.
+- The simulated engine's searches go to Tavily, or to OpenAI with `SEARCH_PROVIDER=openai`.
+- Proposals are OpenAI calls. Discover sends your home page's text, your description and your
+  offerings. "Suggest needs" sends your questions and needs. Sorting sites on Sources sends
+  what you sell and, for each cited site, its home page's title and opening lines and the titles
+  of its cited pages. A rewrite sends the page's text.
+- A brand name that could be an ordinary word sends the answer it was found in to OpenAI.
+- GeoRilla fetches pages itself: your home page, the home pages of cited sites when you sort
+  them, and the pages the simulated engine opens. The embedding model is downloaded from
+  Hugging Face.
+- GeoRilla has no telemetry of its own. Sentry is off unless you set `SENTRY_DSN`.
+
+### Searching with OpenAI instead of Tavily
+
+`SEARCH_PROVIDER=openai` makes the simulated engine search with OpenAI's own web search, the one
+ChatGPT observations run on. In a test on 23 stored searches it delivered 16 of the 27 sites
+ChatGPT had cited, against Tavily's 7. It is on trial:
 
 - OpenAI's search returns addresses only, so GeoRilla fetches each page for its title and a
   snippet. Pages it cannot read (pages that need a browser, sites that refuse the fetcher,
@@ -57,148 +178,60 @@ sites ChatGPT had cited, against Tavily's 7. It is on trial:
   experiment starts. Each run also records which provider it used (`search_provider`).
 - Results cached by one provider are not reused by the other.
 
-## Using it
+## A first session
 
-1. **Settings**: add the names and domains that count as you.
-2. **Questions**: add the customer questions you want to be the answer to. A verdict needs five.
-   **Discover** can propose them; see below.
-3. **Worlds**: copy the default world and add the one change to test — an injected search
-   result, a rewritten listing, a patched page or a mock page.
-4. **Experiments**: pick the questions and the two worlds, save, then start. The result shows
-   the difference in visibility share with a 95% interval and a verdict.
-5. **Explore**: ask a single question in a world and inspect every search and page it used.
-   A new conversation starts in the default world unless you pick another.
+1. **Add a project** with your name and website. Under **Settings**, add the other names and
+   domains that count as you, and your competitors.
+2. **Discover**: add what you sell, or let "Suggest from my site" propose it. "Find questions
+   and needs" then writes candidate questions. Accept the ones worth tracking.
+3. **Questions**: "Observe all" asks every accepted question on the real engines.
+4. **Sources** and **Pathways**: read where you are cited, where you are not, and why.
+5. **Experiments**: open a pathway in Simulate, or start a new experiment. Describe the one
+   change to test, pick at least five questions, save, then start. The result shows the
+   difference with a 95% interval and a verdict.
 6. **Outcomes**: after a supported experiment, ship the change, record it, and see whether the
-   real engines moved. See "Checking outcomes" below.
+   real engines moved.
 
 ## Observing real engines
 
 Observation asks a question on a real AI engine through that provider's own API and stores the
-response exactly as it arrived. Everything shown is derived from the stored response, so it can
-be recomputed when the parsing improves.
+response exactly as it arrived.
 
 | Engine | Key in `.env` | Status |
 | --- | --- | --- |
 | ChatGPT (OpenAI Responses API with web search) | `OPENAI_API_KEY` | Checked against live answers |
-| Claude (Anthropic Messages API with web search) | `ANTHROPIC_API_KEY` | Built from the documentation; not yet run live |
-| Perplexity (Agent API with web search) | `PERPLEXITY_API_KEY` | Built from the documentation; not yet run live |
-
-1. **Settings → AI engines**: choose the engines, the runs per question (5 by default, because
-   answers vary from run to run) and the project's daily limit of runs. Add competitors below.
-2. **Questions**: "Observe all" asks every question; a question's own page has "Observe now".
-   The list is a table of live rates with one column per engine, and sorts open ground first.
-3. **Home** counts what has been observed and lists what is waiting for you; **Sources** adds
-   every retrieved and cited domain and page up across questions.
-4. The question's page shows, per engine: how often it searched, named you and cited you, your
-   share of the cited text, how often no competitor appeared ("open ground"), the searches it
-   ran, the sources it retrieved and cited, and rates by day.
-5. Each answer opens with your and your competitors' names highlighted, the engine's searches,
-   every source with its owner, and the provider's response exactly as stored.
+| Claude (Anthropic Messages API with web search) | `ANTHROPIC_API_KEY` | Checked against live answers |
+| Perplexity (Agent API with web search) | `PERPLEXITY_API_KEY` | Built from the documentation; not yet checked against live answers |
 
 Things to know:
 
-- **Every run calls a paid API.** The daily limit counts runs, not money. A batch asked for by
-  hand is refused whole if it does not fit; a scheduled batch is cut at the limit.
+- **The daily limit counts runs, not money.** A batch asked for by hand is refused whole if it
+  does not fit; a scheduled batch is cut at the limit.
 - **Engines often do not search.** Asked a how-to question with search left optional, ChatGPT's
   model answered from memory in our live checks, so there were no searches or sources to study.
   "Make every observation search the web" in Settings changes that. It shows what the engine
   finds, but no longer whether it would have searched on its own, so runs made under the two
   settings are reported separately. OpenAI's API enforces the search; Claude is asked to search
   and can decline; Perplexity always decides for itself.
-- **The daily schedule is off by default.** When ticked, a running worker queues one batch per
-  project per day.
-- **Claude requests allow a server-side fallback**: if the model declines a request, Anthropic
+- **Claude requests allow a server-side fallback.** If the model declines a request, Anthropic
   answers with another model, and the stored response records which model served.
 - **Names that could be ordinary words get a second opinion.** A match is checked when the only
-  name found is a single plain word ("Notion", "Linear"), the answer never uses it as a proper
-  noun in mid-sentence, and it neither cites nor writes the brand's domain. One small OpenAI
-  call (`MENTION_CHECK_MODEL`) then decides whether it meant the brand; its tokens and cost are
-  recorded on the run, and it does not count towards the daily limit. A rejected match is not
-  counted; one that could not be checked is counted and flagged.
+  name found is a single plain word (a brand called "Orbit", say), the answer never uses it as a
+  proper noun in mid-sentence, and it neither cites nor writes the brand's domain. One small
+  OpenAI call (`MENTION_CHECK_MODEL`) then decides whether it meant the brand; its tokens and
+  cost are recorded on the run, and it does not count towards the daily limit. A rejected match
+  is not counted; one that could not be checked is counted and flagged.
 - **Changing your names, domains or competitors re-measures what is stored.** Mentions, owner
-  classes and rates are rebuilt from the saved responses; nothing is asked again. A competitor
-  can be edited in place in Settings.
+  classes and rates are rebuilt from the saved responses; nothing is asked again.
 - **Being named is not always being found.** When the only thing an answer says about you is
   that it could not find you, the run still counts as naming you, and the question page says in
   how many runs that was the case.
-- **Cost needs a price.** A run's cost is worked out from `MODEL_PRICES` (see `.env.example`),
-  per million tokens for each model. Without a price for a model its runs record tokens and no
-  cost; Settings says which models have none. Perplexity reports its own cost.
-- An API with web search is not the consumer app. Results describe what the provider's API
-  returns, which may differ from what a signed-in person sees.
+- **Cost needs a price.** A run's cost is worked out from `MODEL_PRICES` (see `.env.example`).
+  Without a price for a model its runs record tokens and no cost; Settings says which models
+  have none. Perplexity reports its own cost.
 
-## Discovering questions
-
-Discover proposes questions; nothing it proposes is observed or used in an experiment until
-you accept it.
-
-1. **What you sell.** Add your offerings, each with the everyday words customers use for that
-   kind of thing ("bread flour", "flour"). "Suggest from my site" reads your home page and
-   proposes them in one model call. Edit or remove anything that is wrong.
-2. **Find questions and needs.** One model call writes questions from your home page and description;
-   one more per offering works out the customer needs behind it and writes questions around
-   each need that name neither you nor the product. The number of calls is shown before you
-   click, and the result records the tokens and, where a price is configured, the cost.
-3. **Review.** Accept or reject each candidate. With the list focused, A accepts, R rejects,
-   and J and K move.
-
-The searches a real engine runs are not proposed as candidates: they are its own wording for a
-lookup, not something a customer asked. Each question's page lists them with the number of answers
-that used each. Earlier versions made a candidate of every search; those rows are kept but no
-longer listed.
-
-Things to know:
-
-- **Directness is a rule, not a judgement.** A question is direct when it contains your name,
-  an alias or a domain; adjacent when it contains one of your offerings' words; indirect when
-  it contains neither. It is recomputed when names or words change, and left blank while no
-  offering has words. A search like "King Arthur sourdough starter" counts as direct only if
-  "King Arthur" is one of your aliases.
-- **The same question is not proposed twice.** Two texts are one question when they match once
-  case, spacing and the final punctuation mark are ignored, or when their embeddings are at
-  least `DISCOVER_DUPLICATE_SIMILARITY` alike (0.9). Rejected and removed questions count, so
-  a rejection sticks. Needs are merged the same way.
-- **Only the home page is read.** One page, through the same guarded fetcher as the simulated
-  engine, cut to `DISCOVER_SITE_TEXT_LIMIT` characters. The page text and your description are
-  sent to the model provider.
-- **One generation at a time per project.** It waits its turn behind runs in progress. A job
-  whose worker died is marked failed after fifteen minutes and can be started again.
-
-## Finding pathways
-
-A pathway is a customer need one of your offerings could answer, where a real engine answered a
-question about it without citing you. The Pathways page lists them and says, for each, where you
-fell out of the answer and what to test. Nothing on it calls a model except the optional rewrite.
-
-- **A question joins a pathway through its need.** Questions written in Discover have one. For a
-  question you typed, choose its need on the Pathways page, or add a need and the offering that
-  answers it.
-- **Only recent observations count.** A question is on a pathway when at least one engine cited
-  you in none of its answers over the last `BRIDGE_WINDOW_DAYS` days (30), under the project's
-  current search setting. Engines are judged one at a time: a question ChatGPT always cites you
-  for can still be a pathway on Claude.
-- **The gap is read from what each engine retrieved.** "Found, not cited": your page was in that
-  engine's search results. "Not found": another engine found a page of yours for the same
-  question, or the offering lists a page, and this engine did not bring it back. "No page":
-  neither. Listing a page on an offering (Discover, edit the offering) is how you say one exists.
-- **Three scores, shown separately.** Relevance is how alike the need and the offering's
-  description are. Openness is the share of those answers with no competitor named or cited; it
-  is empty until the project has a competitor. Reach counts the other questions, once per engine, that
-  issue the same searches or cite the same sources; the pathway's own are left out. Pathways are
-  sorted by relevance × openness × (the pathway's own questions + its reach). A
-  pathway shows how many answers it rests on; one or two answers can change with the next
-  observation.
-- **Open in Simulate** copies your default world, adds the rule that tests the gap, and opens a
-  new experiment with the pathway's questions selected. The rule is drafted from what was
-  observed, with no model call: your page is listed with the title and snippet a live engine
-  was shown. For "No page" the new page is an outline you must write. Read a drafted rule
-  before you start; nothing runs until you do.
-- **Draft a rewrite** is one model call, started by you, for a world opened from the pathway. It
-  rewrites your page to answer the questions directly and is saved in that world only if every
-  number and link on the page is still there and no number, link or name was added. That check
-  cannot tell whether a sentence says something your page does not, so read the result.
-- **The list keeps itself current.** It is rebuilt from stored observations when you open the
-  page and by an idle worker, never from a model. Dismissing a pathway survives a rebuild.
+Discover, Sources, Pathways and experiments are described in
+[How GeoRilla works](docs/how-it-works.md).
 
 ## Checking outcomes
 
@@ -209,7 +242,7 @@ daily observations. Grading reads stored answers and calls no model.
 - **It needs the daily schedule.** A grade compares live answers before and after a date, so the
   questions of the experiment must be observed every day, starting at least two weeks before the
   change ships. The schedule is off until you turn it on in Settings. Once on, it asks every
-  accepted question of the project, not only the experiment's: questions x engines x runs per
+  accepted question of the project, not only the experiment's: questions × engines × runs per
   question in paid runs each day. The Outcomes page shows both numbers, for the experiments'
   questions and for the whole project. The experiments' questions are asked first, so the daily
   limit cuts other questions before them.
@@ -243,29 +276,13 @@ daily observations. Grading reads stored answers and calls no model.
   `SHARE_LINK_DEFAULT_DAYS` (30) and can be revoked in Settings. The secret part travels after
   the `#` of the address and in a request header, so it is not written to access logs.
 
-## Trying it without keys
+## Parts
 
-Fixture mode replaces the model, the search provider and the embedding model with
-deterministic scripts, so the whole flow works offline. Its answers are not real, so it only
-starts on a database whose name ends in `_demo` or `_test`, and the app shows a banner.
-
-```bash
-export FIXTURE_MODE=true SESSION_COOKIE_SECURE=false
-export DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/georilla_demo
-uv run python -m backend.app.devtools.reset_demo --user demo --password "a long password"   # erases georilla_demo
-uv run uvicorn backend.app.main:app --port 8001 &
-uv run python -m backend.app.jobs.worker &
-./frontend.sh
-```
-
-Outcomes needs weeks of daily answers around a shipped change. To see it without waiting, add a
-project of invented, back-dated observations to the same demo database:
-
-```bash
-uv run python -m backend.app.devtools.seed_validate --user demo   # refuses any database not named *_demo or *_test
-```
-
-Open "Validate demo", then Outcomes, and record a shipped change dated 12 days ago.
+| Part | Where | What it does |
+| --- | --- | --- |
+| API | `backend/app` | FastAPI on Postgres with pgvector |
+| Worker | `backend/app/jobs/worker.py` | Runs queued questions through the simulated engine or a real one, and the background jobs that propose things |
+| Web app | `frontend` | React and Vite |
 
 ## Development
 
@@ -277,9 +294,9 @@ E2E_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/georilla_e2e_
 ```
 
 `npm run e2e` starts the API, a worker and the web app in fixture mode on their own ports and
-drives the flow in a browser: questions, an observation on scripted engines, a treatment world,
-an experiment and its verdict.
-It rebuilds `georilla_e2e_test` every time.
+drives the loop in a browser: observing on scripted engines, an experiment and its verdict,
+reviewing what Discover proposes, a pathway opened in Simulate, and a graded outcome with a
+share link. It rebuilds `georilla_e2e_test` every time.
 
 Tests refuse to run against a database whose name does not end in `_test`, and build their
 schema by migrating an empty database, so they also prove a clean install works. They never
@@ -302,7 +319,7 @@ Other commands:
 ```bash
 uv run python -m backend.app.cli run-stats --hours 24  # recent runs by status, and failed runs by cause
 uv run python -m backend.app.cli set-password NAME     # reset a password; signs the user out everywhere
-uv run python -m backend.app.cli same-world-check ID   # test the interval method on a same-world experiment
+uv run python -m backend.app.cli same-world-check ID   # test the interval method on an experiment with nothing changed
 uv run alembic revision --autogenerate -m "message"    # after changing backend/app/models.py
 ```
 
@@ -328,3 +345,7 @@ Logs and errors:
   fragments of provider error text, not as holding none of your data.
 - `SENTRY_TRACES_SAMPLE_RATE` (0 to 1, default 0) also sends request timings for that share of
   requests: paths, durations and SQL statements without their values.
+
+## Licence
+
+GeoRilla is released under the [MIT licence](LICENSE).
