@@ -1,11 +1,13 @@
 import { Check, Globe } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Select } from "@/components/Select";
-import { GAP_LABEL, ruleText, type FromPathway } from "@/features/bridge/types";
+import { GAP_LABEL, MENTION, ruleText, type FromPathway } from "@/features/bridge/types";
 import { ChangeEditor } from "@/features/changes/ChangeEditor";
+import type { Seed } from "@/features/changes/GoalDialog";
+import { JUDGED_ON_TEXT, judgedOn, useGoals } from "@/features/changes/goals";
 import { AS_IT_IS, changeLabel, createChange, describeCounts, liveChanges, totalRules, useChanges, useDefaultWorld, type Change } from "@/features/changes/changes";
 import type { Experiment, Question } from "@/features/experiments/types";
 import { Button, buttonVariants } from "@/components/Button";
@@ -14,7 +16,14 @@ import { InfoTip, Tooltip } from "@/components/Tooltip";
 type Capabilities = { openai_configured: boolean; models: string[]; efforts: string[] };
 type Estimate = { runs_sampled: number; prompt_tokens: number | null; completion_tokens: number | null; cost_per_run: number | null };
 
+/** What the form is given when it is opened from Sources, for a page to test a mention on. */
+export type FromSource = { mention: { url: string; title: string; question_ids: string[] } };
+
 const INPUT = "mt-1.5 h-10 w-full rounded-lg border bg-[var(--surface)] px-3 text-sm";
+
+const siteOf = (url: string) => {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
+};
 
 /** A rough size for the experiment, from what earlier runs in this project used. */
 export function estimateText(estimate: Estimate | undefined, runs: number): string {
@@ -33,11 +42,21 @@ export function ExperimentSetup() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   // Opened from a Pathway: the change and its drafted rule already exist.
-  const arrived = useLocation().state as FromPathway | null;
-  const from = arrived?.pathway ? arrived : null;
-  const [name, setName] = useState(from?.pathway.name ?? "");
+  const arrived = useLocation().state as Partial<FromPathway & FromSource> | null;
+  const from = arrived?.pathway ? (arrived as FromPathway) : null;
+  // Opened for a page to get a mention on, from a Pathway or from Sources: its form opens at once.
+  const mention = from?.pathway.goal ?? arrived?.mention ?? null;
+  const [openFor, setOpenFor] = useState<Seed | null>(
+    mention ? { kind: "other", url: mention.url, title: mention.title, questionIds: mention.question_ids } : null,
+  );
+  const opened = useCallback(() => setOpenFor(null), []);
+  const [name, setName] = useState(from?.pathway.name ?? (mention ? `A mention on ${siteOf(mention.url)}` : ""));
   const [hypothesis, setHypothesis] = useState(
-    from ? `Testing "${GAP_LABEL[from.pathway.gap_type].toLowerCase()}" for the need "${from.need}": with the drafted rule, answers cite us more often.` : "",
+    mention
+      ? `${from ? `For the need "${from.need}": if` : "If"} ${siteOf(mention.url)} said what we offer, answers name us more often.`
+      : from && from.pathway.gap_type !== MENTION
+        ? `Testing "${GAP_LABEL[from.pathway.gap_type].toLowerCase()}" for the need "${from.need}": with the drafted rule, answers cite us more often.`
+        : "",
   );
   // The change under test is a world of its own. None exists until something is added to it,
   // unless the page was opened for one: from a pathway, or with ?change= from a draft.
@@ -46,7 +65,7 @@ export function ExperimentSetup() {
   // The change the page was opened for. It is shown only once a fresh list says no experiment tests it.
   const [openedFor] = useState(changeId);
   const [taken, setTaken] = useState<Change | null>(null);
-  const [chosen, setChosen] = useState<Set<string>>(new Set(from?.pathway.question_ids ?? []));
+  const [chosen, setChosen] = useState<Set<string>>(new Set(from?.pathway.question_ids ?? arrived?.mention?.question_ids ?? []));
   const [n, setN] = useState(5);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("default");
@@ -78,6 +97,9 @@ export function ExperimentSetup() {
   // A list kept from an earlier page may be out of date, so the change waits for a fresh one.
   const settling = changeId !== null && changeId === openedFor && !changes.isFetchedAfterMount;
   const questionList = useMemo(() => questions.data?.questions ?? [], [questions.data]);
+  const goals = useGoals(changeId).data;
+  // Target pages say which pages count, so they keep the verdict on visibility share.
+  const judged = targetPages.trim() ? "visibility_share" : judgedOn(goals);
   const models = useMemo(() => capabilities.data?.models ?? [], [capabilities.data]);
 
   useEffect(() => {
@@ -171,6 +193,7 @@ export function ExperimentSetup() {
     create.mutate();
   }
 
+  const chosenIds = useMemo(() => [...chosen], [chosen]);
   const runs = chosen.size * 2 * n;
   const ready = name.trim() && baseline && chosen.size > 0 && model;
 
@@ -178,7 +201,15 @@ export function ExperimentSetup() {
     <div className="page">
       <form className="page-narrow" onSubmit={onSubmit} aria-label="New experiment">
         <h1 className="page-title">New experiment</h1>
-        {from ? (
+        {from && mention ? (
+          <section className="panel grid gap-2 p-5" aria-label="From a pathway">
+            <h2 className="text-sm font-medium">From the pathway “{from.need}”</h2>
+            <p className="muted text-sm">
+              Nothing is drafted for a mention: what <span className="break-all">{siteOf(mention.url)}</span> would say about you is yours to write.
+              The questions below are this pathway's.
+            </p>
+          </section>
+        ) : from ? (
           <section className="panel grid gap-2 p-5" aria-label="From a pathway">
             <h2 className="text-sm font-medium">From the pathway “{from.need}”</h2>
             <p className="muted text-sm">
@@ -229,6 +260,9 @@ export function ExperimentSetup() {
               projectId={projectId}
               worldId={changeId}
               ensure={ensureChange}
+              questionIds={chosenIds}
+              openFor={openFor}
+              onOpened={opened}
               heading={change?.pathway ? <>Drafted from the pathway “{change.pathway.need}”</> : change && changed ? describeCounts(change.counts) : undefined}
             />
           )}
@@ -251,10 +285,22 @@ export function ExperimentSetup() {
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-3.5 text-[13px]">
-            <span className="inline-flex items-center gap-1.5">
-              <Globe aria-hidden size={14} className="text-[var(--muted)]" />
-              <span className="muted">Compared with</span>
-              <strong className="font-medium">{AS_IT_IS.toLowerCase()} today</strong>
+            <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="inline-flex items-center gap-1.5">
+                <Globe aria-hidden size={14} className="text-[var(--muted)]" />
+                <span className="muted">Compared with</span>
+                <strong className="font-medium">{AS_IT_IS.toLowerCase()} today</strong>
+              </span>
+              {changed ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="muted">Judged on</span>
+                  <strong className="font-medium">{JUDGED_ON_TEXT[judged]}</strong>
+                  <InfoTip label="About what the result is judged on">
+                    <p>A change to a page of yours is judged on visibility share: how much of the answer rests on your pages.</p>
+                    <p>A change that touches only other sites' pages cannot make an engine cite yours, so it is judged on mention rate: how often the answer names you.</p>
+                  </InfoTip>
+                </span>
+              ) : null}
             </span>
             <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-2">
               {!changed && others.length ? (

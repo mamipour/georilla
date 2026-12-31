@@ -6,6 +6,8 @@ export type Question = {
   tags: string[];
   directness: "direct" | "adjacent" | "indirect" | null;
   need: { id: string; text: string; offering_id: string | null } | null;
+  /** A need a model proposed for it, not yet accepted. */
+  suggested_need?: { id: string; text: string; offering_id: string | null } | null;
   parent: { id: string; text: string } | null;
   created_at: string;
 };
@@ -44,8 +46,16 @@ export type QuestionResult = {
 
 export type Progress = { total: number; completed: number; active: number; not_completed: number; expected: number };
 
+export type Metric = "visibility_share" | "citation_rate" | "mention_rate";
+
+export const METRIC_LABEL: Record<Metric, string> = {
+  visibility_share: "Visibility share",
+  citation_rate: "Citation rate",
+  mention_rate: "Mention rate",
+};
+
 export type ExperimentResult = {
-  metrics: Record<"visibility_share" | "citation_rate" | "mention_rate", MetricResult>;
+  metrics: Record<Metric, MetricResult>;
   questions: QuestionResult[];
   runs: Progress;
   checks: {
@@ -76,6 +86,10 @@ export type Experiment = {
   model: string;
   effort: string;
   verdict: Verdict | null;
+  /** The figure the verdict rests on: being named, when the change touches only other sites' pages. */
+  judged_on?: Metric;
+  /** Pages the change shows on both sides, as they read today. */
+  pages_on_both_sides?: number;
   progress: Progress;
   result: ExperimentResult | null;
   created_at: string;

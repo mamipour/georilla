@@ -162,6 +162,7 @@ class Context:
     domains: list[str]
     names: list[str]
     target_pages: set[str]
+    question_id: uuid.UUID | None = None
     injections: list[QueryInjection] = field(default_factory=list)
     overrides: list[ListingOverride] = field(default_factory=list)
     patches: dict[str, PagePatch] = field(default_factory=dict)     # normalised URL -> patch
@@ -364,10 +365,17 @@ def _load(run_id: uuid.UUID) -> Context | None:
             domains=[project.website_url, *(project.extra_domains or [])],
             names=[project.name, *(project.aliases or [])],
             target_pages={normalize_url(u) for u in (experiment.target_pages if experiment else [])},
+            question_id=run.question_id,
         )
 
         frozen = (experiment.rule_ids or {}).get(run.condition or "") if experiment else None
-        ctx.injections = _rules(db, QueryInjection, conv.world_id, frozen, "injections")
+        # An injection made for one Question stays out of the runs of the others, and is shown in
+        # every search of its own. A run with no Question (a chat) takes every injection whose
+        # topic its search matches.
+        ctx.injections = [
+            rule for rule in _rules(db, QueryInjection, conv.world_id, frozen, "injections")
+            if rule.question_id is None or run.question_id is None or rule.question_id == run.question_id
+        ]
         ctx.overrides = _rules(db, ListingOverride, conv.world_id, frozen, "overrides")
         ctx.patches = {
             normalize_url(p.url): p for p in _rules(db, PagePatch, conv.world_id, frozen, "page_patches")
@@ -469,7 +477,7 @@ def _search(
         delivered, effects, modified = apply_search_rules(
             query, raw, ctx.injections, ctx.overrides,
             embed=embeddings.embed, threshold=settings.embedding_threshold,
-            limit=settings.search_results_delivered,
+            limit=settings.search_results_delivered, question_id=ctx.question_id,
         )
     except Exception as exc:  # the embedding model could not be loaded
         raise RunnerError("embedding_unavailable", str(exc)) from exc

@@ -159,7 +159,7 @@ def test_a_batch_runs_every_target_and_reports_rates_openness_and_calibration(cl
     assert chatgpt["queries"] == [{"query": "best crm for startups", "runs": 2}]
     assert next(s for s in chatgpt["sources"] if s["domain_class"] == "competitor") == {
         "url": "https://reviews.example.org/roundup", "title": "Example Reviews", "domain_class": "competitor",
-        "retrieved_runs": 2, "cited_runs": 2,
+        "reach": None, "retrieved_runs": 2, "cited_runs": 2,
     }
     assert [s["cited_runs"] for s in chatgpt["sources"]] == [2, 2, 0]
     assert len(chatgpt["run_list"]) == 2

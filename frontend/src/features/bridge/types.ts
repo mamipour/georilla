@@ -17,6 +17,18 @@ export type PathwayRow = {
   targets: string[];
   page_url: string | null;
   experiments: number;
+  /** Sites the engines cited instead, where a mention could be asked for or posted. */
+  other_sites: number;
+};
+
+/** A third-party page the engines cited where they did not cite the project. */
+export type OtherPage = {
+  url: string;
+  title: string;
+  host: string;
+  reach: "post" | "ask" | "no" | "rival" | null;
+  runs: number;
+  question_ids: string[];
 };
 
 export type NeedRow = {
@@ -37,8 +49,37 @@ export type PathwaysOverview = {
   window_days: number;
   has_competitors: boolean;
   accepted_questions: number;
-  unassigned_questions: { id: string; text: string }[];
+  unassigned_questions: LooseQuestion[];
+  /** Accepted questions a person said express no need. */
+  no_need_questions: number;
+  need_suggestions: NeedSuggestions;
   needs: NeedRow[];
+};
+
+/** An accepted question no pathway can rest on yet. */
+export type LooseQuestion = {
+  id: string;
+  text: string;
+  /** A need a model proposed. It counts for nothing until a person accepts it. */
+  suggested_need: { id: string; text: string } | null;
+  /** The model found no need that fits. */
+  no_fit: boolean;
+  /** A person said it expresses no need. */
+  no_need: boolean;
+  /** The needs nearest in meaning, nearest first. They open the list; they decide nothing. */
+  closest: string[];
+};
+
+/** What proposing needs would take, and the last time it was done. */
+export type NeedSuggestions = {
+  waiting: number;
+  model_calls: number;
+  model: string;
+  model_configured: boolean;
+  job: {
+    id: string; status: "queued" | "running" | "done" | "failed"; error: string | null;
+    result: { questions?: number; suggested?: number; no_fit?: number } | null;
+  } | null;
 };
 
 export type EngineEvidence = {
@@ -73,6 +114,8 @@ export type PathwayEdge = {
   simulated: boolean;
   title?: string;
   owner?: string;
+  /** For a cited page of someone else's site: whether a mention could be had there. */
+  reach?: "post" | "ask" | "no" | "rival" | null;
 };
 
 export type PathwayDetail = PathwayRow & {
@@ -93,6 +136,9 @@ export type PathwayDetail = PathwayRow & {
   offering_pages: string[];
   experiment_list: { id: string; name: string; status: string; verdict: string | null }[];
   world_ids: string[];
+  /** The first of the other pages, the ones a mention could be had on first. */
+  other_pages: OtherPage[];
+  other_pages_total: number;
   rewrites: Rewrite[];
   rewrite_model: string;
   model_configured: boolean;
@@ -118,15 +164,20 @@ export type DraftedRule =
   | { type: "listing_override"; id: string; url: string; title: string; snippet: string }
   | { type: "page_patch"; id: string; url: string; prompt: string };
 
+/** A test that is not one of the three gaps: a mention on a page the engines cite. */
+export const MENTION = "mention";
+
 export type Opened = {
   pathway_id: string;
-  gap_type: GapType;
+  gap_type: GapType | typeof MENTION;
   world_id: string;
   world_name: string;
   baseline_world_id: string;
   question_ids: string[];
   rules: DraftedRule[];
   name: string;
+  /** For a mention: the page to get it on. Nothing is drafted, the form opens for this page. */
+  goal: { url: string; title: string; question_ids: string[] } | null;
 };
 
 /** What the new-experiment form is given when it is opened from a Pathway. */
@@ -143,6 +194,9 @@ export const GAP_HINT: Record<GapType, string> = {
   not_retrieved: "You have a page for this, and the engine's search did not bring it back.",
   retrieved_not_cited: "The engine had your page in its search results and cited other sources.",
 };
+
+export const MENTION_LABEL = "Get mentioned on a page they cite";
+export const MENTION_TEST = "A mention of you on a page the engines already cite. Nothing is drafted: you write what the page would say";
 
 export const GAP_TEST: Record<GapType, string> = {
   no_page: "A new page on your site, put in front of the engine for each question",

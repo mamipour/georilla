@@ -65,6 +65,7 @@ def copy_world(db: Session, user, world_id: uuid.UUID, name: str) -> World:
         db.add(QueryInjection(
             world_id=copy.id, topic=rule.topic, topic_embedding=rule.topic_embedding, url=rule.url,
             title=rule.title, snippet=rule.snippet, position=rule.position,
+            question_id=rule.question_id, on_both_sides=rule.on_both_sides,
         ))
     for rule in list_overrides(db, user, source.id):
         db.add(ListingOverride(world_id=copy.id, url=rule.url, title=rule.title, snippet=rule.snippet))
@@ -85,16 +86,22 @@ RULE_MODELS = {
 
 
 def rule_counts(db: Session, world_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
-    """Live rules per world, by kind."""
+    """Live rules per world, by kind.
+
+    Search results are counted as pages: a page put in the results for five Questions is one
+    result added. A page shown on both sides as it reads today is not counted, because it is
+    not a difference between the sides.
+    """
     counts = {world_id: dict.fromkeys(RULE_MODELS, 0) for world_id in world_ids}
     if not world_ids:
         return counts
     for kind, model in RULE_MODELS.items():
-        rows = db.execute(
-            select(model.world_id, func.count(model.id))
-            .where(model.world_id.in_(world_ids), model.retired_at.is_(None))
-            .group_by(model.world_id)
-        )
+        query = select(model.world_id, func.count(model.id)).where(model.world_id.in_(world_ids), model.retired_at.is_(None))
+        if model is QueryInjection:
+            query = select(model.world_id, func.count(func.distinct(model.url))).where(
+                model.world_id.in_(world_ids), model.retired_at.is_(None), model.on_both_sides.is_(False),
+            )
+        rows = db.execute(query.group_by(model.world_id))
         for world_id, count in rows:
             counts[world_id][kind] = count
     return counts
@@ -209,6 +216,7 @@ def update_injection(
         title=patch.get("title", old.title),
         snippet=patch.get("snippet", old.snippet),
         position=patch.get("position", old.position),
+        question_id=old.question_id, on_both_sides=old.on_both_sides,
         replaces_id=old.id,
     )
     db.add(new)

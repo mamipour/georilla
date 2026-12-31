@@ -58,11 +58,12 @@ test("a person reviews what discover proposes", async ({ page }) => {
   await expect(selling.getByText("Spare parts")).toHaveCount(0);
 
   // Generate: the number of model calls is shown before the click, and the result says what they made.
-  await expect(finding.getByText("3 model calls", { exact: true })).toBeVisible();
+  await expect(finding.getByText("4 model calls", { exact: true })).toBeVisible();
   await finding.getByRole("button", { name: "Find questions and needs" }).hover();
-  await expect(page.getByRole("tooltip")).toContainText("On chat-latest: one call for your site, one per offering.");
+  await expect(page.getByRole("tooltip")).toContainText(
+    "On chat-latest: one call for your site, one per offering, and one to say which need each of your site's questions expresses.");
   await finding.getByRole("button", { name: "Find questions and needs" }).click();
-  await expect(finding.getByText(/Last run: 9 candidates proposed \(4 from your site, 5 from 3 new needs\)\. 3 model calls/)).toBeVisible({ timeout: 60_000 });
+  await expect(finding.getByText(/Last run: 9 candidates proposed \(4 from your site, 5 from 3 new needs\)\. 4 model calls/)).toBeVisible({ timeout: 60_000 });
   await expect(candidates.getByRole("heading", { name: "Candidates (9)" })).toBeVisible();
   await expect(list.getByRole("listitem")).toHaveCount(9);
   // The needs it worked out are listed, each with its offering and how many of its questions wait for review.
@@ -74,6 +75,11 @@ test("a person reviews what discover proposes", async ({ page }) => {
   expect(await seriousViolations(page)).toEqual([]);
   await list.focus();
   await shot(page, "discover");
+
+  // A question read off the site was not written for a need: the model proposes one, shown beside it until it is accepted.
+  const fromSite = list.getByRole("listitem").filter({ hasText: "What is the best widget for a small workshop?" });
+  await expect(fromSite.getByText("Suggested need: Setting up a first workshop on a budget")).toBeVisible();
+  await expect(needs.getByRole("row", { name: /Setting up a first workshop on a budget/ }).getByRole("cell")).toHaveText(["Workshop widgets", "0", "1"]);
 
   // Need-based candidates name neither the brand nor what it sells.
   await candidates.getByRole("button", { name: "From a need 5" }).click();

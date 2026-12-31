@@ -13,6 +13,7 @@ from backend.app.discover import directness as rule
 from backend.app.discover import generate, jobs
 from backend.app.discover.searches import offered
 from backend.app.models import Job, Need, Offering, Project, Question
+from backend.app.services import needs as needs_service
 from backend.app.services.ownership import owned_project
 
 DECISIONS = {"accept": "accepted", "reject": "rejected", "reopen": "candidate"}
@@ -98,18 +99,23 @@ def describe(db: Session, questions: list[Question]) -> list[dict]:
     the Question that was being answered."""
     if not questions:
         return []
-    needs = {n.id: n for n in db.scalars(select(Need).where(Need.id.in_({q.need_id for q in questions if q.need_id})))}
+    needs = {n.id: n for n in db.scalars(select(Need).where(
+        Need.id.in_({n for q in questions for n in (q.need_id, q.suggested_need_id) if n})))}
     parents = {p.id: p for p in db.scalars(
         select(Question).where(Question.id.in_({q.parent_question_id for q in questions if q.parent_question_id}))
     )}
     out = []
     for q in questions:
         need, parent = needs.get(q.need_id), parents.get(q.parent_question_id)
+        # A Need a model proposed, shown beside the Question until a person accepts it.
+        proposed = needs.get(q.suggested_need_id) if q.need_id is None else None
         out.append({
             "id": q.id, "project_id": q.project_id, "text": q.text, "origin": q.origin, "status": q.status,
             "tags": list(q.tags or []), "directness": q.directness, "created_at": q.created_at,
             "reviewed_at": q.reviewed_at,
             "need": {"id": need.id, "text": need.text, "offering_id": need.offering_id} if need else None,
+            "suggested_need": {"id": proposed.id, "text": proposed.text, "offering_id": proposed.offering_id}
+            if proposed and proposed.archived_at is None else None,
             "parent": {"id": parent.id, "text": parent.text} if parent else None,
         })
     return out
@@ -144,6 +150,9 @@ def review(db: Session, user, project_id: uuid.UUID, question_ids: list[uuid.UUI
             continue        # an accepted Question leaves the list by being removed, not by review
         row.status = DECISIONS[decision]
         row.reviewed_at = None if decision == "reopen" else datetime.now(UTC)
+        if row.status == "accepted":
+            # The Need proposed for it was on show beside it: accepting the Question accepts that too.
+            needs_service.confirm(db, row)
         changed += 1
     db.flush()
     return {"changed": changed, "decision": decision}
@@ -195,7 +204,7 @@ def overview(db: Session, user, project_id: uuid.UUID) -> dict:
         "model": generate.model(), "model_configured": engines.configured(),
         "model_calls": {
             jobs.OFFERINGS: jobs.model_calls(jobs.OFFERINGS, len(offerings)),
-            jobs.QUESTIONS: jobs.model_calls(jobs.QUESTIONS, len(offerings)),
+            jobs.QUESTIONS: jobs.model_calls(jobs.QUESTIONS, len(offerings), needs),
         },
         "job": _job(latest),
     }

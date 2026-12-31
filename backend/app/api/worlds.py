@@ -18,6 +18,8 @@ from backend.app.schemas import (
     CacheEntryOut,
     ChangeOut,
     Deleted,
+    GoalIn,
+    GoalRemoveIn,
     ListingOverrideIn,
     ListingOverrideOut,
     ListingOverridePatch,
@@ -35,6 +37,7 @@ from backend.app.schemas import (
     WorldOut,
     WorldPatch,
 )
+from backend.app.services import goals
 from backend.app.services import worlds as svc
 
 router = APIRouter(tags=["worlds"])
@@ -53,6 +56,7 @@ def _injection(r: QueryInjection) -> QueryInjectionOut:
     return QueryInjectionOut(
         id=r.id, world_id=r.world_id, topic=r.topic, url=r.url,
         title=r.title, snippet=r.snippet, position=r.position,
+        question_id=r.question_id, on_both_sides=r.on_both_sides,
         replaces_id=r.replaces_id, retired_at=r.retired_at, created_at=r.created_at,
     )
 
@@ -270,3 +274,22 @@ def seed_cache(world_id: uuid.UUID, body: CacheEntryIn, user: AuthedUser, db: DB
 @router.delete("/worlds/{world_id}/search-cache/{entry_id}")
 def delete_cache_entry(world_id: uuid.UUID, entry_id: uuid.UUID, user: AuthedUser, db: DB) -> Deleted:
     return Deleted(id=svc.delete_cache_entry(db, user, world_id, entry_id))
+
+
+# ── Goals: what a change does to one page, as one thing ───────────────────────
+
+@router.get("/worlds/{world_id}/goals")
+def list_goals(world_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    return {"goals": goals.list_goals(db, user, world_id)}
+
+
+@router.put("/worlds/{world_id}/goals")
+def save_goal(world_id: uuid.UUID, body: GoalIn, user: AuthedUser, db: DB) -> dict:
+    """Replace everything the change does to this page."""
+    return goals.save_goal(db, user, world_id, body.model_dump())
+
+
+@router.post("/worlds/{world_id}/goals/remove")
+def remove_goal(world_id: uuid.UUID, body: GoalRemoveIn, user: AuthedUser, db: DB) -> dict:
+    return {"removed": goals.remove_goal(db, user, world_id, body.url)}
+

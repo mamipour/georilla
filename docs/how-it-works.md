@@ -63,7 +63,9 @@ There are two ways to add them:
 - Suggested offerings have no pages. Add them yourself: it affects whether a pathway later says
   "No page" or "Not found".
 - Customer words sort questions into three kinds: **direct** (names you), **adjacent** (names
-  your kind of product) and **indirect** (names neither).
+  your kind of product) and **indirect** (names neither). This is a rule, not a model's
+  judgement. It is worked out again when your names or the words change, and left blank while
+  no offering has words.
 - The suggestion fails if the home page cannot be read and the description is empty.
 
 ### Code
@@ -83,7 +85,11 @@ You click **Find questions and needs**. It runs in the background worker and usu
 2. For each offering (up to 8), works out 3 customer needs: the problem a person has before they
    know your kind of product is the answer. One model call per offering.
 3. Writes 2 questions for each need. These name neither you nor your kind of product.
-4. Skips repeats. A question close in meaning to one the project already has is left out,
+4. Says which need each question from step 1 expresses, or that none fits. One model call. Those
+   questions were read off your site, not written for a need, so without this step they would
+   sit in no pathway. The need is a proposal: it is shown beside the candidate as
+   **Suggested need** and counts for nothing yet.
+5. Skips repeats. A question close in meaning to one the project already has is left out,
    including ones you rejected earlier.
 
 For a bread flour seller, a need might be "my homemade bread comes out dense", with the question
@@ -98,8 +104,14 @@ For a bread flour seller, a need might be "my homemade bread comes out dense", w
 
 ### Worth knowing
 
-- With one offering it takes 2 model calls; with 8, it takes 9.
+- With one offering it takes 3 model calls; with 8, it takes 10.
 - With no offerings you get only the 12 general questions and no needs, so no pathways.
+- Two questions are the same when their text matches once case, spacing and the last
+  punctuation mark are ignored, or when they are at least 0.9 alike in meaning
+  (`DISCOVER_DUPLICATE_SIMILARITY`). Needs are merged the same way.
+- One generation runs at a time for a project. A job whose worker died is marked failed after
+  fifteen minutes and can be started again.
+- The result records the tokens used and, where a price is set, the cost.
 
 ### Engine searches are not candidates
 
@@ -120,11 +132,11 @@ stored but no longer listed.
 You decide which questions to track, under **Candidates**. No model is called.
 
 Each candidate shows the question, where it came from, how direct it is and, if it was written
-for a need, that need.
+for a need, that need. One read off your site shows the need a model proposed for it.
 
 | You do | What happens |
 | --- | --- |
-| **Accept** | It moves to **Questions**, keeps its need, and can be observed and used in experiments |
+| **Accept** | It moves to **Questions**, keeps its need, and can be observed and used in experiments. A suggested need shown beside it is accepted with it |
 | **Reject** | It goes to **Rejected** and is not proposed again, even reworded |
 | **Put back** | A rejected question returns to the candidates |
 
@@ -206,7 +218,7 @@ Once runs finish, you read them in four places. No model is called.
 | **Home** | How many questions have been observed, how many are on open ground, what is waiting for you, and today's runs against the limit |
 | **Questions** | One row per question: how often you were named and cited, and open ground. Each engine's column is how often it cited you |
 | **A question's page** | Per engine: the rates, your share of the cited text, what it searched for, the sources, the answers, and a chart by day once there are two days |
-| **Sources** | Across all questions: which domains and pages were retrieved and cited, and whether each is yours, a competitor's or a third party's |
+| **Sources** | Across all questions: which domains and pages were retrieved and cited, and whether each is yours, a competitor's or someone else's. For someone else's site it says whether you could get a mention there |
 
 ### Retrieved and cited
 
@@ -220,6 +232,44 @@ Once runs finish, you read them in four places. No model is called.
 - **Third-party pages cited often:** they shape the answers to your questions.
 - **High open ground:** no competitor shows up there yet.
 
+### Where you could get a mention
+
+On Sources, the **Whose** column labels every site that is not yours or a competitor's:
+
+| Label | What it means |
+| --- | --- |
+| **Can post yourself** | Anyone can write there: a forum, a question and answer site, a social network |
+| **Can ask** | A person or a small team runs it and could be asked: a blog, a reviewer, a trade site |
+| **Out of reach** | A mention cannot be asked for: government, encyclopedias, large publishers and brands |
+| **Sells a rival product** | It sells what you sell, even if it also writes guides and comparisons. Not a place to ask |
+| **Not sorted** | Nothing has labelled it yet |
+
+- Well-known sites are labelled by their name, with no model call.
+- **Sort sites** labels the rest of the cited sites. It is a model call, and the page says how
+  many before you click. For each site the model is given:
+  - the home page's title and opening lines. Each site's home page is fetched once;
+  - the titles of up to three of its cited pages;
+  - how many stored answers name the site as a product. A reviewer is cited; a maker is also
+    recommended by name.
+- The **ⓘ** beside a label says what it rests on, with the model's reason.
+- Sites sorted before home pages were read can be sorted again with **Check again**. The page
+  says how many model calls first.
+- A label is a guess. Change one that is wrong: yours is kept, and sorting never replaces it.
+
+#### Sites that belong to a competitor
+
+- A site labelled **Sells a rival product** has an **Add as competitor** button. One click makes
+  it a competitor, and the stored answers are counted again. No engine or model is called.
+- The panel above the table lists every cited site that sells a rival product and is not yet
+  among your competitors, with one button to add them all. A site that carries a competitor's
+  name (brightbooks.example for "BrightBooks") joins that competitor. Any other becomes a new
+  competitor named after the site, and the list shows that name first.
+- What is added is the whole site's address: brightbooks.example for blog.brightbooks.example, so the site's
+  other addresses count as the competitor's too.
+- Either can be undone under Settings, Competitors.
+
+- In the **Pages** view, **Test a mention** opens a new experiment for that page (step 9).
+
 ### Worth knowing
 
 - With fewer than five runs, a rate is a first look, not a measurement.
@@ -230,6 +280,7 @@ Once runs finish, you read them in four places. No model is called.
 
 - `backend/app/services/observe.py`: the rates per question
 - `backend/app/services/overview.py`: the Home and Sources figures
+- `backend/app/services/sites.py`: the labels on other sites, and the job that sorts them
 - `frontend/src/features/observe/`: the Home, question and Sources screens
 - `frontend/src/features/experiments/QuestionsPage.tsx`: the question list
 
@@ -279,6 +330,9 @@ questions plus those under Reach, each counted once per engine.
   the same pages. A fix here may help those too. The pathway's own questions are not counted,
   so 0 means nothing is shared.
 
+The **Other sites** column is not a score. It counts the sites the engines cited instead of
+you where a mention could be asked for or posted (step 6). Sites not sorted yet are not counted.
+
 ### A pathway's page
 
 Click a need to see the evidence. For each question and engine: how often you were cited, your
@@ -288,11 +342,23 @@ Each engine's box also links its latest five answers. A link opens the chat in a
 the evidence. An answer has the same number here as on the question's page, and a note says
 when it named you or said it could not find you.
 
+**Other sites the engines cited** lists the pages of other sites that were cited where you were
+not, with each site's label. The ones you could get a mention on come first.
+
 ### Worth knowing
 
-- A question joins a pathway only through its need. Questions you typed have none, so they wait
-  under **Questions with no need** until you choose one. You can also add a need there and say
-  which offering answers it.
+- A question joins a pathway only through its need. One with none waits under **Questions with
+  no need**, and Home says how many there are.
+- **Suggest needs** has a model propose the need for each of them, or say that none fits. The
+  page says how many model calls first. A proposal counts for nothing until you **Accept** it,
+  one by one or all together, and you can choose another need instead.
+- Each question's list of needs opens with the three closest in meaning. That is worked out
+  with no model call, and it is a place to start: on stored data the first of the three was
+  the right one about half the time.
+- **It expresses no need** settles a question. It stays listed at the bottom and is not asked
+  about again.
+- On the Questions page you can choose the need as you type a question.
+- You can also add a need under **Questions with no need** and say which offering answers it.
 - A need whose offering was removed cannot be on a pathway. Discover shows it as "Offering
   removed". Adding the same need again with another offering links the existing one.
 - A need linked to two offerings gives two pathways with the same name.
@@ -308,6 +374,7 @@ when it named you or said it could not find you.
 
 - `backend/app/bridge/graph.py`: building the pathways, the gap and the scores
 - `backend/app/services/bridge.py`: the list, one pathway, and needs
+- `backend/app/services/needs.py`: questions with no need, the needs proposed for them, and the job that proposes
 - `frontend/src/features/bridge/`: the Pathways screens
 
 ## 8. Testing a pathway in Simulate
@@ -319,6 +386,9 @@ its page turns that into a draft fix you can test. No model is called.
 
 **Gap to test** starts on the gap the evidence shows. You can pick another. "Not found" and
 "Found, not cited" are offered only when an engine has shown a page of yours.
+
+When the engines cited other sites, there is a fourth choice: **Get mentioned on a page they
+cite**. It is not a gap. It tests another way into the same answers, and you pick the page.
 
 ### What "Open in Simulate" does
 
@@ -335,6 +405,9 @@ its page turns that into a draft fix you can test. No model is called.
 3. It opens the new experiment page with the name, a hypothesis, the new change and the
    pathway's questions filled in. A box at the top lists what was drafted.
 
+For a mention nothing is drafted, because what the page would say about you is yours to write.
+The change starts empty and the form for that page opens at once (step 9).
+
 Nothing runs until you start the experiment.
 
 ### Worth knowing
@@ -346,7 +419,9 @@ Nothing runs until you start the experiment.
 - Experiments run on a pathway are listed on its page. A draft you have not tested yet is on
   the Experiments page.
 - Once a pathway has been opened and has a page, the panel also offers **Draft a rewrite of
-  your page**. That is one model call.
+  your page**. That is one model call. The rewrite is saved only if every number and link on
+  the page is still there and no number, link or name was added. That check cannot tell whether
+  a sentence says something your page does not, so read the result.
 
 ### Code
 
@@ -354,3 +429,103 @@ Nothing runs until you start the experiment.
 - `backend/app/bridge/drafts.py`: the drafted rules for each gap
 - `frontend/src/features/bridge/PathwayPage.tsx`: the panel
 - `frontend/src/features/experiments/ExperimentSetup.tsx`: the experiment page it opens
+
+## 9. Setting up the experiment
+
+"Open in Simulate" lands on the **New experiment** page. The page also opens empty from the
+Experiments page. It defines a test and saves it as a draft. No model is called.
+
+### What an experiment is
+
+Every chosen question is asked several times on the web as it is today, and the same number of
+times on the same web with your change. The simulated engine answers, not the real ones.
+Nothing touches your real site.
+
+### The form
+
+1. **From the pathway** (only when you came from one): what was drafted, to read before you start.
+2. **Name and hypothesis:** filled in from the pathway. Both can be edited.
+3. **What are you changing?** The drafted change. You can edit it, remove parts or add to it.
+4. **Questions:** the pathway's questions are ticked. Opened empty, every accepted question is
+   ticked.
+5. **Runs:** how often each question is asked per side (5 unless you change it, at most 20), the
+   model, the effort, and optional target pages. With no target pages, every page on your
+   domains counts.
+6. **The cost line:** the number of runs (questions × 2 sides × runs per question), with a token
+   and cost estimate from earlier runs on that model.
+
+### Adding a change
+
+**Add a change** offers three things you can do to a page. Each opens the same form:
+
+| Button | What it tests |
+| --- | --- |
+| **Improve one of my pages** | Your page reading differently in search results, and its text changed if you like |
+| **Get mentioned on another site** | A page the engines already cite saying something about you |
+| **Publish a new page** | Your text at an address that does not exist yet |
+
+The form follows the order an engine meets a page:
+
+1. **Pick a page.** A short list of the pages real engines cited for the ticked questions, most
+   cited first. For another site, tabs show the ones you **can ask** or **can post** on. "Show
+   all" lists the rest with a filter, and an address can always be typed.
+2. **What would it say about you?** (another site only) One sentence you would ask the owner to add.
+3. **What the engine reads.** The title and snippet **now**, and **after** your change. An
+   engine decides mostly from this listing and opens the page far less often. "Now" is the
+   listing from the test's own search when it has the page, and the first lines of the page
+   otherwise. "After" is your prediction: a real search engine writes its own snippet.
+   **Also change the page text** adds an edit to the page itself.
+4. **Where it shows in the results.** Whether to add the page to the results, for which of the
+   ticked questions, and at which position. It is on by default unless the test's own search
+   has returned the page for every ticked question, because the change might otherwise never
+   be seen.
+
+**It is in real search results today** decides what the test measures:
+
+- **Ticked:** both sides are shown the page, as it reads today on one and with your wording on
+  the other. The result measures the wording.
+- **Not ticked:** only the changed side is shown the page. The result measures being found as
+  well as the wording.
+
+A saved change is one row per page. **Advanced: show every edit** shows the same change as the
+separate edits it is stored as, and adds or edits them one at a time:
+
+| Edit | What the simulated engine sees |
+| --- | --- |
+| **New page** | Your text at an address, in place of fetching the real page |
+| **Rewrite a page** | The page's real text with the edit you describe applied |
+| **Put a page in search results** | An added result for searches about a topic |
+| **Reword a search listing** | Another title and snippet for a page in search results |
+
+### Worth knowing
+
+- **Save draft** starts nothing. The experiment is started from its own page.
+- **Judged on** says which figure gives the verdict. A change to a page of yours is judged on
+  visibility share. A change that touches only other sites' pages cannot make an engine cite
+  yours, so it is judged on mention rate: how often the answer names you. Target pages keep the
+  verdict on visibility share.
+- A page added from the form is tied to its questions: it is shown while those questions are
+  answered, whatever the engine searches for. A result added under Advanced matches by topic:
+  it is shown for any search that means about the same.
+- A rewrite only takes effect when the simulated engine opens the page. It reads search
+  listings far more often than pages. It is made by one model call the first time a run opens
+  the page, and is then reused.
+- A mention that is supported has no outcome to record yet: Outcomes follows citations and
+  visibility share on real engines, not being named.
+- With fewer than five questions, the result shows the difference but gives no verdict.
+- With nothing changed, both sides see the same web, so the experiment only measures
+  run-to-run noise. The page says so.
+- A change another experiment already tests is not reused. The page offers a copy, so that
+  editing it here cannot alter the other experiment.
+- An experiment makes at most 400 runs.
+
+### Code
+
+- `frontend/src/features/experiments/ExperimentSetup.tsx`: the form
+- `frontend/src/features/changes/ChangeEditor.tsx`: the change, one row per page, and the edits under Advanced
+- `frontend/src/features/changes/GoalDialog.tsx`: the form
+- `backend/app/services/goals.py`: reads a change as one goal per page, saves the form as edits,
+  and reads how a page is listed today
+- `backend/app/services/overview.py`: `change_suggestions` lists the pages to pick from
+- `backend/app/services/experiments.py`: `create_experiment` checks and saves the draft,
+  `run_estimate` gives the token and cost estimate, `judged_on` picks the figure for the verdict

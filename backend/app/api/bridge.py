@@ -4,8 +4,16 @@ import uuid
 from fastapi import APIRouter
 
 from backend.app.api.deps import DB, AuthedUser, CurrentUser
-from backend.app.schemas import NeedIn, PathwayPatch, PathwayRewriteIn, PathwaySimulateIn
-from backend.app.services import bridge
+from backend.app.schemas import (
+    NeedAcceptIn,
+    NeedClosestIn,
+    NeedIn,
+    PathwayPatch,
+    PathwayRewriteIn,
+    PathwaySimulateIn,
+)
+from backend.app.services import bridge, needs
+from backend.app.services.ownership import owned_project
 
 router = APIRouter()
 
@@ -32,7 +40,7 @@ def update_pathway(pathway_id: uuid.UUID, body: PathwayPatch, user: AuthedUser, 
 
 @router.post("/pathways/{pathway_id}/simulate", status_code=201)
 def simulate_pathway(pathway_id: uuid.UUID, body: PathwaySimulateIn, user: AuthedUser, db: DB) -> dict:
-    return bridge.simulate(db, user, pathway_id, body.intervention)
+    return bridge.simulate(db, user, pathway_id, body.intervention, body.url)
 
 
 @router.post("/pathways/{pathway_id}/rewrites", status_code=202)
@@ -44,6 +52,30 @@ def start_rewrite(pathway_id: uuid.UUID, body: PathwayRewriteIn, user: AuthedUse
 @router.get("/projects/{project_id}/needs")
 def list_needs(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
     return {"needs": bridge.list_needs(db, user, project_id)}
+
+
+@router.post("/projects/{project_id}/needs/suggest", status_code=202)
+def suggest_needs(project_id: uuid.UUID, user: AuthedUser, db: DB) -> dict:
+    """Queue the model calls that propose a Need for each Question that has none. Nothing is
+    assigned: a proposal waits for a person to accept it."""
+    return needs.start(db, user, project_id)
+
+
+@router.get("/projects/{project_id}/needs/suggest")
+def need_suggestions(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    return needs.status(db, owned_project(db, project_id, user).id)
+
+
+@router.post("/projects/{project_id}/needs/accept")
+def accept_needs(project_id: uuid.UUID, body: NeedAcceptIn, user: AuthedUser, db: DB) -> dict:
+    """Accept the Needs proposed for accepted Questions: the ones named, or all of them."""
+    return needs.accept(db, user, project_id, body.question_ids)
+
+
+@router.post("/projects/{project_id}/needs/closest")
+def closest_needs(project_id: uuid.UUID, body: NeedClosestIn, user: CurrentUser, db: DB) -> dict:
+    """The Needs nearest in meaning to a question being typed. No model is called."""
+    return {"need_ids": needs.closest_for_text(db, user, project_id, body.text)}
 
 
 @router.post("/projects/{project_id}/needs", status_code=201)

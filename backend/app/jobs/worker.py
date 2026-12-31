@@ -198,8 +198,9 @@ def serve() -> None:
                     logger.warning("marked %d stale run(s) interrupted", lost)
                 from backend.app.bridge import rewrite
                 from backend.app.discover import jobs as discover_jobs
+                from backend.app.services import needs, sites
 
-                if discover_jobs.reclaim_stale((*discover_jobs.KINDS, rewrite.KIND)):
+                if discover_jobs.reclaim_stale((*discover_jobs.KINDS, rewrite.KIND, sites.KIND, needs.KIND)):
                     logger.warning("marked a stale job failed")
             result = process_one()
             if result is None:
@@ -211,6 +212,14 @@ def serve() -> None:
                     from backend.app.bridge import rewrite
 
                     result = rewrite.process_one()
+                if result is None:
+                    from backend.app.services import sites
+
+                    result = sites.process_one()
+                if result is None:
+                    from backend.app.services import needs
+
+                    result = needs.process_one()
                 if result is None and time.monotonic() - bridged_at >= BRIDGE_EVERY_SECONDS:
                     # Nothing at all is waiting: bring one project's Pathways up to date.
                     bridged_at = time.monotonic()

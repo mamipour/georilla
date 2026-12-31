@@ -6,18 +6,20 @@ import { Flag, FlaskConical, PenLine, Target, Waypoints } from "lucide-react";
 import { Select } from "@/components/Select";
 import { Bar, StatCard } from "@/components/widgets";
 import {
-  GAP_HINT, GAP_LABEL, GAP_TEST, engineName, rewriteText, uncitedText,
-  type EngineAnswers, type EngineEvidence, type FromPathway, type GapType, type Opened, type PathwayDetail, type PathwayEdge,
+  GAP_HINT, GAP_LABEL, GAP_TEST, MENTION, MENTION_LABEL, MENTION_TEST, engineName, rewriteText, uncitedText,
+  type EngineAnswers, type EngineEvidence, type FromPathway, type GapType, type Opened, type OtherPage, type PathwayDetail, type PathwayEdge,
 } from "@/features/bridge/types";
+import { REACH_HINT, REACH_LABEL, reachText } from "@/features/changes/goals";
 import { AnswerLink, AnswerPanel } from "@/features/conversation/AnswerPanel";
 import { percent, STATUS_WORD, verdictLabel, type Experiment, type Verdict, type World } from "@/features/experiments/types";
-import { CLASS_LABEL } from "@/features/observe/types";
+import { whoseText } from "@/features/observe/types";
 import { Button } from "@/components/Button";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 
 const BASIS: Record<string, string> = {
   generated: "Written for this need",
   assigned: "You set this need",
+  suggested: "A model proposed this need and you accepted it",
   inherited: "Mined from a question with this need",
 };
 const PAGE_FROM: Record<string, string> = {
@@ -30,7 +32,8 @@ export function PathwayPage() {
   const { projectId = "", pathwayId = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [intervention, setIntervention] = useState<GapType | "">("");
+  const [intervention, setIntervention] = useState<GapType | typeof MENTION | "">("");
+  const [mentionUrl, setMentionUrl] = useState("");
   const [error, setError] = useState("");
 
   const [rewriteWorld, setRewriteWorld] = useState("");
@@ -61,8 +64,8 @@ export function PathwayPage() {
     onError: fail("Could not change the pathway"),
   });
   const open = useMutation({
-    mutationFn: () =>
-      api<Opened>(`/api/v1/pathways/${pathwayId}/simulate`, { method: "POST", body: JSON.stringify({ intervention: intervention || null }) }),
+    mutationFn: (url: string | null) =>
+      api<Opened>(`/api/v1/pathways/${pathwayId}/simulate`, { method: "POST", body: JSON.stringify({ intervention: intervention || null, url }) }),
     onSuccess: (opened) => {
       void queryClient.invalidateQueries({ queryKey: ["worlds", projectId] });
       const state: FromPathway = { pathway: opened, need: data?.need.text ?? "", offering: data?.offering.name ?? "" };
@@ -86,10 +89,15 @@ export function PathwayPage() {
 
   const detail = data.detail;
   const hasPage = detail.questions.some((q) => q.engines.some((e) => e.page_url));
-  const choices = (["no_page", "not_retrieved", "retrieved_not_cited"] as GapType[])
+  const others = data.other_pages ?? [];
+  const choices: { value: string; label: string }[] = (["no_page", "not_retrieved", "retrieved_not_cited"] as GapType[])
     .filter((gap) => gap === "no_page" || hasPage)
     .map((gap) => ({ value: gap, label: gap === data.gap_type ? `${GAP_LABEL[gap]} (what the evidence shows)` : GAP_LABEL[gap] }));
-  const chosen = (intervention || data.gap_type) as GapType;
+  // A mention is not a gap: it is another way into the same answers, offered when the engines cited someone else.
+  if (others.length) choices.push({ value: MENTION, label: MENTION_LABEL });
+  const chosen = intervention || data.gap_type;
+  const mention = chosen === MENTION;
+  const mentionPage = others.find((page) => page.url === mentionUrl) ?? others[0] ?? null;
   const opened = (worlds.data?.worlds ?? []).filter((world) => data.world_ids.includes(world.id));
   const world = rewriteWorld || opened[opened.length - 1]?.id || "";
   const drafting = data.rewrites.some((r) => r.status === "queued" || r.status === "running");
@@ -183,6 +191,8 @@ export function PathwayPage() {
           ) : null}
         </section>
 
+        {others.length ? <OtherSites pages={others} total={data.other_pages_total} sites={data.other_sites} projectId={projectId} questions={detail.questions.length} /> : null}
+
         <section className="panel grid gap-3 p-5" aria-label="Test it">
           <h2 className="flex items-center gap-1.5 text-base font-medium">
             Test it in Simulate
@@ -194,13 +204,27 @@ export function PathwayPage() {
           <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
             <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="pathway-intervention">
               Gap to test
-              <Select id="pathway-intervention" value={chosen} options={choices} onChange={(value) => setIntervention(value as GapType)} />
+              <Select id="pathway-intervention" value={chosen} options={choices} onChange={(value) => setIntervention(value as GapType | typeof MENTION)} />
             </label>
-            <p className="text-sm">{GAP_TEST[chosen]}.</p>
+            <p className="text-sm">{chosen === MENTION ? MENTION_TEST : GAP_TEST[chosen]}.</p>
           </div>
+          {mention && mentionPage ? (
+            <label className="grid gap-1.5 text-[13px] font-medium" htmlFor="pathway-mention-page">
+              Page to get the mention on
+              <Select
+                id="pathway-mention-page" block value={mentionPage.url} onChange={setMentionUrl}
+                options={others.map((page) => ({ value: page.url, label: `${page.host}: ${page.title || page.url}`, group: reachText(page.reach) }))}
+              />
+            </label>
+          ) : null}
           <div>
             <Tooltip content="No model call. Nothing runs until you start the experiment.">
-              <Button type="button" variant="default" disabled={!data.active || open.isPending} onClick={() => open.mutate()}><FlaskConical aria-hidden />Open in Simulate</Button>
+              <Button
+                type="button" variant="default" disabled={!data.active || open.isPending || (mention && !mentionPage)}
+                onClick={() => open.mutate(mention ? mentionPage?.url ?? null : null)}
+              >
+                <FlaskConical aria-hidden />Open in Simulate
+              </Button>
             </Tooltip>
           </div>
           {pageUrl && opened.length ? (
@@ -266,6 +290,58 @@ export function PathwayPage() {
   );
 }
 
+const OTHERS_SHOWN = 6;
+
+/** The third-party pages the engines cited where they did not cite the project, with whether a mention could be had there. */
+function OtherSites({ pages, total, sites, projectId, questions }: { pages: OtherPage[]; total: number; sites: number; projectId: string; questions: number }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? pages : pages.slice(0, OTHERS_SHOWN);
+  const unsorted = pages.filter((page) => !page.reach).length;
+  return (
+    <section className="panel grid gap-3 p-5" aria-label="Other sites the engines cited">
+      <div>
+        <h2 className="flex items-center gap-1.5 text-base font-medium">
+          Other sites the engines cited
+          <InfoTip label="About other sites">
+            <p>Pages of other sites that the engines cited for {questions === 1 ? "this question" : "these questions"} when they did not cite you.</p>
+            <p>A mention of you on one of them is another way into the same answers.</p>
+            <p><strong className="font-medium">{REACH_LABEL.ask}:</strong> {REACH_HINT.ask}</p>
+            <p><strong className="font-medium">{REACH_LABEL.post}:</strong> {REACH_HINT.post}</p>
+          </InfoTip>
+        </h2>
+        <p className="muted text-sm">
+          {sites
+            ? `A mention could be asked for or posted on ${sites} site${sites === 1 ? "" : "s"}.`
+            : "None of these sites is known to take a mention yet."}
+          {unsorted ? <> {unsorted} page{unsorted === 1 ? " is" : "s are"} on sites not sorted yet. <Link className="link" to={`/projects/${projectId}/sources`}>Sort them on Sources</Link></> : null}
+        </p>
+      </div>
+      <ul className="grid gap-2">
+        {shown.map((page) => (
+          <li key={page.url} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
+            <span className="min-w-0 flex-1 basis-64">
+              <a className="link break-words" href={page.url} target="_blank" rel="noreferrer">{page.title || page.url}</a>
+              <span className="muted block text-xs">
+                {page.host} · cited in {page.runs} answer{page.runs === 1 ? "" : "s"}
+                {questions > 1 ? `, for ${page.question_ids.length} of ${questions} questions` : ""}
+              </span>
+            </span>
+            <span className={`reach reach-${page.reach ?? "none"}`}>{reachText(page.reach)}</span>
+          </li>
+        ))}
+      </ul>
+      {total > OTHERS_SHOWN ? (
+        <p className="text-[13px]">
+          {pages.length > OTHERS_SHOWN ? (
+            <button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${pages.length}`}</button>
+          ) : null}
+          {all && total > pages.length ? <span className="muted"> · The first {pages.length} of {total} pages.</span> : null}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 /** One engine's answers to one question: how often it cited the project, what it searched and what it cited instead. */
 function Engine({ engine, edges, answers, questionPage }: { engine: EngineEvidence; edges: PathwayEdge[]; answers?: EngineAnswers; questionPage: string }) {
   const cited = edges.filter((edge) => edge.kind === "answer_source");
@@ -314,7 +390,7 @@ function Engine({ engine, edges, answers, questionPage }: { engine: EngineEviden
               <li key={edge.to} className="min-w-0">
                 <a className="link break-all" href={edge.to} target="_blank" rel="noreferrer">{edge.title || edge.to}</a>{" "}
                 <span className="muted">
-                  {CLASS_LABEL[edge.owner ?? ""] ?? ""}{edge.owner ? ", " : ""}in {edge.runs} answer{edge.runs === 1 ? "" : "s"}
+                  {whoseText(edge.owner ?? "third_party", edge.reach)}, in {edge.runs} answer{edge.runs === 1 ? "" : "s"}
                 </span>
               </li>
             ))}

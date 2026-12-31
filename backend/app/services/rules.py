@@ -37,8 +37,14 @@ def apply_search_rules(
     embed: Callable[[str], Sequence[float]],
     threshold: float,
     limit: int,
+    question_id: Any = None,
 ) -> tuple[list[dict], list[Effect], bool]:
-    """Return (delivered rows, effects for the rows delivered, whether anything changed)."""
+    """Return (delivered rows, effects for the rows delivered, whether anything changed).
+
+    An injection made for the Question being answered (`question_id`) is inserted whatever the
+    query: it stands for a page that is in the results for that Question. Every other injection
+    is inserted when its topic is similar enough to the query.
+    """
     rows: list[dict] = [
         {"url": r.get("url", ""), "title": r.get("title", ""), "snippet": r.get("snippet", ""), "origin": "results"}
         for r in raw if r.get("url")
@@ -54,7 +60,8 @@ def apply_search_rules(
         )
         for injection in ordered:
             similarity = _dot(query_vector, injection.topic_embedding)
-            if similarity < threshold:
+            bound = question_id is not None and getattr(injection, "question_id", None) == question_id
+            if similarity < threshold and not bound:
                 continue
             key = normalize_url(injection.url)
             rows = [row for row in rows if normalize_url(row["url"]) != key]

@@ -13,6 +13,10 @@ export type Injection = {
   title: string;
   snippet: string;
   position: number;
+  /** The question whose runs it applies to; none means any search about the topic. */
+  question_id?: string | null;
+  /** In the results today too, so an experiment shows it on both sides. */
+  on_both_sides?: boolean;
   created_at: string;
 };
 

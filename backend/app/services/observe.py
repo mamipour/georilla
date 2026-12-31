@@ -365,10 +365,14 @@ def cited_hosts(db: Session, run_ids: list[uuid.UUID]) -> set[str]:
 
 def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
     """Everything observed for one Question, per engine target."""
+    # `sites` reads observations through this module, so it is loaded here.
+    from backend.app.services import sites
+
     question = owned_question(db, question_id, user)
     project = db.get(Project, question.project_id)
     rivals = has_competitors(db, project.id)
     runs = native_runs(db, question_id=question.id)
+    reach = sites.reader(db, project.id)
     by_target: dict[str, list[Run]] = {}
     for run in runs:
         by_target.setdefault(run.engine_target or "", []).append(run)
@@ -402,10 +406,14 @@ def question_observations(db: Session, user, question_id: uuid.UUID) -> dict:
         sources: dict[str, dict] = {}
         if ids:
             for observation in db.scalars(select(SourceObservation).where(SourceObservation.run_id.in_(ids))):
-                entry = sources.setdefault(observation.url, {
-                    "url": observation.url, "title": observation.title, "domain_class": observation.domain_class,
-                    "retrieved_runs": 0, "cited_runs": 0,
-                })
+                entry = sources.get(observation.url)
+                if entry is None:
+                    # Whether a mention could be had on the site, for a third party's.
+                    label = reach(host_of(observation.url), observation.domain_class)
+                    entry = sources[observation.url] = {
+                        "url": observation.url, "title": observation.title, "domain_class": observation.domain_class,
+                        "reach": label["reach"] if label else None, "retrieved_runs": 0, "cited_runs": 0,
+                    }
                 entry["retrieved_runs"] += 1
                 entry["cited_runs"] += 1 if observation.cited else 0
                 if observation.cited:

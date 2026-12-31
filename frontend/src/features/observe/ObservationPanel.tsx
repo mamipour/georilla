@@ -2,7 +2,7 @@ import { momentText } from "@/lib/dates";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/api/client";
-import { CLASS_LABEL, type RunObservation } from "@/features/observe/types";
+import { whoseClass, whoseText, type RunObservation } from "@/features/observe/types";
 
 const ORDINAL = ["", "first", "second", "third", "fourth", "fifth"];
 
@@ -105,9 +105,7 @@ function SourceList({ title, sources }: { title?: string; sources: RunObservatio
       <ul className="mt-1 grid gap-1">
         {sources.map((source) => (
           <li key={`${source.number}-${source.url}`} className="flex items-baseline gap-2">
-            <span className={`class-pill class-pill-${source.domain_class ?? "third_party"} shrink-0`}>
-              {CLASS_LABEL[source.domain_class ?? "third_party"]}
-            </span>
+            <span className={`${whoseClass(source.domain_class, source.reach)} shrink-0`}>{whoseText(source.domain_class, source.reach)}</span>
             <a className="link min-w-0 break-words" href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a>
           </li>
         ))}

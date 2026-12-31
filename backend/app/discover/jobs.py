@@ -35,11 +35,13 @@ KINDS = (OFFERINGS, QUESTIONS)
 STALE_AFTER = timedelta(minutes=15)
 
 
-def model_calls(kind: str, offerings: int) -> int:
+def model_calls(kind: str, offerings: int, needs: int = 0) -> int:
     """How many model calls a job of this kind makes, shown before it starts."""
     if kind == OFFERINGS:
         return 1
-    return 1 + min(offerings, settings.discover_max_offerings)
+    # One for the Questions read off the site, one for the Needs behind each Offering, and,
+    # once there are Needs, one to say which Need each Question read off the site expresses.
+    return 1 + min(offerings, settings.discover_max_offerings) + (1 if offerings or needs else 0)
 
 
 def claim() -> uuid.UUID | None:
@@ -143,7 +145,23 @@ def run(job_id: uuid.UUID) -> str:
                     skipped.append(offering["name"])
                 _still_running(job_id)
             result["offerings_skipped"] = skipped
-            result.update(_save_questions(project_id, seeded, expanded))
+            # A Question read off the site was not written for a Need: the model says which it expresses.
+            with session_scope() as db:
+                known = [need.text for need in db.scalars(select(Need).where(
+                    Need.project_id == project_id, Need.archived_at.is_(None)).order_by(Need.created_at, Need.id))]
+            fresh = [row["need"] for _, rows in expanded for row in rows]
+            needs = list(dict.fromkeys(" ".join(text.split()) for text in (*known, *fresh)))
+            matched: dict[str, str | None] = {}
+            if seeded and needs:
+                result["model_calls"] += 1
+                try:
+                    found = generate.match_needs(engine, business.name, seeded, needs, usage)
+                    matched = {seeded[asked]: needs[need] if need is not None else None for asked, need in found.items()}
+                except (GenerationError, EngineError) as exc:
+                    # The Questions are still worth keeping: they wait with no Need proposed.
+                    logger.warning("discover job %s: needs of the site's questions not matched: %s", job_id, exc)
+                _still_running(job_id)
+            result.update(_save_questions(project_id, seeded, expanded, matched))
     except EngineError as exc:
         logger.warning("discover job %s: provider failed: %s", job_id, exc)
         return _finish(job_id, "failed", result=_spend(result, usage), error=exc.category)
@@ -181,30 +199,34 @@ def _save_offerings(project_id: uuid.UUID, suggested: list[dict]) -> dict:
     return {"offerings_created": created, "offerings_known": len(suggested) - created}
 
 
-def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tuple[dict, list[dict]]]) -> dict:
+def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tuple[dict, list[dict]]],
+                    matched: dict[str, str | None] | None = None) -> dict:
+    """Store what one run found. `matched` says, for a Question read off the site, the text
+    of the Need the model proposed for it, or None where it found none that fits."""
     with session_scope() as db:
         project = db.get(Project, project_id)
         lock_project(db, project_id)
         index = QuestionIndex(db, project_id)
         brand, terms = rule.brand_names(project), rule.offering_terms(db, project_id)
-        counts = {"seeded": 0, "generated": 0, "duplicates": 0, "needs_created": 0}
+        counts = {"seeded": 0, "generated": 0, "duplicates": 0, "needs_created": 0, "needs_suggested": 0}
         times = ordered_times()
 
-        def propose(text: str, origin: str, need_id: uuid.UUID | None = None) -> None:
+        def propose(text: str, origin: str, need_id: uuid.UUID | None = None, *,
+                    suggested: uuid.UUID | None = None, basis: str | None = None) -> None:
             text = " ".join(text.split())
             match, vector = index.match(text)
             if match is not None:
                 counts["duplicates"] += 1
                 return
             row = Question(project_id=project_id, text=text, origin=origin, status="candidate", need_id=need_id,
-                           need_basis="generated" if need_id else None, embedding=vector, directness=rule.directness(text, brand, terms), created_at=next(times))
+                           need_basis="generated" if need_id else basis, suggested_need_id=suggested,
+                           embedding=vector, directness=rule.directness(text, brand, terms), created_at=next(times))
             db.add(row)
             db.flush()
             index.add(row)
             counts[origin] += 1
+            counts["needs_suggested"] += suggested is not None
 
-        for text in seeded:
-            propose(text, "seeded")
         # A need already known, in the same or nearly the same words, is reused: two Offerings
         # often lead back to one need.
         needs = TextIndex()
@@ -228,7 +250,18 @@ def _save_questions(project_id: uuid.UUID, seeded: list[str], expanded: list[tup
                     db.flush()
                 for text in row["questions"]:
                     propose(text, "generated", need.id)
+        # The Questions read off the site go last, so that the Needs proposed for them exist.
+        # The proposal is kept apart from the Need itself until a person accepts the Question.
+        for text in seeded:
+            if text not in (matched or {}):
+                propose(text, "seeded")
+            elif matched[text] is None:
+                propose(text, "seeded", basis="no_fit")
+            else:
+                need = needs.match(matched[text])
+                propose(text, "seeded", suggested=need.id if need is not None else None)
     return {
         "candidates_seeded": counts["seeded"], "candidates_generated": counts["generated"],
         "duplicates_skipped": counts["duplicates"], "needs_created": counts["needs_created"],
+        "needs_suggested": counts["needs_suggested"],
     }

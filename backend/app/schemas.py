@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Auth
@@ -135,6 +135,8 @@ class QueryInjectionOut(BaseModel):
     title: str
     snippet: str
     position: int
+    question_id: uuid.UUID | None = None    # the Question whose runs it applies to; none means any
+    on_both_sides: bool = False             # in the results today too, so an Experiment shows it on both sides
     replaces_id: uuid.UUID | None
     retired_at: datetime | None
     created_at: datetime
@@ -371,6 +373,15 @@ class RunReviewOut(BaseModel):
 class QuestionIn(BaseModel):
     text: str
     tags: list[str] = []
+    need_id: uuid.UUID | None = None    # the Need the person says it expresses, when they say
+
+
+class NeedClosestIn(BaseModel):
+    text: str
+
+
+class NeedAcceptIn(BaseModel):
+    question_ids: list[uuid.UUID] | None = None     # None accepts every proposed Need
 
 class QuestionPatch(BaseModel):
     text: str | None = None
@@ -389,7 +400,8 @@ class PathwayRewriteIn(BaseModel):
 
 class PathwaySimulateIn(BaseModel):
     # Test a different gap than the one the evidence names; empty keeps the Pathway's own.
-    intervention: Literal["no_page", "not_retrieved", "retrieved_not_cited"] | None = None
+    intervention: Literal["no_page", "not_retrieved", "retrieved_not_cited", "mention"] | None = None
+    url: str | None = None      # with "mention": the third-party page to get a mention on
 
 class QuestionRef(BaseModel):
     id: uuid.UUID
@@ -409,6 +421,7 @@ class QuestionOut(BaseModel):
     tags: list[str]
     directness: str | None = None       # direct | adjacent | indirect; null without Offering terms
     need: NeedRef | None = None
+    suggested_need: NeedRef | None = None   # a Need a model proposed, not yet accepted
     parent: QuestionRef | None = None   # for a mined Question: the Question that was being answered
     reviewed_at: datetime | None = None
     created_at: datetime
@@ -483,7 +496,11 @@ class ExperimentOut(BaseModel):
     n: int
     model: str
     effort: str
-    verdict: str | None         # verdict on visibility share
+    verdict: str | None         # verdict on the figure named by `judged_on`
+    # visibility_share, or mention_rate when the change touches only other sites' pages
+    judged_on: str = "visibility_share"
+    # Pages the change shows on both sides, as they read today.
+    pages_on_both_sides: int = 0
     # Rules the treatment adds, by kind: recorded at the start, live while it is a draft.
     change: dict[str, int] = {}
     progress: dict              # {total, completed, active, not_completed, expected}
@@ -572,3 +589,55 @@ class CapabilitiesOut(BaseModel):
 class Deleted(BaseModel):
     id: uuid.UUID
     deleted: bool = True
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Goals and site labels
+# ─────────────────────────────────────────────────────────────────────────────
+
+class Listing(BaseModel):
+    title: str = ""
+    snippet: str = ""
+
+
+class NewPage(BaseModel):
+    title: str = ""
+    content: str
+
+
+class GoalIn(BaseModel):
+    """Everything a change does to one page. Saving replaces what it did to that page before."""
+    url: str
+    listing: Listing = Listing()            # how the page reads in results with the change
+    today: Listing = Listing()              # how it reads there today
+    in_results: bool = False                # put it in the results for the Questions below
+    both_sides: bool = False                # it is in the results today, so both sides of an Experiment show it
+    question_ids: list[uuid.UUID] = []
+    position: int = 1
+    page_prompt: str = ""                   # an edit to the page's text, applied when the engine opens it
+    new_page: NewPage | None = None         # the page does not exist: this is its text
+
+
+class GoalRemoveIn(BaseModel):
+    url: str
+
+
+class PageListingIn(BaseModel):
+    url: str
+    # The Questions under test: whether the test's own search returns the page is asked for these.
+    question_ids: list[uuid.UUID] = []
+
+
+class SiteLabelIn(BaseModel):
+    host: str
+    reach: Literal["post", "ask", "no", "rival"] | None = None      # None goes back to the automatic label
+
+
+class SiteSortIn(BaseModel):
+    # Sort again the sites labelled before home pages were read, in place of the unsorted ones.
+    recheck: bool = False
+
+
+class SiteCompetitorsIn(BaseModel):
+    hosts: list[str] = Field(min_length=1, max_length=2000)
+

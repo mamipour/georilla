@@ -12,6 +12,7 @@ from backend.app.bridge import drafts, graph, rewrite
 from backend.app.config import settings
 from backend.app.discover import generate
 from backend.app.discover.searches import offered
+from backend.app.measure.identity import host_of
 from backend.app.models import (
     Competitor,
     Experiment,
@@ -25,11 +26,14 @@ from backend.app.models import (
     Question,
     Run,
 )
-from backend.app.services import observe, worlds
+from backend.app.services import needs as needs_service
+from backend.app.services import observe, sites, worlds
 from backend.app.services.observe import _default_world
 from backend.app.services.ownership import owned_project, owned_question
 
 STATUSES = ("open", "dismissed")
+MENTION = "mention"     # a test that is not one of the three gaps: a mention on a page the engines cite
+OTHER_PAGES = 50        # third-party pages listed on a Pathway's page
 LISTED = 100
 SHOWN_ANSWERS = 5      # answers linked per Question and engine on a Pathway's page
 
@@ -58,6 +62,52 @@ def _row(pathway: Pathway, need: Need, offering: Offering, experiments: int = 0)
     }
 
 
+def _other_pages(db: Session, project_id: uuid.UUID, details: dict[uuid.UUID, dict]) -> dict[uuid.UUID, list[dict]]:
+    """Per Pathway, the third-party pages engines cited where they did not cite the project.
+
+    A mention on one of them is another way into the same answers. Each page carries whether a
+    mention could be had there, and the list is sorted with the reachable ones first. It is read
+    when asked for, not stored: a label a person corrects shows at once.
+    """
+    wanted: dict[tuple[str, str], list[uuid.UUID]] = {}
+    for pathway_id, detail in details.items():
+        for question in detail.get("questions", []):
+            for engine in question["engines"]:
+                wanted.setdefault((question["id"], engine["target"]), []).append(pathway_id)
+    out: dict[uuid.UUID, dict[str, dict]] = {pathway_id: {} for pathway_id in details}
+    if not wanted:
+        return {pathway_id: [] for pathway_id in details}
+    reach = sites.reader(db, project_id)
+    for edge in db.scalars(select(GraphEdge).where(
+        GraphEdge.project_id == project_id, GraphEdge.kind == "answer_source",
+        GraphEdge.question_id.in_({uuid.UUID(question_id) for question_id, _ in wanted}),
+    )):
+        owner = (edge.detail or {}).get("owner") or "third_party"
+        if owner in ("own", "competitor"):
+            continue
+        host = host_of(edge.to_key)
+        label = reach(host, owner)
+        for pathway_id in wanted.get((str(edge.question_id), edge.engine_target or ""), []):
+            page = out[pathway_id].setdefault(edge.to_key, {
+                "url": edge.to_key, "title": (edge.detail or {}).get("title") or "", "host": host,
+                "reach": label["reach"] if label else None, "runs": 0, "question_ids": set(),
+            })
+            page["runs"] += edge.runs
+            page["question_ids"].add(str(edge.question_id))
+    order = {sites.ASK: 0, sites.POST: 0, None: 1, sites.NO: 2, sites.RIVAL: 2}
+    return {
+        pathway_id: [
+            {**page, "question_ids": sorted(page["question_ids"])}
+            for page in sorted(pages.values(), key=lambda p: (order.get(p["reach"], 1), -len(p["question_ids"]), -p["runs"], p["url"]))
+        ]
+        for pathway_id, pages in out.items()
+    }
+
+
+def _reachable_sites(pages: list[dict]) -> int:
+    return len({page["host"] for page in pages if page["reach"] in (sites.POST, sites.ASK)})
+
+
 def overview(db: Session, user, project_id: uuid.UUID) -> dict:
     project = owned_project(db, project_id, user)
     rows = db.execute(
@@ -71,14 +121,32 @@ def overview(db: Session, user, project_id: uuid.UUID) -> dict:
     questions = list(db.scalars(select(Question).where(
         Question.project_id == project.id, Question.status == "accepted", Question.archived_at.is_(None),
     ).order_by(Question.created_at, Question.id)))
-    with_need = graph._needs_of_questions(questions)
+    # Accepted Questions no Pathway can rest on, each with the Need a model proposed for it
+    # (not yet accepted) and the Needs nearest to it in meaning, for the list to open with.
+    loose = needs_service.without_need(db, project.id)
+    live = needs_service.live_needs(db, project.id)
+    by_id = {need.id: need for need in live}
+    unassigned = []
+    # The ones a person said express no Need come last: they are settled, and can still be changed.
+    for q in sorted(loose, key=lambda q: q.need_basis == needs_service.NONE)[:LISTED]:
+        proposed = by_id.get(q.suggested_need_id)
+        unassigned.append({
+            "id": str(q.id), "text": q.text,
+            "suggested_need": {"id": str(proposed.id), "text": proposed.text} if proposed else None,
+            "no_fit": q.need_basis == needs_service.NO_FIT, "no_need": q.need_basis == needs_service.NONE,
+            "closest": needs_service.closest(live, list(q.embedding) if q.embedding is not None else None, q.text),
+        })
+    others = _other_pages(db, project.id, {p.id: p.detail or {} for p, _, _ in rows})
     return {
-        "pathways": [_row(p, n, o, tested.get(p.id, 0)) for p, n, o in rows],
+        "pathways": [{**_row(p, n, o, tested.get(p.id, 0)), "other_sites": _reachable_sites(others[p.id])} for p, n, o in rows],
         "built_at": project.bridge_built_at, "stale": graph.is_stale(db, project), "window_days": settings.bridge_window_days,
         "has_competitors": bool(db.scalar(select(func.count(Competitor.id)).where(
             Competitor.project_id == project.id, Competitor.archived_at.is_(None)))),
         "accepted_questions": len(questions),
-        "unassigned_questions": [{"id": str(q.id), "text": q.text} for q in questions if q.id not in with_need][:LISTED],
+        "unassigned_questions": unassigned,
+        # Accepted Questions a person said express no Need: in no Pathway, and not asked about again.
+        "no_need_questions": sum(1 for q in loose if q.need_basis == needs_service.NONE),
+        "need_suggestions": needs_service.status(db, project.id),
         "needs": list_needs(db, user, project_id),
     }
 
@@ -124,6 +192,7 @@ def get_pathway(db: Session, user, pathway_id: uuid.UUID) -> dict:
     need, offering = db.get(Need, pathway.need_id), db.get(Offering, pathway.offering_id)
     question_ids = [uuid.UUID(q["id"]) for q in (pathway.detail or {}).get("questions", [])]
     uncited = {(q["id"], e["target"]) for q in (pathway.detail or {}).get("questions", []) for e in q["engines"]}
+    reach = sites.reader(db, pathway.project_id)
     edges = []
     if question_ids:
         for row in db.scalars(select(GraphEdge).where(
@@ -136,12 +205,17 @@ def get_pathway(db: Session, user, pathway_id: uuid.UUID) -> dict:
                     "from": row.from_key, "to": row.to_key, "runs": row.runs, "run_id": str(row.run_id) if row.run_id else None,
                     "simulated": row.simulated, **(row.detail or {}),
                 })
+                if row.kind == "answer_source":
+                    # Whether a mention could be had on the site, read now so that a corrected label shows at once.
+                    edges[-1]["reach"] = (reach(host_of(row.to_key), (row.detail or {}).get("owner") or "third_party") or {}).get("reach")
     experiments = [
         {"id": str(e.id), "name": e.name, "status": e.status, "verdict": e.verdict}
         for e in db.scalars(select(Experiment).where(Experiment.pathway_id == pathway.id).order_by(Experiment.created_at.desc()))
     ]
+    others = _other_pages(db, pathway.project_id, {pathway.id: pathway.detail or {}})[pathway.id]
     return {
         **_row(pathway, need, offering, len(experiments)), "detail": pathway.detail or {}, "edges": edges,
+        "other_sites": _reachable_sites(others), "other_pages": others[:OTHER_PAGES], "other_pages_total": len(others),
         "answers": _answers(db, db.get(Project, pathway.project_id), pathway.detail or {}),
         "offering_summary": offering.summary, "offering_pages": list(offering.page_urls or []),
         "experiment_list": experiments, "world_ids": list(pathway.world_ids or []),
@@ -197,19 +271,30 @@ def set_status(db: Session, user, pathway_id: uuid.UUID, status: str) -> dict:
     return get_pathway(db, user, pathway_id)
 
 
-def simulate(db: Session, user, pathway_id: uuid.UUID, intervention: str | None) -> dict:
-    """Open a Pathway in Simulate: a copy of the project's default world with the rule that tests its gap."""
+def simulate(db: Session, user, pathway_id: uuid.UUID, intervention: str | None, url: str | None = None) -> dict:
+    """Open a Pathway in Simulate: a copy of the project's default world with the rule that tests its gap.
+
+    A mention on a page the engines cite is the one test nothing is drafted for: what the page
+    would say about the project is the person's to write. The new world is left empty and the
+    answer names the page, so that the experiment page can open the form for it.
+    """
     pathway = owned_pathway(db, pathway_id, user)
     if not pathway.active:
         raise HTTPException(409, "pathway_not_current")
     gap = intervention or pathway.gap_type
-    if gap not in graph.GAPS:
+    if gap not in (*graph.GAPS, MENTION):
         raise HTTPException(422, "unknown_gap_type")
     project = db.get(Project, pathway.project_id)
     need, offering = db.get(Need, pathway.need_id), db.get(Offering, pathway.offering_id)
+    page = None
+    if gap == MENTION:
+        pages = _other_pages(db, project.id, {pathway.id: pathway.detail or {}})[pathway.id]
+        page = next((p for p in pages if p["url"] == url), None)
+        if page is None:
+            raise HTTPException(422, "page_required")
     baseline = _default_world(db, project.id)
     world = worlds.copy_world(db, user, baseline.id, f"Pathway: {need.text}"[:200])
-    rules = drafts.draft(db, world.id, project, need, offering, pathway.detail or {}, gap)
+    rules = [] if page else drafts.draft(db, world.id, project, need, offering, pathway.detail or {}, gap)
     pathway.world_ids = [*(pathway.world_ids or []), str(world.id)]
     db.flush()
     questions = (pathway.detail or {}).get("questions", [])
@@ -217,6 +302,8 @@ def simulate(db: Session, user, pathway_id: uuid.UUID, intervention: str | None)
         "pathway_id": str(pathway.id), "gap_type": gap, "world_id": str(world.id), "world_name": world.name,
         "baseline_world_id": str(baseline.id), "question_ids": [q["id"] for q in questions], "rules": rules,
         "name": f"{need.text}"[:200],
+        # The page to get a mention on, with the Questions it was cited for.
+        "goal": {"url": page["url"], "title": page["title"], "question_ids": page["question_ids"]} if page else None,
     }
 
 
@@ -268,10 +355,12 @@ def link_offering(db: Session, need_id: uuid.UUID, offering_id: uuid.UUID, origi
 
 
 def assign_need(db: Session, user, question_id: uuid.UUID, need_id: uuid.UUID | None) -> Question:
-    """A person says which Need a Question expresses, or that it expresses none."""
+    """A person says which Need a Question expresses, or that it expresses none. Either way
+    a Need a model proposed for it is dropped: the person has decided."""
     question = owned_question(db, question_id, user)
+    question.suggested_need_id = None
     if need_id is None:
-        question.need_id, question.need_basis = None, None
+        question.need_id, question.need_basis = None, needs_service.NONE
     else:
         need = db.get(Need, need_id)
         if need is None or need.project_id != question.project_id or need.archived_at is not None:

@@ -113,7 +113,15 @@ function Message({ title, text }: { title: string; text: string }) {
 }
 
 function ExperimentView({ project, experiment }: { project: string; experiment: SharedExperiment }) {
-  const primary = experiment.metrics.visibility_share;
+  const judged = experiment.judged_on ?? "visibility_share";
+  const judgedLabel = METRICS.find((row) => row.key === judged)?.label ?? "Visibility share";
+  const primary = experiment.metrics[judged];
+  const difference = (question: SharedExperiment["questions"][number]) => {
+    if (judged === "visibility_share") return question.difference;
+    const before = question.baseline[judged];
+    const after = question.treatment[judged];
+    return before === null || after === null ? null : after - before;
+  };
   const finished = experiment.status === "finished";
   const scale = scaleOf({ metrics: experiment.metrics });
   return (
@@ -135,7 +143,7 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
           <div className={`verdict ${verdictTone(finished ? experiment.verdict : null)}`}>
             <dt>Verdict</dt>
             <dd className="font-medium">{finished ? verdictLabel(experiment.verdict, primary.reason) : "Not finished"}</dd>
-            <dd className="muted">On visibility share, the primary metric</dd>
+            <dd className="muted">On {judgedLabel.toLowerCase()}, the primary metric</dd>
           </div>
           <div className="verdict verdict-flat">
             <dt>Effect</dt>
@@ -184,14 +192,14 @@ function ExperimentView({ project, experiment }: { project: string; experiment: 
               {experiment.questions.map((question, index) => (
                 <tr key={index}>
                   <th scope="row" className="min-w-[260px] font-normal">{question.text}</th>
-                  <td>{percent(question.baseline.visibility_share, 1)}</td>
-                  <td>{percent(question.treatment.visibility_share, 1)}</td>
-                  <td>{signedPoints(question.difference)}</td>
+                  <td>{percent(question.baseline[judged], 1)}</td>
+                  <td>{percent(question.treatment[judged], 1)}</td>
+                  <td>{signedPoints(difference(question))}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="muted mt-3 text-xs">Visibility share per question, in a simulated engine. It is a prediction, not a measurement on a live AI engine.</p>
+          <p className="muted mt-3 text-xs">{judgedLabel} per question, in a simulated engine. It is a prediction, not a measurement on a live AI engine.</p>
         </section>
       ) : null}
     </>

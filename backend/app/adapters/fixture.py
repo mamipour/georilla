@@ -76,6 +76,19 @@ class FixtureEngine:
             asked = [line[2:] for line in task.split("\n\n", 1)[0].splitlines() if line.startswith("- ")]
             return Turn(text="\n\n".join([*(f"## {question}" for question in asked), body]),
                         usage={"prompt_tokens": 1500, "completion_tokens": 400})
+        from backend.app.services.sites import SITES_MARKER
+
+        if system.startswith(SITES_MARKER):
+            # Sorted by a word in the name, so a test can tell which label a site will get.
+            listed = str(messages[-1].get("content") or "").split("--- sites ---", 1)[-1].split("--- end of sites ---", 1)[0]
+            hosts = [line[2:].strip() for line in listed.splitlines() if line.startswith("- ")]
+
+            def label(host: str) -> str:
+                return ("rival" if "shop" in host else "post" if "forum" in host
+                        else "ask" if ("blog" in host or "review" in host) else "no")
+
+            sites = [{"site": host, "label": label(host), "why": "Scripted label."} for host in hosts]
+            return Turn(text=json.dumps({"sites": sites}), usage={"prompt_tokens": 600, "completion_tokens": 200})
         reply = _discover_reply(system, str(messages[-1].get("content") or ""))
         if reply is not None:
             return Turn(text=json.dumps(reply), usage={"prompt_tokens": 1200, "completion_tokens": 300})
@@ -107,7 +120,12 @@ _NEEDS = [
 
 def _discover_reply(system: str, task: str) -> dict | None:
     """Canned replies for Discover's three prompts, in the JSON shape each asks for."""
-    from backend.app.discover.generate import NEEDS_MARKER, OFFERINGS_MARKER, SEED_MARKER
+    from backend.app.discover.generate import (
+        MATCH_MARKER,
+        NEEDS_MARKER,
+        OFFERINGS_MARKER,
+        SEED_MARKER,
+    )
 
     business = re.search(r"^Business: (.+)$", task, re.MULTILINE)
     name = business.group(1).strip() if business else "the business"
@@ -123,6 +141,15 @@ def _discover_reply(system: str, task: str) -> dict | None:
             "How do I keep my tools from wearing out?",
             "Which care plan is worth paying for?",
         ]}
+    if system.startswith(MATCH_MARKER):
+        # The need that shares the most long words with the question, or none when no word is shared.
+        words = lambda text: set(re.findall(r"[a-z]{6,}", text.lower()))      # noqa: E731
+        needs = [(int(n), words(text)) for n, text in re.findall(r"^N(\d+)\. (.+)$", task, re.MULTILINE)]
+        matches = []
+        for number, text in re.findall(r"^Q(\d+)\. (.+)$", task, re.MULTILINE):
+            shared, need = max(((len(words(text) & have), -n) for n, have in needs), default=(0, 0))
+            matches.append({"question": int(number), "need": -need if shared else None})
+        return {"matches": matches}
     if system.startswith(NEEDS_MARKER):
         offering = re.search(r"^Offering: (.+)$", task, re.MULTILINE)
         pick = _NEEDS[0] if offering and "widget" in offering.group(1).lower() else _NEEDS[1]

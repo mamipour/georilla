@@ -7,7 +7,7 @@ import { api, ApiError } from "@/api/client";
 import { RateChart } from "@/components/charts";
 import { Bar, CountBar, Rate } from "@/components/widgets";
 import { percent } from "@/features/experiments/types";
-import { CLASS_LABEL, rate, type ObservedRun, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
+import { rate, whoseClass, whoseText, type ObservedRun, type QuestionObservations, type TargetObservations } from "@/features/observe/types";
 import { Button } from "@/components/Button";
 import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { AnswerLink, AnswerPanel } from "@/features/conversation/AnswerPanel";
@@ -275,9 +275,7 @@ function TargetSection({ target, hasCompetitors }: { target: TargetObservations;
                           <a className="link inline-block min-w-[9rem] [overflow-wrap:anywhere]" href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a>
                         </th>
                         <td>
-                          <span className={`class-pill class-pill-${source.domain_class ?? "third_party"}`}>
-                            {CLASS_LABEL[source.domain_class ?? "third_party"]}
-                          </span>
+                          <span className={whoseClass(source.domain_class, source.reach)}>{whoseText(source.domain_class, source.reach)}</span>
                         </td>
                         <td><CountBar count={source.cited_runs} total={runs} /></td>
                         <td><CountBar count={source.retrieved_runs} total={runs} /></td>

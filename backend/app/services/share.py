@@ -159,7 +159,10 @@ def open_link(db: Session, token: str) -> dict:
         experiment = db.get(Experiment, row.experiment_id)
         if experiment is None:
             raise HTTPException(404, "link_not_found")
-        out["experiment"] = experiment_view(experiment)
+        from backend.app.services import experiments
+
+        # The figure the verdict rests on, so the page names the right one.
+        out["experiment"] = {**experiment_view(experiment), "judged_on": experiments.judged_on(db, experiment)}
     else:
         out["outcomes"] = outcomes_view(validate._overview(db, project, now))
     row.opened_count += 1

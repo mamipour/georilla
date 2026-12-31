@@ -1,10 +1,12 @@
 import { Check, Pencil, Plus, Radar, Trash2, X, Undo2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { DIRECTNESS_HINT, DIRECTNESS_LABEL, ORIGIN_HINT, ORIGIN_LABEL, type DiscoverOverview } from "@/features/discover/types";
+import type { NeedRow } from "@/features/bridge/types";
 import type { Question } from "@/features/experiments/types";
+import { Select } from "@/components/Select";
 import { Rate } from "@/components/widgets";
 import type { EngineTarget, QuestionStats } from "@/features/observe/types";
 import { PageHeading } from "@/components/sections";
@@ -12,6 +14,8 @@ import { InfoTip, Tooltip } from "@/components/Tooltip";
 import { Button, buttonVariants } from "@/components/Button";
 
 type SortKey = "open" | "named" | "cited" | "text";
+/** The choice that says a question expresses no need. */
+const NO_NEED = "none";
 
 const SORTS: { key: SortKey; label: string; hint: string }[] = [
   { key: "named", label: "Named you", hint: "Share of live answers that write your name" },
@@ -36,8 +40,12 @@ export function QuestionsPage() {
   const { projectId = "" } = useParams();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
+  // The need the typed questions express, when the person says.
+  const [need, setNeed] = useState("");
+  const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  // A row being edited: its text, and its need, which is "" until one is chosen and NO_NEED for none.
+  const [editing, setEditing] = useState<{ id: string; text: string; need: string; was: string } | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "open", descending: true });
   const key = ["questions", projectId];
 
@@ -54,18 +62,24 @@ export function QuestionsPage() {
   const add = useMutation({
     mutationFn: async (lines: string[]) => {
       for (const text of lines) {
-        await api(`/api/v1/projects/${projectId}/questions`, { method: "POST", body: JSON.stringify({ text }) });
+        await api(`/api/v1/projects/${projectId}/questions`, { method: "POST", body: JSON.stringify({ text, need_id: need || null }) });
       }
     },
     onSuccess: () => {
       setDraft("");
+      setNeed("");
       done();
+      for (const name of ["pathways", "needs", "home"]) void queryClient.invalidateQueries({ queryKey: [name, projectId] });
     },
     onError: fail("Could not add the question"),
   });
   const save = useMutation({
-    mutationFn: (row: { id: string; text: string }) =>
-      api(`/api/v1/questions/${row.id}`, { method: "PATCH", body: JSON.stringify({ text: row.text }) }),
+    mutationFn: (row: { id: string; text: string; need: string; was: string }) =>
+      api(`/api/v1/questions/${row.id}`, {
+        method: "PATCH",
+        // The need is sent only when it was changed. Null says the question expresses none.
+        body: JSON.stringify({ text: row.text, ...(row.need !== row.was ? { need_id: row.need === NO_NEED ? null : row.need } : {}) }),
+      }),
     onSuccess: () => {
       setEditing(null);
       done();
@@ -115,6 +129,29 @@ export function QuestionsPage() {
   });
 
   const lines = draft.split("\n").map((line) => line.trim()).filter(Boolean);
+  const needs = useQuery({
+    queryKey: ["needs", projectId],
+    queryFn: () => api<{ needs: NeedRow[] }>(`/api/v1/projects/${projectId}/needs`),
+  });
+  // What was typed settles for a moment before the nearest needs are looked up, and only one question can be matched.
+  const single = lines.length === 1 ? lines[0] : "";
+  useEffect(() => {
+    const timer = setTimeout(() => setTyped(single), 500);
+    return () => clearTimeout(timer);
+  }, [single]);
+  const near = useQuery({
+    queryKey: ["needs-closest", projectId, typed],
+    queryFn: () => api<{ need_ids: string[] }>(`/api/v1/projects/${projectId}/needs/closest`, { method: "POST", body: JSON.stringify({ text: typed }) }),
+    enabled: typed.length > 8 && Boolean(needs.data?.needs.length),
+    staleTime: 60_000,
+  });
+  const closest = typed && typed === single ? near.data?.need_ids ?? [] : [];
+  const allNeeds = needs.data?.needs ?? [];
+  // The needs nearest in meaning open the list. Nothing is chosen for the person.
+  const needOptions = [
+    ...closest.flatMap((id) => allNeeds.filter((n) => n.id === id)).map((n) => ({ value: n.id, label: n.text, group: "Closest in meaning" })),
+    ...allNeeds.filter((n) => !closest.includes(n.id)).map((n) => ({ value: n.id, label: n.text, group: closest.length ? "Other needs" : undefined })),
+  ];
   const all = stats.data?.stats ?? {};
   // One column per engine that has answered at least one of these questions.
   const observedTargets = new Set(Object.values(all).flatMap((row) => Object.keys(row.targets)));
@@ -181,6 +218,22 @@ export function QuestionsPage() {
               onChange={(event) => setDraft(event.target.value)}
             />
           </label>
+          {needOptions.length ? (
+            <div className="grid gap-1.5 text-[13px] font-medium">
+              <span className="inline-flex items-center gap-1">
+                <label htmlFor="new-questions-need">The need {lines.length > 1 ? "they express" : "it expresses"} (optional)</label>
+                <InfoTip label="About a question's need">
+                  <p>A question joins a pathway through the need it expresses.</p>
+                  <p>With one question typed, the needs closest in meaning are listed first. Nothing is chosen for you.</p>
+                  <p>Leave it empty to decide later on Pathways.</p>
+                </InfoTip>
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select id="new-questions-need" value={need} options={needOptions} onChange={setNeed} placeholder="Decide later" />
+                {need ? <Button type="button" variant="link" size="sm" onClick={() => setNeed("")}>Clear</Button> : null}
+              </div>
+            </div>
+          ) : null}
           <Button type="submit" variant="default" className="w-fit" disabled={!lines.length || add.isPending}><Plus aria-hidden />
             {lines.length > 1 ? `Add ${lines.length} questions` : "Add question"}
           </Button>
@@ -232,8 +285,15 @@ export function QuestionsPage() {
                               autoFocus
                               className="h-9 min-w-0 flex-1 rounded-lg border bg-[var(--surface)] px-3 text-sm"
                               value={editing.text}
-                              onChange={(event) => setEditing({ id: row.id, text: event.target.value })}
+                              onChange={(event) => setEditing({ ...editing, text: event.target.value })}
                             />
+                            {allNeeds.length ? (
+                              <Select
+                                label={`Need for: ${row.text}`} value={editing.need} placeholder="No need chosen"
+                                options={[...allNeeds.map((n) => ({ value: n.id, label: n.text })), { value: NO_NEED, label: "It expresses no need", group: "Or" }]}
+                                onChange={(need) => setEditing({ ...editing, need })}
+                              />
+                            ) : null}
                             <Button type="submit" variant="default" disabled={save.isPending || !editing.text.trim()}><Check aria-hidden />Save</Button>
                             <Button type="button" variant="secondary" onClick={() => setEditing(null)}><X aria-hidden />Cancel</Button>
                           </form>
@@ -273,7 +333,7 @@ export function QuestionsPage() {
                       })}
                       <td className="whitespace-nowrap text-right">
                         <Tooltip content="Edit">
-                          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit: ${row.text}`} onClick={() => setEditing({ id: row.id, text: row.text })}><Pencil aria-hidden /></Button>
+                          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit: ${row.text}`} onClick={() => setEditing({ id: row.id, text: row.text, need: row.need?.id ?? "", was: row.need?.id ?? "" })}><Pencil aria-hidden /></Button>
                         </Tooltip>
                         <Tooltip content="Remove">
                           <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove: ${row.text}`} disabled={remove.isPending} onClick={() => remove.mutate(row.id)}><Trash2 aria-hidden /></Button>

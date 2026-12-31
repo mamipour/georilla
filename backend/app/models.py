@@ -249,6 +249,12 @@ class QueryInjection(Base):
     # 1-based position in the result list (1 = top). 0 means append.
     position: Mapped[int] = mapped_column(Integer, default=1)
 
+    # The Question whose runs this applies to. NULL applies to any run whose search matches the topic.
+    question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"), index=True)
+    # The page is in the results today, and `title` and `snippet` say how it reads there. An
+    # Experiment then shows it on the baseline side too, so that only a rewording differs.
+    on_both_sides: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+
     # Versioning — see module docstring
     replaces_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("query_injections.id"))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -629,10 +635,14 @@ class Question(Base):
     status: Mapped[str] = mapped_column(String(20), default="accepted")
     tags: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
     # The customer need it expresses, and how it came to it: "generated" (written for the
-    # need) or "assigned" (by a person). A mined Question with no need of its own takes its
-    # parent's when the graph is built.
+    # need), "assigned" (by a person) or "suggested" (a model proposed it and a person
+    # accepted it). A mined Question with no need of its own takes its parent's when the
+    # graph is built. With no need, the basis says why: "none" (a person said it expresses
+    # none), "no_fit" (a model found none that fits), or null (nobody has looked).
     need_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("needs.id"), index=True)
     need_basis: Mapped[str | None] = mapped_column(String(20))
+    # A need a model proposed and no person has accepted yet. It builds no Pathway.
+    suggested_need_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("needs.id"))
     # For a mined Question: the Question that was being answered when the engine ran the search.
     parent_question_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("questions.id"))
     # "direct" (names the brand) | "adjacent" (names an Offering's category, not the brand) |
@@ -840,6 +850,26 @@ class Competitor(Base):
     domains: Mapped[list] = mapped_column(JSONB, default=list, server_default=EMPTY_LIST)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SiteLabel(Base):
+    """Whether the project could get a mention on a third-party site: by posting there itself,
+    by asking the owner, or not at all. One row per project and host. A label a person set is
+    never replaced by a model's."""
+
+    __tablename__ = "site_labels"
+    __table_args__ = (UniqueConstraint("project_id", "host", name="uq_site_label_host"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_id)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("projects.id"), index=True)
+    host: Mapped[str] = mapped_column(String(255))
+    reach: Mapped[str] = mapped_column(String(12))                      # post | ask | no
+    source: Mapped[str] = mapped_column(String(12), default="model")    # model | manual
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class RunRawOutput(Base):

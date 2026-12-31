@@ -45,6 +45,8 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(row.getByText("No page")).toBeVisible();
   await expect(row.getByText("1 question, 15 answers on ChatGPT, Claude and Perplexity")).toBeVisible();
   await expect(row.getByText("Not yet")).toBeVisible();
+  // No site the engines cited instead is known to take a mention yet: none has been sorted.
+  await expect(list.getByRole("columnheader", { name: "Other sites" })).toBeVisible();
   await shot(page, "pathways");
 
   // The pathway shows what each engine did, and every claim rests on stored answers.
@@ -81,6 +83,15 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(page.getByLabel("Name")).toHaveValue(NEED);
   await expect(page.getByRole("heading", { name: "Questions (1 of 6)" })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
+  // The draft is one row for its page. Editing it keeps the search it was drafted for, as the question it is.
+  const drafted = page.getByRole("region", { name: "The change" });
+  await drafted.getByRole("button", { name: /^Edit new page:/ }).click();
+  const editingDraft = page.getByRole("dialog", { name: "Edit: publish a new page" });
+  await expect(editingDraft.getByText(new RegExp(`It is shown now for searches about “${OBSERVED}”`))).toBeVisible();
+  await expect(editingDraft.getByRole("checkbox", { name: OBSERVED })).toBeChecked();
+  expect(await seriousViolations(page)).toEqual([]);
+  await shot(page, "draft-edit");
+  await editingDraft.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("heading", { name: NEED, level: 1 })).toBeVisible();
 
@@ -111,6 +122,31 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(drafting.getByRole("link", { name: "Read it in the change" })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 
+  // A mention on a page the engines cited is a fourth thing to test. Nothing is drafted for it: the form opens for the page.
+  const others = page.getByRole("region", { name: "Other sites the engines cited" });
+  await expect(others.getByRole("link", { name: "Example Guide" })).toBeVisible();
+  const testing = page.getByRole("region", { name: "Test it" });
+  await testing.getByRole("combobox", { name: "Gap to test" }).click();
+  await page.getByRole("option", { name: "Get mentioned on a page they cite" }).click();
+  await expect(testing.getByText(/Nothing is drafted: you write what the page would say/)).toBeVisible();
+  await expect(testing.getByRole("combobox", { name: "Page to get the mention on" })).toContainText("Example");
+  expect(await seriousViolations(page)).toEqual([]);
+  await shot(page, "pathway-mention");
+  await testing.getByRole("button", { name: "Open in Simulate" }).click();
+  const mention = page.getByRole("dialog", { name: "Get mentioned on another site" });
+  await expect(mention.getByRole("radio", { checked: true })).toHaveCount(1);
+  // An earlier experiment's search returned this page, so it need not be added: the new wording applies wherever it appears.
+  await expect(mention.getByRole("group", { name: "How it reads now" })).toContainText("as the test's search lists it");
+  await expect(mention.getByLabel("Add it to the results")).not.toBeChecked();
+  await expect(mention.getByText(/The test's own search already returns this page/)).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  await shot(page, "mention-form");
+  await mention.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("region", { name: "From a pathway" }).getByText(/Nothing is drafted for a mention/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Questions (1 of 6)" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: NEED, level: 1 })).toBeVisible();
+
   // A pathway can be set aside.
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("button", { name: "Reopen" })).toBeVisible();
@@ -129,4 +165,61 @@ test("a need an engine answered without the project becomes a pathway and opens 
   await expect(form).toHaveCount(0);
   await loose.getByRole("combobox", { name: "Need for: best crm for small teams", exact: true }).click();
   await expect(page.getByRole("option", { name: "Choosing a first CRM" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // A question typed by hand can be given its need as it is added.
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  const adding = page.getByRole("form", { name: "Add questions" });
+  await adding.getByLabel("Add questions, one per line").fill("How do I stop losing weekends to repairs?");
+  await adding.locator("#new-questions-need").click();
+  await page.getByRole("option", { name: "Losing weekends to small repairs" }).click();
+  await adding.getByRole("button", { name: "Add question" }).click();
+  const tracked = page.getByRole("region", { name: "Questions" });
+  await expect(tracked.getByRole("row", { name: /How do I stop losing weekends to repairs/ }).getByText("Need: Losing weekends to small repairs")).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  // A need that turns out wrong is changed by editing the question.
+  await tracked.getByRole("button", { name: "Edit: How do I stop losing weekends to repairs?" }).click();
+  await tracked.getByRole("combobox", { name: "Need for: How do I stop losing weekends to repairs?" }).click();
+  await page.getByRole("option", { name: "Not knowing when equipment is about to fail" }).click();
+  await tracked.getByRole("button", { name: "Save" }).click();
+  await expect(tracked.getByRole("row", { name: /How do I stop losing weekends to repairs/ }).getByText("Need: Not knowing when equipment is about to fail")).toBeVisible();
+  // One added with no need is in no pathway: Home says so, and a model proposes its need for a person to accept.
+  await adding.getByLabel("Add questions, one per line").fill("What does a workshop on a small budget cost?");
+  await adding.getByRole("button", { name: "Add question" }).click();
+  await expect(tracked.getByRole("row", { name: /What does a workshop on a small budget cost/ })).toBeVisible();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await page.getByRole("link", { name: "Choose the need for 5 questions" }).click();
+  await expect(loose.getByRole("heading", { name: "Questions with no need (5)" })).toBeVisible();
+  const suggesting = loose.getByRole("group", { name: "Suggest needs" });
+  await expect(suggesting.getByText("5 questions have no need proposed yet")).toBeVisible();
+  await expect(suggesting.getByText("1 model call on chat-latest")).toBeVisible();
+  await suggesting.getByRole("button", { name: "Suggest needs" }).click();
+  const proposed = loose.getByRole("listitem").filter({ hasText: "What does a workshop on a small budget cost?" });
+  await expect(proposed.getByText("Suggested need: Setting up a first workshop on a budget")).toBeVisible({ timeout: 30_000 });
+  await expect(loose.getByText(/The model found no need that fits\./).first()).toBeVisible();
+  // A proposal is not a need yet: the question is still listed, and still in no pathway.
+  await expect(loose.getByRole("heading", { name: "Questions with no need (5)" })).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  await shot(page, "needs-suggested");
+  await proposed.getByRole("button", { name: /^Accept the suggested need for:/ }).click();
+  await expect(loose.getByRole("heading", { name: "Questions with no need (4)" })).toBeVisible();
+  // Saying a question expresses no need settles it: it is not asked about again, and can still be changed.
+  await loose.getByRole("combobox", { name: "Need for: best crm for small teams", exact: true }).click();
+  await page.getByRole("option", { name: "It expresses no need" }).click();
+  await expect(loose.getByRole("heading", { name: "Questions with no need (3)" })).toBeVisible();
+  await expect(loose.getByRole("heading", { name: "You said these express no need (1)" })).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // One click makes a rival's site a competitor's own: the stored answers are counted again, with no new run.
+  await page.getByRole("link", { name: "Sources", exact: true }).click();
+  const guideAgain = page.getByRole("region", { name: "Domains" }).getByRole("row", { name: /guide\.example\.net/ });
+  await guideAgain.getByRole("combobox", { name: "Can you get a mention on guide.example.net?" }).click();
+  await page.getByRole("option", { name: "Sells a rival product" }).click();
+  await page.getByRole("region", { name: "Sort other sites" }).getByRole("button", { name: "Add it as a competitor" }).click();
+  await expect(guideAgain.getByText("Competitor", { exact: true })).toBeVisible();
+  await expect(guideAgain.getByRole("combobox")).toHaveCount(0);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  // The whole site's address is what was added, so its other addresses count as the competitor's too.
+  await expect(page.getByRole("list", { name: "Competitor list" }).getByText(/(^|[^.\w])example\.net/).first()).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
 });

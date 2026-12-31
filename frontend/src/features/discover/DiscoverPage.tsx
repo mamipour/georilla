@@ -102,12 +102,13 @@ export function DiscoverPage() {
             Find questions and needs
             <InfoTip label="About finding questions and needs">
               <p>Writes candidate questions from your home page and description, then works out the customer needs behind each offering and writes questions around them.</p>
+              <p>A question from your site was not written for a need, so the model also proposes the need it expresses. You accept that with the question.</p>
               <p className="muted">Nothing is tracked until you accept it.</p>
             </InfoTip>
           </h2>
           {data && data.offerings === 0 ? <p className="muted text-sm">Add an offering first to get needs and the questions written around them.</p> : null}
           <div className="flex flex-wrap items-center gap-3">
-            <Tooltip content={blocked ? null : `On ${data?.model ?? "the model"}: one call for your site${data?.offerings ? ", one per offering" : ""}.`}>
+            <Tooltip content={blocked ? null : `On ${data?.model ?? "the model"}: one call for your site${data?.offerings ? ", one per offering, and one to say which need each of your site's questions expresses" : data?.needs ? ", and one to say which need each of its questions expresses" : ""}.`}>
               <Button
                 type="button"
                 variant="default"
@@ -490,6 +491,15 @@ function Candidates({
                       </Tooltip>
                     ) : null}
                     {row.need ? <span className="muted">Need: {row.need.text}</span> : null}
+                    {!row.need && row.suggested_need ? (
+                      <span className="muted inline-flex items-center gap-1">
+                        Suggested need: {row.suggested_need.text}
+                        <InfoTip label="About the suggested need">
+                          <p>This question was read off your site, so it was not written for a need. A model proposed this one.</p>
+                          <p>Accepting the question accepts the need with it. You can change it afterwards by editing the question on the Questions page.</p>
+                        </InfoTip>
+                      </span>
+                    ) : null}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-2">

@@ -10,11 +10,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.discover.searches import offered
-from backend.app.measure.identity import host_of
+from backend.app.measure.identity import host_of, normalize_url
 from backend.app.models import (
     Competitor,
     Conversation,
     Experiment,
+    ExperimentSearchPin,
+    Offering,
     Pathway,
     Project,
     Question,
@@ -23,16 +25,19 @@ from backend.app.models import (
     RunQuery,
     RunRawOutput,
     SourceObservation,
+    World,
+    WorldSearchCache,
 )
 from backend.app.observe import targets as registry
 from backend.app.observe.runner import project_brands
-from backend.app.services import observe
+from backend.app.services import observe, sites
 from backend.app.services.ownership import owned_experiment, owned_project, owned_run
 
 MAX_DOMAINS = 100
 MAX_PAGES = 200
 QUESTIONS_PER_ROW = 5
 RANGES = (7, 30, 90)
+MAX_SUGGESTED_PAGES = 500
 
 
 def _question_refs(ids: set[str], texts: dict[str, str]) -> dict:
@@ -80,8 +85,17 @@ def project_sources(db: Session, user, project_id: uuid.UUID, days: int | None) 
                     entry["question_ids"].add(question_of[row.run_id])
             domain["urls"].add(row.url)
 
+    reach = sites.reader(db, project.id)
+
     def finish(entry: dict) -> dict:
         out = {k: v for k, v in entry.items() if k not in ("retrieved", "cited", "question_ids", "urls")}
+        # Whether a mention could be had there: only a third party's site carries a label.
+        label = reach(entry["domain"], entry["domain_class"])
+        out["reach"], out["reach_source"] = (label["reach"], label["source"]) if label else (None, None)
+        # Why it carries that label, and the Competitor whose name it has, when that is why.
+        out["reach_reason"] = (label.get("reason") or None) if label else None
+        out["reach_competitor"] = label.get("competitor") if label else None
+        out["question_ids"] = sorted(entry["question_ids"])
         out["retrieved_runs"] = len(entry["retrieved"])
         out["cited_runs"] = len(entry["cited"])
         # The Questions whose answers cited this source.
@@ -107,6 +121,83 @@ def project_sources(db: Session, user, project_id: uuid.UUID, days: int | None) 
         "cited_domains_by_class": by_class,
         "domains": ordered(domains, "domain", MAX_DOMAINS),
         "pages": ordered(pages, "url", MAX_PAGES),
+    }
+
+
+def _simulated_listings(db: Session, project_id: uuid.UUID) -> dict[str, dict]:
+    """How the simulated engine's own searches list each page: the latest raw result per page,
+    before any rule. Results a person typed in by hand are left out."""
+    stored = [
+        *db.execute(select(WorldSearchCache.results, WorldSearchCache.created_at).join(World, World.id == WorldSearchCache.world_id)
+                    .where(World.project_id == project_id, WorldSearchCache.source != "manual")),
+        *db.execute(select(ExperimentSearchPin.results, ExperimentSearchPin.created_at)
+                    .join(Experiment, Experiment.id == ExperimentSearchPin.experiment_id).where(Experiment.project_id == project_id)),
+    ]
+    listings: dict[str, dict] = {}
+    for results, seen_at in sorted(stored, key=lambda row: row[1]):
+        for result in results or []:
+            url, title, snippet = result.get("url") or "", result.get("title") or "", result.get("snippet") or ""
+            if url and (title or snippet):
+                listings[normalize_url(url)] = {"title": title, "snippet": snippet, "seen_at": seen_at}
+    return listings
+
+
+def change_suggestions(db: Session, user, project_id: uuid.UUID) -> dict:
+    """The pages a change could be about: every page real engines cited, and the project's own.
+
+    A page of the project's own is listed when an engine was shown it, cited or not, and when an
+    Offering lists it: the page that was found and not cited is the one most worth rewording.
+    Each page carries the Questions whose answers cited it (for an own page, the ones it was shown
+    for), so that a list can be narrowed to the Questions under test, and a third party's page
+    carries whether a mention could be had there. Real engines report no snippet, so `listing` is
+    how the simulated engine's own search lists the page, when it has.
+    """
+    project = owned_project(db, project_id, user)
+    runs = {r.id: r for r in observe.native_runs(db, project_id=project.id) if r.status == "completed"}
+    pages: dict[str, dict] = {}
+
+    def page_of(url: str, domain_class: str | None) -> dict:
+        return pages.setdefault(normalize_url(url), {
+            "url": url, "title": "", "domain_class": domain_class, "cited": set(), "last_seen": None, "question_ids": set(),
+        })
+
+    if runs:
+        rows = db.execute(
+            select(SourceObservation.run_id, SourceObservation.url, SourceObservation.title, SourceObservation.domain_class, SourceObservation.cited)
+            .where(SourceObservation.run_id.in_(list(runs)))
+        ).all()
+        # Oldest first, so that the latest title an engine gave a page is the one kept.
+        for run_id, url, title, domain_class, cited in sorted(rows, key=lambda row: (runs[row[0]].created_at, str(row[0]))):
+            if not host_of(url) or not (cited or domain_class == "own"):
+                continue
+            page = page_of(url, domain_class)
+            page["title"] = title or page["title"]
+            page["last_seen"] = runs[run_id].created_at
+            page["question_ids"].add(str(runs[run_id].question_id))
+            if cited:
+                page["cited"].add(run_id)
+    for (listed,) in db.execute(select(Offering.page_urls).where(Offering.project_id == project.id, Offering.archived_at.is_(None))):
+        for url in listed or []:
+            if host_of(url):
+                page_of(url, "own")
+
+    listings = _simulated_listings(db, project.id)
+    reach = sites.reader(db, project.id)
+    order = {"own": 0, "competitor": 1}
+    ranked = sorted(pages.items(), key=lambda item: (order.get(item[1]["domain_class"], 2), -len(item[1]["cited"]), item[1]["url"]))
+
+    def out(key: str, page: dict) -> dict:
+        host = host_of(page["url"])
+        label = reach(host, page["domain_class"])
+        return {
+            "url": page["url"], "title": page["title"], "host": host, "domain_class": page["domain_class"] or "third_party",
+            "cited_runs": len(page["cited"]), "last_seen": page["last_seen"], "question_ids": sorted(page["question_ids"]),
+            "reach": label["reach"] if label else None, "listing": listings.get(key),
+        }
+
+    return {
+        "site": f"https://{host_of(project.website_url)}" if host_of(project.website_url) else "",
+        "pages": [out(key, page) for key, page in ranked[:MAX_SUGGESTED_PAGES]],
     }
 
 
@@ -160,6 +251,12 @@ def project_home(db: Session, user, project_id: uuid.UUID) -> dict:
         wait("add_questions")
     if candidates:
         wait("review_candidates", count=candidates)
+    # Accepted Questions with no Need are in no Pathway. Ones a person said express none are left alone.
+    from backend.app.services import needs
+
+    loose = needs.waiting_for_a_person(db, project.id)
+    if loose:
+        wait("choose_needs", count=loose)
     if not engines:
         wait("no_engine_key")
     never = len(tracked - asked_at_all)
@@ -299,6 +396,7 @@ def run_observation(db: Session, user, run_id: uuid.UUID, *, with_raw: bool = Fa
     names = {f"{b.kind}:{b.name}": b.names for b in project_brands(db, project)}
     stored = db.scalar(select(RunRawOutput).where(RunRawOutput.run_id == run.id))
     metrics = run.metrics or {}
+    reach = sites.reader(db, project.id)
     out = {
         "run_id": str(run.id), "status": run.status,
         "target": run.engine_target, "label": target.label if target else run.engine_target,
@@ -314,6 +412,7 @@ def run_observation(db: Session, user, run_id: uuid.UUID, *, with_raw: bool = Fa
         "mention_checks": metrics.get("mention_checks") or [],
         "sources": [
             {"number": s.citation_number, "url": s.url, "title": s.title, "domain_class": s.domain_class,
+             "reach": (reach(host_of(s.url), s.domain_class) or {}).get("reach"),
              "cited": s.cited, "retrieved_by": s.retrieved_by}
             for s in db.scalars(
                 select(SourceObservation).where(SourceObservation.run_id == run.id)

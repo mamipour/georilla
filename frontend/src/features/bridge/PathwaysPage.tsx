@@ -1,11 +1,11 @@
-import { Plus, RefreshCw } from "lucide-react";
+import { Check, Loader2, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { Bar } from "@/components/widgets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "@/api/client";
 import { Select } from "@/components/Select";
-import { GAP_HINT, GAP_LABEL, evidenceText, type GapType, type PathwayRow, type PathwaysOverview } from "@/features/bridge/types";
+import { GAP_HINT, GAP_LABEL, evidenceText, type GapType, type LooseQuestion, type PathwayRow, type PathwaysOverview } from "@/features/bridge/types";
 import type { Offering } from "@/features/discover/types";
 import { percent } from "@/features/experiments/types";
 import { PageHeading } from "@/components/sections";
@@ -15,6 +15,16 @@ import { ModalLink } from "@/components/ModalLink";
 import { SETTINGS_PARAM, SettingsDialog } from "@/features/projects/SettingsDialog";
 
 type Shown = "open" | "dismissed";
+/** The choice that says a question expresses no need. */
+const NO_NEED = "none";
+const MATCH_FAILURE: Record<string, string> = {
+  model_not_configured: "no model API key is set on the server",
+  provider_auth: "the model provider rejected the API key",
+  provider_rate_limit: "the model provider's rate limit was reached",
+  provider_timeout: "the model took too long",
+  provider_unreachable: "the model provider could not be reached",
+  interrupted: "the worker stopped before it finished",
+};
 /** In the order an answer is built: page, search, citation. */
 const GAPS: GapType[] = ["no_page", "not_retrieved", "retrieved_not_cited"];
 
@@ -30,6 +40,8 @@ export function PathwaysPage() {
   const overview = useQuery({
     queryKey: ["pathways", projectId],
     queryFn: () => api<PathwaysOverview>(`/api/v1/projects/${projectId}/pathways`),
+    // While needs are being proposed, look again every two seconds.
+    refetchInterval: (query) => (["queued", "running"].includes(query.state.data?.need_suggestions.job?.status ?? "") ? 2000 : false),
   });
   const offerings = useQuery({
     queryKey: ["offerings", projectId],
@@ -58,13 +70,33 @@ export function PathwaysPage() {
 
   const assign = useMutation({
     mutationFn: ({ question, need }: { question: string; need: string }) =>
-      api(`/api/v1/questions/${question}`, { method: "PATCH", body: JSON.stringify({ need_id: need }) }),
+      api(`/api/v1/questions/${question}`, { method: "PATCH", body: JSON.stringify({ need_id: need === NO_NEED ? null : need }) }),
     onSuccess: () => {
       setError("");
       rebuild.mutate();
       void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
     },
     onError: fail("Could not set the need"),
+  });
+  // Accept the needs a model proposed: one question's, or every one on show. Never one that is not on the page.
+  const accept = useMutation({
+    mutationFn: (questionIds: string[]) =>
+      api(`/api/v1/projects/${projectId}/needs/accept`, { method: "POST", body: JSON.stringify({ question_ids: questionIds }) }),
+    onSuccess: () => {
+      setError("");
+      rebuild.mutate();
+      void queryClient.invalidateQueries({ queryKey: ["questions", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["needs", projectId] });
+    },
+    onError: fail("Could not accept the needs"),
+  });
+  const suggest = useMutation({
+    mutationFn: () => api(`/api/v1/projects/${projectId}/needs/suggest`, { method: "POST" }),
+    onSuccess: () => {
+      setError("");
+      void refresh();
+    },
+    onError: fail("Could not start"),
   });
   const addNeed = useMutation({
     mutationFn: () =>
@@ -83,7 +115,46 @@ export function PathwaysPage() {
   const rows = (data?.pathways ?? []).filter((row) => row.status === shown);
   const dismissed = (data?.pathways ?? []).filter((row) => row.status === "dismissed").length;
   const offeringOptions = (offerings.data?.offerings ?? []).map((o) => ({ value: o.id, label: o.name }));
-  const needOptions = (data?.needs ?? []).map((n) => ({ value: n.id, label: n.text }));
+  const needs = data?.needs ?? [];
+  // The needs nearest in meaning to the question open its list. They are a place to start, not an answer.
+  const optionsFor = (question: LooseQuestion) => {
+    const near = question.closest.flatMap((id) => needs.filter((n) => n.id === id));
+    return [
+      ...near.map((n) => ({ value: n.id, label: n.text, group: "Closest in meaning" })),
+      ...needs.filter((n) => !question.closest.includes(n.id)).map((n) => ({ value: n.id, label: n.text, group: near.length ? "Other needs" : undefined })),
+      { value: NO_NEED, label: "It expresses no need", group: "Or" },
+    ];
+  };
+  const loose = data?.unassigned_questions ?? [];
+  const open = loose.filter((question) => !question.no_need);
+  const settled = loose.filter((question) => question.no_need);
+  const proposed = open.filter((question) => question.suggested_need);
+  const matching = data?.need_suggestions;
+  const working = matching?.job?.status === "queued" || matching?.job?.status === "running";
+
+  const looseRow = (question: LooseQuestion) => (
+    <li key={question.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-2 last:border-b-0 last:pb-0">
+      <span className="grid min-w-0 gap-0.5">
+        <Link className="text-sm hover:underline" to={`/projects/${projectId}/questions/${question.id}`}>{question.text}</Link>
+        {question.suggested_need ? (
+          <span className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="muted">Suggested need: {question.suggested_need.text}</span>
+            <Button type="button" variant="outline" size="sm" disabled={accept.isPending}
+              aria-label={`Accept the suggested need for: ${question.text}`} onClick={() => accept.mutate([question.id])}>
+              <Check aria-hidden />Accept
+            </Button>
+          </span>
+        ) : question.no_fit ? (
+          <span className="muted text-[13px]">The model found no need that fits. Choose one, add a need, or say it expresses none.</span>
+        ) : null}
+      </span>
+      {needs.length ? (
+        <Select id={`need-select-${question.id}`} label={`Need for: ${question.text}`} value={question.no_need ? NO_NEED : ""}
+          options={optionsFor(question)} placeholder={question.suggested_need ? "Choose another" : "Choose its need"}
+          onChange={(need) => assign.mutate({ question: question.id, need })} />
+      ) : null}
+    </li>
+  );
 
   function onAddNeed(event: FormEvent) {
     event.preventDefault();
@@ -137,7 +208,7 @@ export function PathwaysPage() {
             {rows.length === 0 ? (
               <Empty data={data} projectId={projectId} shown={shown} />
             ) : (
-              <table className="result-table" data-num="3 4 5">
+              <table className="result-table" data-num="3 4 5 6">
                 <thead>
                   <tr>
                     <th scope="col">Need and offering</th>
@@ -145,6 +216,7 @@ export function PathwaysPage() {
                     <th scope="col"><span className="inline-flex items-center gap-1">Relevance<InfoTip label="About relevance"><p>How alike the need and the offering's description are.</p></InfoTip></span></th>
                     <th scope="col"><span className="inline-flex items-center gap-1">Openness<InfoTip label="About openness"><p>The share of these answers in which no competitor was named or cited.</p><p>Empty until the project has a competitor.</p></InfoTip></span></th>
                     <th scope="col"><span className="inline-flex items-center gap-1">Reach<InfoTip label="About reach"><p>Other questions, counted once per engine, where the engine ran the same searches or cited the same pages.</p><p>A fix here may help them too. 0 means nothing is shared.</p></InfoTip></span></th>
+                    <th scope="col"><span className="inline-flex items-center gap-1">Other sites<InfoTip label="About other sites"><p>Sites the engines cited instead of you where a mention could be asked for or posted.</p><p>A mention there is another way into the same answers. Sites nothing has sorted yet are not counted: sort them on Sources.</p></InfoTip></span></th>
                     <th scope="col">Evidence</th>
                     <th scope="col">Tested</th>
                   </tr>
@@ -161,10 +233,11 @@ export function PathwaysPage() {
           <section className="panel grid gap-3 p-5" aria-label="Questions with no need">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-1.5 text-sm font-medium">
-                Questions with no need ({data.unassigned_questions.length})
+                Questions with no need ({open.length})
                 <InfoTip label="About questions with no need">
                   <p>A question joins a pathway through the need it expresses.</p>
-                  <p>Questions written in Discover already have one; say which need the others express.</p>
+                  <p>Questions Discover writes for a need already have one. For the others a model can propose a need.</p>
+                  <p>A proposed need counts for nothing until you accept it.</p>
                 </InfoTip>
               </h2>
               <Button type="button" variant="outline" onClick={() => setAdding((open) => !open)} aria-expanded={adding}><Plus aria-hidden />Add a need</Button>
@@ -188,24 +261,62 @@ export function PathwaysPage() {
                 ) : null}
               </form>
             ) : null}
-            {data.unassigned_questions.length === 0 ? (
-              <p className="muted text-sm">Every accepted question has a need.</p>
+            {matching && (matching.waiting || working || matching.job?.status === "failed") && needs.length ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Suggest needs" role="group">
+                {working ? (
+                  <p className="flex items-center gap-2 text-sm" role="status">
+                    <Loader2 aria-hidden size={16} className="shrink-0 animate-spin text-[var(--primary)]" />
+                    <span>Working out which need each question expresses… <span className="muted">You can leave this page.</span></span>
+                  </p>
+                ) : matching.waiting ? (
+                  <>
+                    <p className="min-w-0 flex-1 basis-72 text-sm">
+                      <span className="inline-flex items-center gap-1">
+                        {matching.waiting} question{matching.waiting === 1 ? " has" : "s have"} no need proposed yet
+                        <InfoTip label="About suggesting needs">
+                          <p>A model reads each question beside your needs and proposes the one it expresses, or says none fits.</p>
+                          <p>The count includes candidates still waiting in Discover: theirs is shown there.</p>
+                          <p>Nothing is assigned. You accept or change each proposal here.</p>
+                        </InfoTip>
+                      </span>
+                    </p>
+                    <span className="muted text-sm">{matching.model_calls} model call{matching.model_calls === 1 ? "" : "s"} on {matching.model}</span>
+                    <Button type="button" variant="outline" disabled={!matching.model_configured || suggest.isPending} onClick={() => suggest.mutate()}>
+                      <Sparkles aria-hidden />Suggest needs
+                    </Button>
+                  </>
+                ) : null}
+                {!matching.model_configured && matching.waiting ? <p className="notice basis-full text-sm">Add a model API key on the server to suggest needs.</p> : null}
+                {matching.job?.status === "failed" && !working ? (
+                  <p className="notice basis-full text-sm">
+                    The last try did not finish: {MATCH_FAILURE[matching.job.error ?? ""] ?? matching.job.error ?? "something went wrong"}.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {proposed.length > 1 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--line)] p-3">
+                <p className="text-sm">{proposed.length} questions have a suggested need. Read them below, then accept them together or one by one.</p>
+                <Button type="button" variant="tinted" busy={accept.isPending} onClick={() => accept.mutate(proposed.map((question) => question.id))}>
+                  <Check aria-hidden />Accept all {proposed.length} suggestions
+                </Button>
+              </div>
+            ) : null}
+            {open.length === 0 ? (
+              <p className="muted text-sm">{settled.length ? "Every other accepted question has a need." : "Every accepted question has a need."}</p>
             ) : (
-              <ul className="grid gap-2">
-                {data.unassigned_questions.map((question) => (
-                  <li key={question.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-2 last:border-b-0 last:pb-0">
-                    <Link className="min-w-0 text-sm hover:underline" to={`/projects/${projectId}/questions/${question.id}`}>{question.text}</Link>
-                    {needOptions.length ? (
-                      <label className="flex items-center gap-2 text-[13px]" htmlFor={`need-select-${question.id}`}>
-                        <span className="sr-only">Need for: {question.text}</span>
-                        <Select id={`need-select-${question.id}`} value="" options={needOptions} placeholder="Choose its need"
-                          onChange={(need) => assign.mutate({ question: question.id, need })} />
-                      </label>
-                    ) : null}
-                  </li>
-                ))}
+              <ul className="grid gap-2" aria-label="Questions to give a need">
+                {open.map((question) => looseRow(question))}
               </ul>
             )}
+            {settled.length ? (
+              <>
+                <h3 className="muted mt-1 text-[13px] font-medium">You said these express no need ({data.no_need_questions})</h3>
+                <ul className="grid gap-2" aria-label="Questions that express no need">
+                  {settled.map((question) => looseRow(question))}
+                </ul>
+              </>
+            ) : null}
           </section>
         ) : null}
       </div>
@@ -228,6 +339,7 @@ function Row({ row, projectId }: { row: PathwayRow; projectId: string }) {
           : <span className="rate rate-slim"><span className="rate-value">{percent(row.openness)}</span><Bar value={row.openness} /></span>}
       </td>
       <td>{row.reach}</td>
+      <td>{row.other_sites}</td>
       <td className="text-[13px]">{evidenceText(row)}</td>
       <td>{row.experiments ? `${row.experiments} experiment${row.experiments === 1 ? "" : "s"}` : <span className="muted">Not yet</span>}</td>
     </tr>

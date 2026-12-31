@@ -172,6 +172,8 @@ export type SharedExperiment = {
   hypothesis: string;
   status: string;
   verdict: Verdict | null;
+  /** The figure the verdict rests on. */
+  judged_on?: "visibility_share" | "citation_rate" | "mention_rate";
   stop_reason: string | null;
   n: number;
   finished_at: string | null;

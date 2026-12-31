@@ -9,8 +9,10 @@ import {
   STATUS_WORD,
   verdictLabel,
   verdictTone,
+  METRIC_LABEL,
   type Experiment,
   type ExperimentResult,
+  type Metric,
   type QuestionResult,
   type World,
 } from "@/features/experiments/types";
@@ -26,11 +28,7 @@ import { useSort } from "@/lib/useSort";
 import { ModalLink } from "@/components/ModalLink";
 import { RECORD_PARAM, RecordChangeDialog } from "@/features/validate/ShippedChange";
 
-const METRIC_ROWS: { key: keyof ExperimentResult["metrics"]; label: string; primary?: boolean }[] = [
-  { key: "visibility_share", label: "Visibility share", primary: true },
-  { key: "citation_rate", label: "Citation rate" },
-  { key: "mention_rate", label: "Mention rate" },
-];
+const METRICS: Metric[] = ["visibility_share", "citation_rate", "mention_rate"];
 
 export function ExperimentPage() {
   const { projectId = "", experimentId = "" } = useParams();
@@ -89,6 +87,9 @@ export function ExperimentPage() {
   const tracked =
     row.status === "finished" &&
     (result?.metrics.visibility_share?.verdict === "supported" || result?.metrics.citation_rate?.verdict === "supported");
+  // A mention on someone else's page is judged on being named, which is not followed on real engines yet.
+  const mentionSupported = row.status === "finished" && !tracked && row.judged_on === "mention_rate" && row.verdict === "supported";
+  const bothSides = row.pages_on_both_sides ?? 0;
 
   return (
     <div className="page">
@@ -117,6 +118,15 @@ export function ExperimentPage() {
                 </>
               )}
             </p>
+            {bothSides ? (
+              <p className="muted mt-1 flex items-center gap-1.5 text-sm">
+                Both sides are shown {bothSides === 1 ? "the page" : `the ${bothSides} pages`} under test: as {bothSides === 1 ? "it reads" : "they read"} today on one side, with the change on the other.
+                <InfoTip label="About pages shown on both sides">
+                  <p>Real engines find {bothSides === 1 ? "this page" : "these pages"}, and the test's own search may not.</p>
+                  <p>Showing {bothSides === 1 ? "it" : "them"} on both sides means the result measures the new wording, not being found.</p>
+                </InfoTip>
+              </p>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Tooltip content="Measured in GeoRilla's simulated engine, not on a live AI engine"><Badge kind="simulated">Simulated</Badge></Tooltip>
@@ -173,6 +183,15 @@ export function ExperimentPage() {
           </section>
         ) : null}
 
+        {mentionSupported ? (
+          <section className="panel p-5" aria-label="Next step">
+            <p className="max-w-[64ch] text-sm">
+              The effect is supported in the simulated engine. The next step is yours: ask the site for the mention, or post it.
+              GeoRilla does not follow a mention on real engines yet, so there is nothing to record here.
+            </p>
+          </section>
+        ) : null}
+
         {result && row.status !== "draft" ? <Result experiment={row} result={result} projectId={projectId} /> : null}
 
         {row.status === "finished" ? (
@@ -218,10 +237,11 @@ function CalibrationTile({ experimentId, projectId, finished }: { experimentId: 
 }
 
 function Result({ experiment, result, projectId }: { experiment: Experiment; result: ExperimentResult; projectId: string }) {
-  const primary = result.metrics.visibility_share;
+  const judged: Metric = experiment.judged_on ?? "visibility_share";
+  const primary = result.metrics[judged];
   const byQuestion = useSort<"baseline" | "treatment" | "difference">();
   const questionRows = byQuestion.apply(result.questions, (question, key) =>
-    key === "difference" ? question.difference : question[key].visibility_share,
+    key === "difference" ? questionDifference(question, judged) : question[key][judged],
   );
   const finished = experiment.status === "finished";
   const verdict = finished ? experiment.verdict : null;
@@ -235,7 +255,10 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
         <div className={`verdict ${verdictTone(verdict)}`}>
           <dt>Verdict</dt>
           <dd className="font-medium">{finished ? verdictLabel(verdict, primary.reason) : "Not finished"}</dd>
-          <dd className="muted">On visibility share, the primary metric</dd>
+          <dd className="muted">
+            On {METRIC_LABEL[judged].toLowerCase()}, the primary metric
+            {judged === "mention_rate" ? ": the change touches only other sites' pages, which cannot make an engine cite yours" : ""}
+          </dd>
         </div>
         <div className="verdict verdict-flat">
           <dt>Effect</dt>
@@ -285,12 +308,12 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
             </tr>
           </thead>
           <tbody>
-            {METRIC_ROWS.map((metric) => {
-              const value = result.metrics[metric.key];
+            {[judged, ...METRICS.filter((key) => key !== judged)].map((key) => {
+              const value = result.metrics[key];
               return (
-                <tr key={metric.key}>
-                  <th scope="row" className={metric.primary ? "font-medium" : "font-normal"}>
-                    {metric.label}{metric.primary ? " (primary)" : ""}
+                <tr key={key}>
+                  <th scope="row" className={key === judged ? "font-medium" : "font-normal"}>
+                    {METRIC_LABEL[key]}{key === judged ? " (primary)" : ""}
                   </th>
                   <td>{percent(value.baseline, 1)}</td>
                   <td>{percent(value.treatment, 1)}</td>
@@ -304,7 +327,7 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
       </section>
 
       <section aria-label="By question" className="panel overflow-x-auto p-4" tabIndex={0}>
-        <h2 className="mb-2 text-sm font-medium">By question</h2>
+        <h2 className="mb-2 text-sm font-medium">By question{judged === "visibility_share" ? "" : `: ${METRIC_LABEL[judged].toLowerCase()}`}</h2>
         <table className="result-table" data-num="2 3 4">
           <thead>
             <tr>
@@ -319,7 +342,7 @@ function Result({ experiment, result, projectId }: { experiment: Experiment; res
           </thead>
           <tbody>
             {questionRows.map((question) => (
-              <QuestionRow key={question.question_id} question={question} />
+              <QuestionRow key={question.question_id} question={question} metric={judged} />
             ))}
           </tbody>
         </table>
@@ -345,7 +368,15 @@ function answerList(questions: QuestionResult[]): AnswerRef[] {
   );
 }
 
-function QuestionRow({ question }: { question: QuestionResult }) {
+/** Treatment minus baseline for one question, on the figure the experiment is judged on. */
+function questionDifference(question: QuestionResult, metric: Metric): number | null {
+  if (metric === "visibility_share") return question.difference;
+  const before = question.baseline[metric];
+  const after = question.treatment[metric];
+  return before === null || after === null ? null : after - before;
+}
+
+function QuestionRow({ question, metric }: { question: QuestionResult; metric: Metric }) {
   const links = (ids: string[], label: string) =>
     ids.map((id, index) => (
       <AnswerLink key={id} id={id} className="answer-chip" aria-label={`${label} answer ${index + 1}`}>
@@ -355,9 +386,9 @@ function QuestionRow({ question }: { question: QuestionResult }) {
   return (
     <tr>
       <th scope="row" className="max-w-[36ch] font-normal">{question.text}</th>
-      <td>{percent(question.baseline.visibility_share, 1)} <span className="muted">({question.baseline.runs})</span></td>
-      <td>{percent(question.treatment.visibility_share, 1)} <span className="muted">({question.treatment.runs})</span></td>
-      <td>{signedPoints(question.difference)}</td>
+      <td>{percent(question.baseline[metric], 1)} <span className="muted">({question.baseline.runs})</span></td>
+      <td>{percent(question.treatment[metric], 1)} <span className="muted">({question.treatment.runs})</span></td>
+      <td>{signedPoints(questionDifference(question, metric))}</td>
       <td>
         <span className="grid gap-1.5 text-xs">
           <span className="flex items-center gap-2"><span className="muted w-[4.5rem]">Baseline</span><span className="answer-chips">{links(question.baseline.conversation_ids, "Baseline")}</span></span>

@@ -20,6 +20,7 @@ from backend.app.models import (
     Run,
     RunQuery,
     SourceObservation,
+    WorldSearchCache,
 )
 from backend.app.services.accounts import create_user
 from backend.tests.helpers import MODEL, Workspace
@@ -255,7 +256,10 @@ def test_needs_reach_questions_by_generation_by_a_person_and_from_a_search(clien
     # Taking the Need away again removes the Question, and the search added from it, from the Pathways.
     assert client.patch(f"/api/v1/questions/{typed}", json={"need_id": None}).json()["need"] is None
     assert rebuild(ws)["pathways"] == 0
-    assert len(pathways(ws)["unassigned_questions"]) == 2
+    # The person said it expresses none: it stays listed as settled, and is not asked about again.
+    listed = pathways(ws)
+    assert [(q["text"], q["no_need"]) for q in listed["unassigned_questions"]] == [("widget rattle fix", False), (ASKED, True)]
+    assert listed["no_need_questions"] == 1
 
 
 def test_a_pathway_opens_in_simulate_as_a_world_with_its_rule_drafted(client, db):
@@ -345,6 +349,47 @@ def test_an_idle_worker_rebuilds_a_stale_graph_once(client, db):
     assert graph.rebuild_stale(limit=5) == 0
     db.expire_all()
     assert db.get(Project, uuid.UUID(ws.project_id)).bridge_built_at is not None
+
+
+def test_a_change_is_offered_the_pages_engines_cited(client, db):
+    ws = Workspace(client)
+    offering(ws, page_urls=["https://acme.com/widgets"])
+    asked = question(ws)
+    suggestions = lambda: client.get(f"/api/v1/projects/{ws.project_id}/change-suggestions").json()      # noqa: E731
+    assert suggestions() == {"site": "https://acme.com", "pages": [
+        {"url": "https://acme.com/widgets", "title": "", "host": "acme.com", "domain_class": "own", "cited_runs": 0, "last_seen": None,
+         "question_ids": [], "reach": None, "listing": None}]}
+
+    observed(db, ws, asked, CLAUDE, query="quiet widgets", age_days=2, sources=[
+        (OWN, "own", False),                                    # found and not cited: the page most worth rewording
+        ("https://review.org/a", "third_party", True),
+        ("https://forum.net/t", "third_party", False),          # another site's page that no answer cited
+    ])
+    observed(db, ws, asked, CHATGPT, query="Quiet  Widgets", sources=[("https://review.org/a/", "third_party", True)])
+    # The simulated engine's own search lists one of the pages. A result typed in by hand is not a listing.
+    world = uuid.UUID(ws.world_id)
+    db.add(WorldSearchCache(world_id=world, query="widgets", source="live",
+                            results=[{"url": "https://review.org/a", "title": "A review", "snippet": "Widgets, reviewed."}]))
+    db.add(WorldSearchCache(world_id=world, query="rattle", source="manual", results=[{"url": OWN, "title": "Typed", "snippet": "Typed."}]))
+    db.commit()
+
+    found = suggestions()
+    pages = [(p["url"], p["domain_class"], p["cited_runs"], p["title"]) for p in found["pages"]]
+    assert pages == [
+        (OWN, "own", 0, f"Title of {OWN}"),
+        ("https://acme.com/widgets", "own", 0, ""),             # listed on the offering, never shown to an engine
+        ("https://review.org/a", "third_party", 2, "Title of https://review.org/a/"),       # one page, its latest title
+    ]
+    listings = {p["url"]: p["listing"] for p in found["pages"]}
+    assert listings[OWN] is None and listings["https://review.org/a"]["snippet"] == "Widgets, reviewed."
+    assert found["pages"][0]["last_seen"] and found["pages"][1]["last_seen"] is None
+    assert [p["question_ids"] for p in found["pages"]] == [[asked], [], [asked]]
+
+    create_user(db, "mallory", "mallory-password-1")
+    db.commit()
+    with TestClient(app) as other:
+        other.headers["X-CSRF-Token"] = other.post("/api/v1/auth/login", json={"username": "mallory", "password": "mallory-password-1"}).json()["csrf_token"]
+        assert other.get(f"/api/v1/projects/{ws.project_id}/change-suggestions").status_code == 403
 
 
 def test_another_person_cannot_read_or_open_a_pathway(client, db):

@@ -18,6 +18,7 @@ from backend.app.adapters import engine as engine_adapter
 from backend.app.config import settings
 from backend.app.db import session_scope
 from backend.app.measure import stats
+from backend.app.measure.identity import is_project_url, normalize_url
 from backend.app.models import (
     Conversation,
     Experiment,
@@ -103,13 +104,20 @@ def _clean_text(text: str) -> str:
     return text
 
 
-def create_question(db: Session, user, project_id: uuid.UUID, text: str, tags: list[str]) -> Question:
-    """Add an accepted Question. Text that is already a candidate or was rejected is
-    accepted in place, so the same Question never exists twice with different statuses."""
+def create_question(db: Session, user, project_id: uuid.UUID, text: str, tags: list[str],
+                    need_id: uuid.UUID | None = None) -> Question:
+    """Add an accepted Question, with the Need the person says it expresses when they say.
+    Text that is already a candidate or was rejected is accepted in place, so the same
+    Question never exists twice with different statuses."""
     from backend.app.discover import directness as rule
+    from backend.app.models import Need
 
     project = owned_project(db, project_id, user)
     text = _clean_text(text)
+    if need_id is not None:
+        need = db.get(Need, need_id)
+        if need is None or need.project_id != project_id or need.archived_at is not None:
+            raise HTTPException(422, "need_not_in_project")
     same = list(db.scalars(select(Question).where(
         Question.project_id == project_id, Question.archived_at.is_(None), func.lower(Question.text) == text.lower(),
     ).order_by(Question.created_at, Question.id)))
@@ -117,10 +125,14 @@ def create_question(db: Session, user, project_id: uuid.UUID, text: str, tags: l
     if waiting is not None and not any(q.status == "accepted" for q in same):
         waiting.status, waiting.reviewed_at = "accepted", datetime.now(UTC)
         waiting.tags = tags or waiting.tags
+        # A Need proposed for it stays a proposal: this form never showed it. Pathways will.
+        if need_id is not None:
+            waiting.need_id, waiting.need_basis, waiting.suggested_need_id = need_id, "assigned", None
         db.flush()
         return waiting
     row = Question(
         project_id=project_id, text=text, origin="manual", status="accepted", tags=tags,
+        need_id=need_id, need_basis="assigned" if need_id else None,
         directness=rule.directness(text, rule.brand_names(project), rule.offering_terms(db, project_id)),
     )
     db.add(row)
@@ -291,6 +303,17 @@ def start(db: Session, user, experiment_id: uuid.UUID) -> Experiment:
     questions = [owned_question(db, uuid.UUID(q), user) for q in row.question_ids]
 
     row.rule_ids = {condition: _live_rule_ids(db, world_id) for condition, world_id in worlds.items()}
+    if row.baseline_world_id != row.treatment_world_id:
+        # A page the change says is in the results today is shown there on the baseline side too,
+        # so that the two sides differ only in what the change rewords.
+        row.rule_ids["baseline"]["injections"] += [
+            str(rule_id) for rule_id in db.scalars(
+                select(QueryInjection.id).where(
+                    QueryInjection.world_id == row.treatment_world_id, QueryInjection.retired_at.is_(None),
+                    QueryInjection.on_both_sides,
+                ).order_by(QueryInjection.created_at, QueryInjection.id)
+            )
+        ]
     row.status = "running"
     row.started_at = datetime.now(UTC)
 
@@ -346,9 +369,59 @@ def on_run_settled(experiment_id: uuid.UUID) -> None:
         if active:
             return
         row.result = compute_result(db, row)
-        row.verdict = row.result["metrics"]["visibility_share"]["verdict"]
+        row.verdict = row.result["metrics"][judged_on(db, row)]["verdict"]
         row.status = "finished"
         row.finished_at = datetime.now(UTC)
+
+
+def judged_on(db: Session, row: Experiment) -> str:
+    """The figure an Experiment's verdict rests on.
+
+    Visibility share counts the answer text credited to the project's own pages. A change that
+    touches only other sites' pages cannot move it: when such a page names the project, the
+    answer names the project and still cites the other site. That Experiment is judged on how
+    often the answer names the project. Target pages keep the verdict on visibility share,
+    because they say which pages count.
+    """
+    if row.target_pages:
+        return "visibility_share"
+    project = db.get(Project, row.project_id)
+    domains = [project.website_url, *(project.extra_domains or [])]
+    frozen = (row.rule_ids or {}).get("treatment")
+    urls: list[str] = []
+    for key, model in _RULE_MODELS.items():
+        query = select(model.url)
+        if frozen is not None:
+            ids = [uuid.UUID(str(i)) for i in frozen.get(key, [])]
+            if not ids:
+                continue
+            query = query.where(model.id.in_(ids))
+        else:
+            query = query.where(model.world_id == row.treatment_world_id, model.retired_at.is_(None))
+        urls += list(db.scalars(query))
+    if row.baseline_world_id == row.treatment_world_id or not urls:
+        return "visibility_share"
+    return "visibility_share" if any(is_project_url(url, domains) for url in urls) else "mention_rate"
+
+
+def pages_on_both_sides(db: Session, row: Experiment) -> int:
+    """How many pages the change shows on both sides, as they read today.
+
+    The baseline is still the web as it is, plus those pages: an engine's own search for the
+    test may not return a page that real engines do find.
+    """
+    if row.baseline_world_id == row.treatment_world_id:
+        return 0
+    query = select(QueryInjection.url).where(QueryInjection.world_id == row.treatment_world_id, QueryInjection.on_both_sides)
+    frozen = (row.rule_ids or {}).get("baseline")
+    if frozen is not None:
+        ids = [uuid.UUID(str(i)) for i in frozen.get("injections", [])]
+        if not ids:
+            return 0
+        query = query.where(QueryInjection.id.in_(ids))
+    else:
+        query = query.where(QueryInjection.retired_at.is_(None))
+    return len({normalize_url(url) for url in db.scalars(query)})
 
 
 def change_counts(db: Session, rows: list[Experiment]) -> dict[uuid.UUID, dict[str, int]]:
@@ -359,6 +432,17 @@ def change_counts(db: Session, rows: list[Experiment]) -> dict[uuid.UUID, dict[s
     empty = dict.fromkeys(_RULE_MODELS, 0)
     drafts = [row.treatment_world_id for row in rows if not row.rule_ids]
     live = worlds.rule_counts(db, list(set(drafts)))
+    # Search results are counted the way `rule_counts` counts them: by page, leaving out a page
+    # shown on both sides.
+    recorded_results = {
+        uuid.UUID(str(i)) for row in rows if row.rule_ids and row.treatment_world_id != row.baseline_world_id
+        for i in (row.rule_ids.get("treatment") or {}).get("injections") or []
+    }
+    pages = {
+        rule_id: (url, both) for rule_id, url, both in db.execute(
+            select(QueryInjection.id, QueryInjection.url, QueryInjection.on_both_sides).where(QueryInjection.id.in_(recorded_results))
+        )
+    } if recorded_results else {}
     out = {}
     for row in rows:
         if row.treatment_world_id == row.baseline_world_id:
@@ -366,6 +450,8 @@ def change_counts(db: Session, rows: list[Experiment]) -> dict[uuid.UUID, dict[s
         elif row.rule_ids:
             recorded = row.rule_ids.get("treatment") or {}
             out[row.id] = {kind: len(recorded.get(kind) or []) for kind in _RULE_MODELS}
+            found = [pages[key] for key in (uuid.UUID(str(i)) for i in recorded.get("injections") or []) if key in pages]
+            out[row.id]["injections"] = len({url for url, both in found if not both})
         else:
             out[row.id] = live[row.treatment_world_id]
     return out

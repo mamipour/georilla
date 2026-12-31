@@ -33,6 +33,7 @@ export type ObservedSource = {
   url: string;
   title: string;
   domain_class: "own" | "competitor" | "third_party" | null;
+  reach?: Reach | null;
   retrieved_runs: number;
   cited_runs: number;
 };
@@ -93,6 +94,21 @@ export function rate(value: number | null | undefined, runs: number): string {
 
 export const CLASS_LABEL: Record<string, string> = { own: "Yours", competitor: "Competitor", third_party: "Third party" };
 
+type Reach = "post" | "ask" | "no" | "rival";
+const REACH: Record<Reach, string> = { post: "Can post yourself", ask: "Can ask", no: "Out of reach", rival: "Sells a rival product" };
+
+/** Whose a source is. Someone else's site says whether a mention could be had there. */
+export function whoseText(owner: string | null | undefined, reach: Reach | null | undefined): string {
+  if (owner === "own" || owner === "competitor") return CLASS_LABEL[owner];
+  return reach ? REACH[reach] : "Not sorted";
+}
+
+/** The pill's classes for it: yours and a competitor's keep their coloured edge, a reachable site gets one. */
+export function whoseClass(owner: string | null | undefined, reach: Reach | null | undefined): string {
+  if (owner === "own" || owner === "competitor") return `class-pill class-pill-${owner}`;
+  return `reach reach-${reach ?? "none"}`;
+}
+
 export type QuestionRef = { id: string; text: string };
 
 type SourceCounts = {
@@ -102,6 +118,35 @@ type SourceCounts = {
   cited_runs: number;
   question_count: number;
   questions: QuestionRef[];
+  /** Whether a mention could be had on the site. Only a third party's site has one; null is not sorted. */
+  reach: Reach | null;
+  /** What the label rests on: the site's name, a person, or a model that went by the name and page
+   *  titles alone ("model"), read the home page ("model_page") or could not read it ("model_unread"). */
+  reach_source: "name" | "model" | "model_page" | "model_unread" | "manual" | null;
+  /** The model's short reason, when it gave the label. */
+  reach_reason: string | null;
+  /** The Competitor whose name the site carries, when that is why it reads as a rival. */
+  reach_competitor: { id: string; name: string } | null;
+  /** Every question whose answers cited it. */
+  question_ids: string[];
+};
+
+/** What sorting the unsorted sites would take, and the last sort. */
+export type SitesStatus = {
+  unsorted: number;
+  model_calls: number;
+  /** Sites a model sorted from their names and page titles alone, which can be sorted again with the home page read. */
+  recheck: number;
+  recheck_model_calls: number;
+  /** Cited sites that sell a rival product and are not yet a competitor's own. One that carries a
+   *  competitor's name would join it; any other would become a new competitor under the name given. */
+  competitor_sites: { host: string; competitor_id: string | null; competitor_name: string; new: boolean }[];
+  model: string;
+  model_configured: boolean;
+  job: {
+    id: string; status: "queued" | "running" | "done" | "failed"; error: string | null; recheck: boolean;
+    result: { sorted?: number; sites?: number; home_pages?: number } | null;
+  } | null;
 };
 export type SourceDomain = SourceCounts & { pages: number };
 export type SourcePage = SourceCounts & { url: string; title: string };
@@ -121,7 +166,7 @@ export type ProjectSources = {
 export type Waiting =
   | { kind: "add_questions" | "no_engine_key" | "add_competitors" }
   | { kind: "observe_questions" | "observe_again"; count: number }
-  | { kind: "review_candidates"; count: number }
+  | { kind: "review_candidates" | "choose_needs"; count: number }
   | { kind: "observation_failures"; count: number; category: string }
   | { kind: "start_experiment" | "record_shipped_change"; experiment_id: string; name: string }
   | { kind: "schedule_off_while_tracking"; count: number }
@@ -188,6 +233,7 @@ export type RunObservation = {
     url: string;
     title: string;
     domain_class: "own" | "competitor" | "third_party" | null;
+    reach?: Reach | null;
     cited: boolean;
     retrieved_by: string | null;
   }[];

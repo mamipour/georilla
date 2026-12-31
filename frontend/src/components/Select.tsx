@@ -14,6 +14,7 @@ export function Select({
   placeholder = "Choose",
   block = false,
   className,
+  label,
 }: {
   id?: string;
   value: string;
@@ -22,6 +23,8 @@ export function Select({
   placeholder?: string;
   block?: boolean;
   className?: string;
+  /** The name read out for the select when no visible label points at it. */
+  label?: string;
 }) {
   const selected = options.find((option) => option.value === value);
   // Consecutive options that name the same group are listed under its heading.
@@ -34,7 +37,7 @@ export function Select({
 
   return (
     <Primitive.Root value={selected ? value : ""} onValueChange={onChange}>
-      <Primitive.Trigger id={id} className={cn("select-trigger", block && "select-block", className)}>
+      <Primitive.Trigger id={id} aria-label={label} className={cn("select-trigger", block && "select-block", className)}>
         <span className="select-value min-w-0 truncate">
           <Primitive.Value placeholder={placeholder}>{selected?.label}</Primitive.Value>
         </span>

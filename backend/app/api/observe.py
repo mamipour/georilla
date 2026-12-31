@@ -6,9 +6,19 @@ from fastapi import APIRouter, HTTPException, Query
 
 from backend.app.api.deps import DB, AuthedUser, CurrentUser
 from backend.app.models import Competitor
-from backend.app.schemas import CompetitorIn, CompetitorOut, CompetitorPatch, Deleted, ObserveIn
+from backend.app.schemas import (
+    CompetitorIn,
+    CompetitorOut,
+    CompetitorPatch,
+    Deleted,
+    ObserveIn,
+    PageListingIn,
+    SiteCompetitorsIn,
+    SiteLabelIn,
+    SiteSortIn,
+)
+from backend.app.services import goals, overview, sites
 from backend.app.services import observe as svc
-from backend.app.services import overview
 
 router = APIRouter(tags=["observe"])
 
@@ -79,6 +89,43 @@ def project_sources(
     if days is not None and days not in overview.RANGES:
         raise HTTPException(422, "days_out_of_range")
     return overview.project_sources(db, user, project_id, days)
+
+
+@router.get("/projects/{project_id}/change-suggestions")
+def change_suggestions(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """The pages a change could be about: those real engines cited, and the project's own."""
+    return overview.change_suggestions(db, user, project_id)
+
+
+@router.post("/projects/{project_id}/page-listing")
+def page_listing(project_id: uuid.UUID, body: PageListingIn, user: CurrentUser, db: DB) -> dict:
+    """How a page is listed in search results today. Reads the page when the simulated search
+    has not listed it; writes nothing and calls no model."""
+    return goals.listing_today(db, user, project_id, body.url, body.question_ids)
+
+
+@router.get("/projects/{project_id}/sites")
+def site_labels(project_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """How many third-party sites nothing has sorted yet, and what sorting them would take."""
+    return sites.status(db, user, project_id)
+
+
+@router.post("/projects/{project_id}/sites/sort", status_code=202)
+def sort_sites(project_id: uuid.UUID, user: AuthedUser, db: DB, body: SiteSortIn | None = None) -> dict:
+    """Queue the model calls that sort the unsorted sites, or with `recheck` the ones sorted
+    before home pages were read. Labels a person set are kept."""
+    return sites.start(db, user, project_id, recheck=bool(body and body.recheck))
+
+
+@router.post("/projects/{project_id}/sites/competitors")
+def sites_to_competitors(project_id: uuid.UUID, body: SiteCompetitorsIn, user: AuthedUser, db: DB) -> dict:
+    """Make the given sites a Competitor's own, and measure the stored answers again."""
+    return sites.add_to_competitors(db, user, project_id, body.hosts)
+
+
+@router.put("/projects/{project_id}/sites/label")
+def label_site(project_id: uuid.UUID, body: SiteLabelIn, user: AuthedUser, db: DB) -> dict:
+    return sites.set_label(db, user, project_id, body.host, body.reach)
 
 
 @router.get("/projects/{project_id}/home")

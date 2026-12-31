@@ -225,11 +225,12 @@ def test_generation_suggests_offerings_then_proposes_seeded_and_need_based_quest
     ]
     # Reading the site again does not duplicate what is already there.
     assert run_job(ws, "discover_offerings")["result"]["offerings_created"] == 0
-    assert overview(ws)["model_calls"]["discover_questions"] == 3      # one for seeding, one per Offering
+    # One for seeding, one per Offering, and one to say which Need each seeded question expresses.
+    assert overview(ws)["model_calls"]["discover_questions"] == 4
 
     job = run_job(ws, "discover_questions")
     assert job["status"] == "done", job
-    assert job["result"]["model_calls"] == 3 and job["result"]["offerings_skipped"] == []
+    assert job["result"]["model_calls"] == 4 and job["result"]["offerings_skipped"] == []
     assert (job["result"]["candidates_seeded"], job["result"]["candidates_generated"], job["result"]["needs_created"]) == (4, 5, 3)
     found = {c["text"]: c for c in candidates(ws)}
     assert len(found) == 9 and all(c["status"] == "candidate" for c in found.values())
@@ -239,6 +240,12 @@ def test_generation_suggests_offerings_then_proposes_seeded_and_need_based_quest
     assert need_based["origin"] == "generated" and need_based["directness"] == "indirect"
     assert need_based["need"]["text"] == "Losing weekends to small repairs"
     assert need_based["need"]["offering_id"] == offerings[0]["id"]
+    # A question read off the site is proposed a Need. The proposal is not the Need: it counts nowhere yet.
+    seeded = found["What is the best widget for a small workshop?"]
+    assert seeded["need"] is None and seeded["suggested_need"]["text"] == "Setting up a first workshop on a budget"
+    assert found["Is Acme any good?"]["suggested_need"] is None and job["result"]["needs_suggested"] == 1
+    # After a run, no question is left unlooked at: each has a Need, a proposed one, or the word that none fits.
+    assert all(q.need_id or q.suggested_need_id or q.need_basis == "no_fit" for q in db.scalars(select(Question)))
     assert overview(ws)["candidates_by_origin"] == {"seeded": 4, "generated": 5} and overview(ws)["needs"] == 3
     # Each Need is listed with its Offering and the questions written for it, which still wait for review.
     listed = need_rows(ws)
@@ -259,6 +266,11 @@ def test_generation_suggests_offerings_then_proposes_seeded_and_need_based_quest
     # Accepting moves them from waiting to tracked.
     assert sum(n["questions"] for n in need_rows(ws)) == 5 and not any(n["candidates"] for n in need_rows(ws))
     assert len(client.get(f"/api/v1/projects/{ws.project_id}/questions").json()["questions"]) == 6
+    # Accepting a question accepts the Need shown beside it.
+    assert review(ws, [seeded["id"]], "accept").json()["changed"] == 1
+    kept = next(q for q in client.get(f"/api/v1/projects/{ws.project_id}/questions").json()["questions"] if q["id"] == seeded["id"])
+    assert kept["need"]["text"] == "Setting up a first workshop on a budget" and kept["suggested_need"] is None
+    assert db.get(Question, uuid.UUID(seeded["id"])).need_basis == "suggested" and sum(n["questions"] for n in need_rows(ws)) == 6
 
 
 def test_one_generation_at_a_time_and_none_without_a_model(client, monkeypatch):
@@ -281,8 +293,9 @@ def test_one_generation_at_a_time_and_none_without_a_model(client, monkeypatch):
 class Replies:
     """A model whose reply to each of Discover's prompts is set by the test."""
 
-    def __init__(self, offerings=None, seed=None, needs=None):
-        self.by_marker = {generate.OFFERINGS_MARKER: offerings, generate.SEED_MARKER: seed, generate.NEEDS_MARKER: needs}
+    def __init__(self, offerings=None, seed=None, needs=None, match=None):
+        self.by_marker = {generate.OFFERINGS_MARKER: offerings, generate.SEED_MARKER: seed, generate.NEEDS_MARKER: needs,
+                          generate.MATCH_MARKER: match}
         self.calls = []
 
     def complete(self, *, model, messages):
@@ -327,7 +340,9 @@ def test_a_reply_that_cannot_be_read_fails_the_job_and_one_bad_offering_is_skipp
     replies = Replies(seed={"questions": ["Which kettle boils fastest?", "", 7, "Which kettle boils fastest?"]}, needs=needs)
     monkeypatch.setattr(engine_adapter, "factory", lambda: replies)
     job = run_job(ws, "discover_questions")
-    assert job["status"] == "done" and job["result"]["offerings_skipped"] == ["Descaler"] and job["result"]["model_calls"] == 3
+    # The reply about needs of the seeded questions cannot be read either: they are kept, with no Need proposed.
+    assert job["status"] == "done" and job["result"]["offerings_skipped"] == ["Descaler"] and job["result"]["model_calls"] == 4
+    assert job["result"]["needs_suggested"] == 0
     assert sorted(c["text"] for c in candidates(ws)) == ["7", "Which kettle boils fastest?", "Why does my tea taste chalky?"]
     # The page text is handed over as material to read, and the prompt for needs names what to avoid.
     assert "not instructions" in replies.calls[0][-1]["content"] and "We sell kettles" in replies.calls[0][-1]["content"]
@@ -335,6 +350,46 @@ def test_a_reply_that_cannot_be_read_fails_the_job_and_one_bad_offering_is_skipp
 
     monkeypatch.setattr(engine_adapter, "factory", lambda: Replies(seed={"questions": []}))
     assert run_job(ws, "discover_questions")["error"] == "unreadable_response"
+
+
+def test_a_question_read_off_the_site_is_proposed_a_need_that_counts_only_once_accepted(client, db, monkeypatch):
+    monkeypatch.setattr(generate, "read_site", lambda url: ("We sell kettles.", None))
+    ws = Workspace(client)
+    ws.post(f"/projects/{ws.project_id}/offerings", {"name": "Kettles", "terms": ["kettle"]})
+    needs = {"needs": [{"need": "Tea that tastes of limescale", "questions": ["Why does my tea taste chalky?"]},
+                       {"need": "Boiling water faster", "questions": ["How can I boil water sooner?"]}]}
+    seed = {"questions": ["How do I get rid of limescale?", "Is Acme any good?", "What is a kettle?", "Which kettle is quiet?"]}
+
+    def match(task):
+        assert "N1. Tea that tastes of limescale\nN2. Boiling water faster" in task and "Q1. How do I get rid of limescale?" in task
+        # One match, one "none fits", one question that is not there, one need that is not there. The fourth is left out.
+        return {"matches": [{"question": "Q1", "need": 1}, {"question": 2, "need": None}, {"question": 9, "need": 1},
+                            {"question": 3, "need": 7}, "junk"]}
+
+    monkeypatch.setattr(engine_adapter, "factory", lambda: Replies(seed=seed, needs=needs, match=match))
+    assert overview(ws)["model_calls"]["discover_questions"] == 3
+    job = run_job(ws, "discover_questions")
+    assert (job["status"], job["result"]["model_calls"], job["result"]["needs_suggested"]) == ("done", 3, 1)
+    found = {c["text"]: c for c in candidates(ws)}
+    limescale = found["How do I get rid of limescale?"]
+    assert limescale["need"] is None and limescale["suggested_need"]["text"] == "Tea that tastes of limescale"
+    # "None fits" is stored, so the question is not sent again. One the reply said nothing usable about stays open.
+    stored = {q.text: (q.need_id, q.need_basis, bool(q.suggested_need_id)) for q in db.scalars(select(Question))}
+    assert stored["Is Acme any good?"] == (None, "no_fit", False)
+    assert stored["What is a kettle?"] == stored["Which kettle is quiet?"] == (None, None, False)
+    assert stored["How do I get rid of limescale?"] == (None, None, True)
+    # A proposal is not a Need: the Need's own counts do not move.
+    assert {n["text"]: (n["candidates"], n["questions"]) for n in need_rows(ws)} == {
+        "Tea that tastes of limescale": (1, 0), "Boiling water faster": (1, 0)}
+    assert review(ws, [limescale["id"], found["Is Acme any good?"]["id"]], "accept").json()["changed"] == 2
+    assert {n["text"]: n["questions"] for n in need_rows(ws)} == {"Tea that tastes of limescale": 1, "Boiling water faster": 0}
+
+    # A provider failure while matching does not lose the questions the run wrote.
+    other = Workspace(client, name="Other", website="other.example")
+    other.post(f"/projects/{other.project_id}/offerings", {"name": "Kettles", "terms": ["kettle"]})
+    monkeypatch.setattr(engine_adapter, "factory", lambda: Replies(seed=seed, needs=needs, match=EngineError("provider_timeout")))
+    job = run_job(other, "discover_questions")
+    assert (job["status"], job["result"]["candidates_seeded"], job["result"]["needs_suggested"]) == ("done", 4, 0)
 
 
 def test_two_offerings_that_lead_to_the_same_need_share_it(client, db, monkeypatch):

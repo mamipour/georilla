@@ -171,6 +171,13 @@ function WaitingItem({ item, base }: { item: Waiting; base: string }) {
           that Discover proposed. None is tracked until you accept it.
         </>
       );
+    case "choose_needs":
+      return (
+        <>
+          <Link className="link" to={`${base}/pathways`}>Choose the need for {item.count} question{item.count === 1 ? "" : "s"}</Link>:{" "}
+          {item.count === 1 ? "it is" : "they are"} in no pathway until you do.
+        </>
+      );
     case "no_engine_key":
       return <>No AI engine has an API key on the server, so nothing can be observed. Add a key to <code>.env</code> and restart.</>;
     case "observe_questions":

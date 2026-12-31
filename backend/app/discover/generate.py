@@ -16,6 +16,7 @@ from backend.app.config import settings
 OFFERINGS_MARKER = "You read what a business says about itself and list what it sells."
 SEED_MARKER = "You write the questions people put to an AI assistant."
 NEEDS_MARKER = "You work out the customer needs behind something a business sells."
+MATCH_MARKER = "You say which customer need a question expresses."
 
 _JSON_ONLY = " Reply with one JSON object and nothing else."
 _PAGE_NOTE = (
@@ -159,6 +160,43 @@ def expand_needs(engine: Engine, business: Business, offering: dict, usage: dict
     if not out:
         raise GenerationError("the reply lists no needs")
     return out[:needs]
+
+
+def match_needs(engine: Engine, business_name: str, questions: list[str], needs: list[str], usage: dict[str, int]) -> dict[int, int | None]:
+    """For each question, the need it expresses, or None when none fits: positions in
+    `questions` and `needs`. A question the reply says nothing usable about is left out."""
+    if not questions or not needs:
+        return {}
+    listed_needs = "\n".join(f"N{number}. {need}" for number, need in enumerate(needs, 1))
+    listed = "\n".join(f"Q{number}. {question}" for number, question in enumerate(questions, 1))
+    data = _ask(engine, MATCH_MARKER, (
+        f"Business: {business_name}\n\nNeeds of its customers:\n{listed_needs}\n\n"
+        f"Questions people put to an AI assistant:\n{listed}\n\n"
+        "For each question, choose the one need a person asking it most likely has. Several needs can be close: "
+        "choose the one the question is really about. Choose null when no need fits well, as for a question "
+        "about the business by name or about something the needs do not cover. Do not force a fit.\n\n"
+        'JSON shape: {"matches": [{"question": 1, "need": 3}, {"question": 2, "need": null}]}'
+    ), usage)
+    out: dict[int, int | None] = {}
+    for row in data.get("matches") if isinstance(data.get("matches"), list) else []:
+        if not isinstance(row, dict):
+            continue
+        asked, need = _number(row.get("question")), _number(row.get("need"))
+        if asked is None or not 1 <= asked <= len(questions) or asked - 1 in out:
+            continue
+        if row.get("need") is None:
+            out[asked - 1] = None
+        elif need is not None and 1 <= need <= len(needs):
+            out[asked - 1] = need - 1
+    if not out:
+        raise GenerationError("the reply matches no question")
+    return out
+
+
+def _number(value: object) -> int | None:
+    """1 from 1, "1", "Q1" or "N1"."""
+    found = re.fullmatch(r"\s*[QqNn]?(\d{1,4})\s*", str(value)) if isinstance(value, int | str) and not isinstance(value, bool) else None
+    return int(found.group(1)) if found else None
 
 
 def read_site(website_url: str) -> tuple[str, str | None]:

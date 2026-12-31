@@ -34,7 +34,8 @@ def _experiment(db, e: Experiment, *, with_result: bool = False, change: dict | 
         stop_reason=e.stop_reason, baseline_world_id=e.baseline_world_id,
         treatment_world_id=e.treatment_world_id, question_ids=[uuid.UUID(q) for q in e.question_ids],
         target_pages=list(e.target_pages or []), pathway_id=e.pathway_id, n=e.n, model=e.model, effort=e.effort,
-        verdict=e.verdict, progress=svc.progress(db, e),
+        verdict=e.verdict, judged_on=svc.judged_on(db, e), pages_on_both_sides=svc.pages_on_both_sides(db, e),
+        progress=svc.progress(db, e),
         result=svc.current_result(db, e) if with_result else None,
         created_at=e.created_at, started_at=e.started_at, finished_at=e.finished_at,
     )
@@ -61,7 +62,7 @@ def restore_question(question_id: uuid.UUID, user: AuthedUser, db: DB) -> Questi
 
 @router.post("/projects/{project_id}/questions", status_code=201)
 def create_question(project_id: uuid.UUID, body: QuestionIn, user: AuthedUser, db: DB) -> QuestionOut:
-    return _question(db, svc.create_question(db, user, project_id, body.text, body.tags))
+    return _question(db, svc.create_question(db, user, project_id, body.text, body.tags, body.need_id))
 
 
 @router.patch("/questions/{question_id}")
